@@ -3,9 +3,12 @@
 package bridge
 
 import (
+	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/google/go-cmp/cmp/cmpopts"
@@ -226,24 +229,198 @@ func TestNoBrNetfilter(t *testing.T) {
 func TestBrNetfilterMode(t *testing.T) {
 	testcases := []struct {
 		icc, proxy, noBrNf bool
+		probeErr           error
+		oldKernel          bool
 		expBrNf, expNoBrNf bool
+		expProbe           bool
+		expErr             string
 	}{
 		{icc: true, proxy: true},
-		{icc: false, proxy: true, expBrNf: true},
-		{icc: true, proxy: false, expBrNf: true},
-		{icc: false, proxy: false, expBrNf: true},
+		{icc: false, proxy: true, expBrNf: true, expProbe: true},
+		{icc: true, proxy: false, expBrNf: true, expProbe: true},
+		{icc: false, proxy: false, expBrNf: true, expProbe: true},
 		{icc: true, proxy: true, noBrNf: true},
 		{icc: false, proxy: true, noBrNf: true, expNoBrNf: true},
 		{icc: true, proxy: false, noBrNf: true, expNoBrNf: true},
 		{icc: false, proxy: false, noBrNf: true, expNoBrNf: true},
+		// br_netfilter is not usable, traffic must be routed via the host.
+		{icc: true, proxy: true, probeErr: errors.New("no br_netfilter")},
+		{icc: false, proxy: true, probeErr: errors.New("no br_netfilter"), expNoBrNf: true, expProbe: true},
+		{icc: true, proxy: false, probeErr: errors.New("no br_netfilter"), expNoBrNf: true, expProbe: true},
+		// The kernel doesn't support routing via the host. That's fine if br_netfilter
+		// is usable, or the network doesn't need it.
+		{icc: false, proxy: true, oldKernel: true, expBrNf: true, expProbe: true},
+		{icc: true, proxy: true, oldKernel: true, noBrNf: true},
+		{
+			icc: false, proxy: true, oldKernel: true, probeErr: errors.New("no br_netfilter"), expProbe: true,
+			expErr: "br_netfilter is not usable (no br_netfilter), and routing traffic between containers via the host instead needs kernel 4.18 or later",
+		},
+		{
+			icc: false, proxy: true, oldKernel: true, noBrNf: true,
+			expErr: "DOCKER_BRIDGE_NO_BR_NETFILTER is set, but routing traffic between containers via the host needs kernel 4.18 or later",
+		},
 	}
 	for _, tc := range testcases {
-		n := &bridgeNetwork{
-			config: &networkConfiguration{EnableICC: tc.icc},
-			driver: &driver{config: Configuration{EnableProxy: tc.proxy, NoBrNetfilter: tc.noBrNf}},
-		}
-		brNf, noBrNf := n.brNetfilterMode()
-		assert.Check(t, is.Equal(brNf, tc.expBrNf), "icc=%v proxy=%v noBrNf=%v", tc.icc, tc.proxy, tc.noBrNf)
-		assert.Check(t, is.Equal(noBrNf, tc.expNoBrNf), "icc=%v proxy=%v noBrNf=%v", tc.icc, tc.proxy, tc.noBrNf)
+		name := fmt.Sprintf("icc=%v/proxy=%v/noBrNf=%v/probeErr=%v/oldKernel=%v", tc.icc, tc.proxy, tc.noBrNf, tc.probeErr, tc.oldKernel)
+		t.Run(name, func(t *testing.T) {
+			var probed int
+			origProbe, origSupported := brNetfilterProbe, noBrNetfilterSupported
+			brNetfilterProbe = func(bool, bool) error { probed++; return tc.probeErr }
+			noBrNetfilterSupported = func() bool { return !tc.oldKernel }
+			defer func() { brNetfilterProbe, noBrNetfilterSupported = origProbe, origSupported }()
+
+			n := &bridgeNetwork{
+				config: &networkConfiguration{EnableICC: tc.icc},
+				driver: &driver{config: Configuration{EnableProxy: tc.proxy, NoBrNetfilter: tc.noBrNf}},
+			}
+			// Call twice, the result is cached.
+			for range 2 {
+				brNf, noBrNf, err := n.brNetfilterMode()
+				if tc.expErr != "" {
+					assert.Check(t, is.Error(err, tc.expErr))
+				} else {
+					assert.Check(t, err)
+				}
+				assert.Check(t, is.Equal(brNf, tc.expBrNf))
+				assert.Check(t, is.Equal(noBrNf, tc.expNoBrNf))
+			}
+			if tc.expProbe {
+				assert.Check(t, is.Equal(probed, 1))
+			} else {
+				assert.Check(t, is.Equal(probed, 0))
+			}
+		})
 	}
+}
+
+// TestNoBrNetfilterOldKernel checks that network creation fails with a clear
+// error if neither br_netfilter nor routing via the host can be used, unless
+// DOCKER_IGNORE_BR_NETFILTER_ERROR is set.
+func TestNoBrNetfilterOldKernel(t *testing.T) {
+	origSupported := noBrNetfilterSupported
+	noBrNetfilterSupported = func() bool { return false }
+	defer func() { noBrNetfilterSupported = origSupported }()
+
+	for _, ignore := range []bool{false, true} {
+		t.Run(fmt.Sprintf("ignore=%v", ignore), func(t *testing.T) {
+			defer netnsutils.SetupTestOSContext(t)()
+			useStubFirewaller(t)
+			if ignore {
+				t.Setenv("DOCKER_IGNORE_BR_NETFILTER_ERROR", "1")
+			}
+
+			d, err := newDriver(storeutils.NewTempStore(t), Configuration{
+				EnableIPTables: true,
+				EnableProxy:    true,
+				ProxyPath:      "/dummy/path/to/proxy",
+				NoBrNetfilter:  true,
+			}, &drvregistry.PortMappers{})
+			assert.NilError(t, err)
+			err = d.CreateNetwork(t.Context(), "net1", map[string]any{
+				netlabel.GenericData: &networkConfiguration{
+					BridgeName: "br-oldkernel",
+					EnableIPv4: true,
+					EnableICC:  false,
+				},
+			}, nil, getIPv4Data(t), nil)
+			if ignore {
+				assert.Check(t, err)
+				return
+			}
+			assert.Check(t, is.ErrorContains(err, "needs kernel 4.18 or later"))
+			assert.Check(t, is.ErrorContains(err, "DOCKER_IGNORE_BR_NETFILTER_ERROR=1"))
+			// The network must not have been left behind.
+			_, err = ns.NlHandle().LinkByName("br-oldkernel")
+			assert.Check(t, err != nil, "bridge br-oldkernel was not deleted")
+		})
+	}
+}
+
+// stubBrNetfilterProbe replaces the module loader, so tests don't load a real
+// kernel module, and the check for per-netns sysctls, so they don't depend on
+// the kernel version.
+func stubBrNetfilterProbe(t *testing.T, perNetns, modLoaded bool) {
+	t.Helper()
+	origLoad, origPerNetns, origLoaded := brNetfilterLoadModule, brNetfilterSysctlsPerNetns, brNetfilterModuleLoaded
+	brNetfilterLoadModule = func(param string) error {
+		_, err := os.Stat(param)
+		return err
+	}
+	brNetfilterSysctlsPerNetns = func() bool { return perNetns }
+	brNetfilterModuleLoaded = func() bool { return modLoaded }
+	t.Cleanup(func() {
+		brNetfilterLoadModule, brNetfilterSysctlsPerNetns, brNetfilterModuleLoaded = origLoad, origPerNetns, origLoaded
+	})
+}
+
+func TestBrNetfilterUsable(t *testing.T) {
+	stubBrNetfilterProbe(t, true, false)
+	dir := t.TempDir()
+	param := func(name, val string) string {
+		p := filepath.Join(dir, name)
+		assert.NilError(t, os.WriteFile(p, []byte(val), 0o644))
+		return p
+	}
+	enabled4 := param("enabled4", "1\n")
+	enabled6 := param("enabled6", "1\n")
+	disabled6 := param("disabled6", "0\n")
+	missing := filepath.Join(dir, "missing")
+
+	assert.Check(t, brNetfilterUsableAt(missing, missing, false, false))
+	assert.Check(t, brNetfilterUsableAt(enabled4, enabled6, true, true))
+	assert.Check(t, brNetfilterUsableAt(enabled4, missing, true, false))
+	// Disabled, but writable.
+	assert.Check(t, brNetfilterUsableAt(enabled4, disabled6, true, true))
+	// The sysctls don't exist (for example, in a user namespace from kernel 7.4).
+	assert.Check(t, is.ErrorContains(brNetfilterUsableAt(missing, missing, true, true), "missing"))
+	// The sysctl for IPv4 is enabled, so br_netfilter is active even though
+	// it's not usable for IPv6.
+	assert.Check(t, brNetfilterUsableAt(enabled4, missing, true, true))
+}
+
+// TestBrNetfilterUsableOldKernel checks that, before kernel 5.3 when the
+// br_netfilter sysctls only exist in the host's network namespace, br_netfilter
+// is treated as usable if the sysctls are missing but the module is loaded.
+func TestBrNetfilterUsableOldKernel(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing")
+
+	testcases := []struct {
+		name      string
+		perNetns  bool
+		modLoaded bool
+		expErr    bool
+	}{
+		{name: "per-netns sysctls, module loaded", perNetns: true, modLoaded: true, expErr: true},
+		{name: "global sysctls, module loaded", modLoaded: true},
+		{name: "global sysctls, module not loaded", expErr: true},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			stubBrNetfilterProbe(t, tc.perNetns, tc.modLoaded)
+
+			err := brNetfilterUsableAt(missing, missing, true, true)
+			if tc.expErr {
+				assert.Check(t, is.ErrorContains(err, "missing"))
+			} else {
+				assert.Check(t, err)
+			}
+		})
+	}
+}
+
+func TestBrNetfilterActive(t *testing.T) {
+	dir := t.TempDir()
+	param := func(name, val string) string {
+		p := filepath.Join(dir, name)
+		assert.NilError(t, os.WriteFile(p, []byte(val), 0o644))
+		return p
+	}
+	on, off, missing := param("on", "1\n"), param("off", "0\n"), filepath.Join(dir, "missing")
+
+	assert.Check(t, !brNetfilterActiveAt(on, on, false, false))
+	assert.Check(t, brNetfilterActiveAt(on, off, true, true))
+	assert.Check(t, brNetfilterActiveAt(off, on, true, true))
+	assert.Check(t, !brNetfilterActiveAt(off, on, true, false))
+	assert.Check(t, !brNetfilterActiveAt(off, off, true, true))
+	assert.Check(t, !brNetfilterActiveAt(missing, missing, true, true))
 }
