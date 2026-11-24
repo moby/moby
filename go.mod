@@ -66,7 +66,7 @@ require (
 	github.com/moby/buildkit v0.35.1
 	github.com/moby/docker-image-spec v1.3.1
 	github.com/moby/extensions v0.0.0-20261120190433-fb779cf107cd
-	github.com/moby/go-archive v0.3.3
+	github.com/moby/go-archive v0.3.4-0.20261208162208-90bceaadceb4
 	github.com/moby/ipvs v1.1.0
 	github.com/moby/locker v1.0.1
 	github.com/moby/moby/api v1.57.0
