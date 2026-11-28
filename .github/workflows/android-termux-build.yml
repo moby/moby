@@ -44,6 +44,15 @@ jobs:
           test -z "$(gofmt -l platforms/android-termux/compat/*.go platforms/android-termux/cmd/compat-probe/*.go)"
           go test ./platforms/android-termux/compat
 
+      - name: Verify compatibility probe flags before cross-compiling
+        run: |
+          go run ./platforms/android-termux/cmd/compat-probe -h > /tmp/probe-help.txt 2>&1
+          grep -q -- '-active-namespaces' /tmp/probe-help.txt
+          grep -q -- '-json' /tmp/probe-help.txt
+          go run ./platforms/android-termux/cmd/compat-probe -active-namespaces -json > /tmp/probe.json
+          grep -q '"namespaceCreate"' /tmp/probe.json
+          python3 -m json.tool /tmp/probe.json > /dev/null
+
       - name: Build Android ARM64 binaries
         env:
           GOOS: android
