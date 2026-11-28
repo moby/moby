@@ -49,7 +49,10 @@ for ns in user mnt pid net ipc uts cgroup; do
   fi
 done
 echo "-- active namespace-creation tests (child process only) --"
-PROBE="$(find "$HOME" -type f -name android-compat-probe -perm -u+x 2>/dev/null | head -1)"
+PROBE=""
+for candidate in "$HOME/moby-test/probe-package/android-compat-probe" "$HOME/storage/downloads/moby-android-termux-probe/android-compat-probe" "$HOME/android-compat-probe"; do
+  if [ -x "$candidate" ]; then PROBE="$candidate"; break; fi
+done
 if [ -n "$PROBE" ]; then
   echo "probe_binary=$PROBE"
   "$PROBE" -active-namespaces -json 2>&1
