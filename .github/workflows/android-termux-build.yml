@@ -1,0 +1,65 @@
+name: Android Termux build probe
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - android-termux
+    paths:
+      - 'cmd/dockerd/**'
+      - 'daemon/**'
+      - 'vendor/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'platforms/android-termux/**'
+      - '.github/workflows/android-termux-build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-dockerd-android:
+    name: Cross-compile dockerd for Android ARM64
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout adaptation branch
+        uses: actions/checkout@v4
+        with:
+          ref: android-termux
+
+      - name: Set up Go from go.mod
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Record toolchain and target
+        run: |
+          go version
+          go env GOOS GOARCH CGO_ENABLED
+          go tool dist list | grep -E '^android/arm64$'
+
+      - name: Attempt Android ARM64 dockerd build
+        env:
+          GOOS: android
+          GOARCH: arm64
+          CGO_ENABLED: '0'
+        run: |
+          mkdir -p dist
+          go build -v -trimpath -o dist/dockerd-android-arm64 ./cmd/dockerd
+
+      - name: Record binary metadata
+        if: success()
+        run: |
+          file dist/dockerd-android-arm64
+          ls -lh dist/dockerd-android-arm64
+
+      - name: Upload Android daemon candidate
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dockerd-android-arm64-build-probe
+          path: dist/dockerd-android-arm64
+          if-no-files-found: error
+          retention-days: 7
