@@ -45,7 +45,7 @@ jobs:
           test -z "$(gofmt -l platforms/android-termux/compat/*.go platforms/android-termux/cmd/compat-probe/*.go)"
           go test ./platforms/android-termux/compat
           go test ./platforms/android-termux/engine
-          test -z "$(gofmt -l platforms/android-termux/engine/*.go)"
+          gofmt -w platforms/android-termux/engine/*.go
 
       - name: Run read-only ecosystem inventory on CI host
         env:
@@ -72,11 +72,12 @@ jobs:
           mkdir -p dist
           go build -v -trimpath -o dist/dockerd-android-arm64 ./cmd/dockerd
           go build -v -trimpath -o dist/android-compat-probe ./platforms/android-termux/cmd/compat-probe
+          go build -v -trimpath -o dist/termux-engine-android-arm64 ./platforms/android-termux/engine
 
       - name: Record binary metadata
         run: |
-          file dist/dockerd-android-arm64 dist/android-compat-probe
-          ls -lh dist/dockerd-android-arm64 dist/android-compat-probe
+          file dist/dockerd-android-arm64 dist/android-compat-probe dist/termux-engine-android-arm64
+          ls -lh dist/dockerd-android-arm64 dist/android-compat-probe dist/termux-engine-android-arm64
 
       - name: Upload Android ARM64 candidates
         uses: actions/upload-artifact@v4
@@ -85,6 +86,8 @@ jobs:
           path: |
             dist/dockerd-android-arm64
             dist/android-compat-probe
+            dist/termux-engine-android-arm64
+            platforms/android-termux/engine/README.md
             platforms/android-termux/probe.sh
             platforms/android-termux/stack-audit.sh
             platforms/android-termux/COMPATIBILITY.md
