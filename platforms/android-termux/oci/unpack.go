@@ -49,7 +49,9 @@ func UnpackLayer(src io.Reader,root string,limits UnpackLimits)error{
   if strings.HasPrefix(base,".wh."){
    dir:=filepath.ToSlash(filepath.Dir(name));if dir=="."{dir=""}
    if base==".wh..wh..opq"{
-    p,err:=safeLayerPath(abs,dir);if err!=nil{return err};if err=noSymlinkParents(abs,p,true);err!=nil{return err}
+    p:=abs
+    if dir!=""{p,err=safeLayerPath(abs,dir);if err!=nil{return err}}
+    if err=noSymlinkParents(abs,p,true);err!=nil{return err}
     children,err:=os.ReadDir(p);if os.IsNotExist(err){continue};if err!=nil{return err}
     for _,child:=range children{if err=removeLayerPath(abs,filepath.ToSlash(filepath.Join(dir,child.Name())));err!=nil{return err}}
    }else if strings.HasPrefix(base,".wh."){victim:=strings.TrimPrefix(base,".wh.");if err=removeLayerPath(abs,filepath.ToSlash(filepath.Join(dir,victim)));err!=nil{return err}}
