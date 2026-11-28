@@ -74,9 +74,22 @@ func (e *Engine) Start(id string) error {
  return nil
 }
 func (e *Engine) Stop(id string) error {
- e.mu.Lock();cmd:=e.procs[id];c:=e.items[id];if c==nil{e.mu.Unlock();return os.ErrNotExist};if cmd==nil{e.mu.Unlock();return nil};e.mu.Unlock()
- _=cmd.Process.Signal(os.Interrupt);done:=make(chan struct{});go func(){_ = cmd.Wait();close(done)}()
- select{case <-done:case <-time.After(2*time.Second):_=cmd.Process.Kill()};return nil
+ e.mu.Lock()
+ cmd:=e.procs[id]
+ c:=e.items[id]
+ if c==nil { e.mu.Unlock(); return os.ErrNotExist }
+ if cmd==nil { e.mu.Unlock(); return nil }
+ e.mu.Unlock()
+ _=cmd.Process.Signal(os.Interrupt)
+ deadline:=time.Now().Add(2*time.Second)
+ for time.Now().Before(deadline) {
+  e.mu.Lock()
+  running:=c.Status=="running"
+  e.mu.Unlock()
+  if !running { return nil }
+  time.Sleep(20*time.Millisecond)
+ }
+ return cmd.Process.Kill()
 }
 func (e *Engine) Get(id string)(*Container,bool){e.mu.Lock();defer e.mu.Unlock();c,ok:=e.items[id];if !ok{for k,v:=range e.items{if v.Name==id||(id!=""&&strings.HasPrefix(k,id)){return v,true}}};return c,ok}
 func (e *Engine) List()[]*Container{e.mu.Lock();defer e.mu.Unlock();out:=make([]*Container,0,len(e.items));for _,c:=range e.items{cp:=*c;out=append(out,&cp)};return out}
