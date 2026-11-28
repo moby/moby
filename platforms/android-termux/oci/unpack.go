@@ -64,7 +64,7 @@ func UnpackLayer(src io.Reader,root string,limits UnpackLimits)error{
    if err=noSymlinkParents(abs,dst,true);err!=nil{return err}
    if err=os.MkdirAll(dst,os.FileMode(h.Mode)&0755);err!=nil{return err}
   case tar.TypeReg,tar.TypeRegA:
-   if h.Size<0{return errors.New("negative file size")};total+=h.Size;if total>limits.MaxBytes{return errors.New("layer byte limit exceeded")}
+   if h.Size<0{return errors.New("negative file size")};if h.Size>limits.MaxBytes-total{return errors.New("layer byte limit exceeded")};total+=h.Size
    if err=os.MkdirAll(filepath.Dir(dst),0700);err!=nil{return err}
    if err=noSymlinkParents(abs,dst,false);err!=nil{return err}
    if err=os.RemoveAll(dst);err!=nil{return err}
