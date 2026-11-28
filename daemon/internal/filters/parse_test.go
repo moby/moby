@@ -255,6 +255,21 @@ func TestArgsMatch(t *testing.T) {
 	}
 }
 
+func TestMatchAfterAddAndDel(t *testing.T) {
+	args := NewArgs(Arg("name", "foo"))
+	assert.Check(t, !args.Match("name", "zzz"))
+	args.Add("name", "z+")
+	assert.Check(t, args.Match("name", "zzz"))
+	args.Del("name", "z+")
+	assert.Check(t, !args.Match("name", "zzz"))
+
+	decoded, err := FromJSON(`{"name":{"z+":true,"[":true}}`)
+	assert.Check(t, err)
+	assert.Check(t, decoded.Match("name", "zzz"))
+	assert.Check(t, decoded.Match("name", "["))
+	assert.Check(t, !decoded.Match("name", "abc"))
+}
+
 func TestAddZeroValue(t *testing.T) {
 	var args Args
 	args.Add("status", "running")
