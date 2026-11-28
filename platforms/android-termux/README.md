@@ -54,3 +54,28 @@ arbitrary Docker images. It must establish:
 - which API-compatible features can be exposed to Umbrel.
 
 See [Android compatibility notes](COMPATIBILITY.md).
+
+## Selective compatibility adapter (prototype)
+
+The first `android-compat` prototype now lives in:
+
+- `platforms/android-termux/compat/`: capability model and backend planner.
+- `platforms/android-termux/cmd/compat-probe/`: diagnostic CLI.
+- `platforms/android-termux/ANDROID_COMPAT_DESIGN.md`: backend rules and limitations.
+
+The planner prefers native Android process execution, can select PRoot only
+for a non-isolated rootfs path view, and marks namespace/runtime features native
+only after explicit active creation probes. Mount operations, network bridge/NAT,
+cgroup limits, and a container security boundary remain unsupported until
+separate tests pass.
+
+Run the probe from the repository root:
+
+```sh
+go run ./platforms/android-termux/cmd/compat-probe
+go run ./platforms/android-termux/cmd/compat-probe -active-namespaces
+```
+
+This is an initial policy layer, **not yet connected to Moby's daemon or
+containerd**. The Android build workflow tests the policy package and builds
+the probe CLI alongside the daemon candidate.
