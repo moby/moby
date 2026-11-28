@@ -41,7 +41,7 @@ jobs:
 
       - name: Check formatting, shell syntax, and compatibility policy
         run: |
-          bash -n platforms/android-termux/probe.sh
+          bash -n platforms/android-termux/probe.sh platforms/android-termux/stack-audit.sh
           test -z "$(gofmt -l platforms/android-termux/compat/*.go platforms/android-termux/cmd/compat-probe/*.go)"
           go test ./platforms/android-termux/compat
 
@@ -77,6 +77,7 @@ jobs:
             dist/dockerd-android-arm64
             dist/android-compat-probe
             platforms/android-termux/probe.sh
+            platforms/android-termux/stack-audit.sh
             platforms/android-termux/COMPATIBILITY.md
             platforms/android-termux/TEST_MATRIX.md
           if-no-files-found: error
