@@ -42,10 +42,10 @@ jobs:
       - name: Check formatting, shell syntax, and compatibility policy
         run: |
           bash -n platforms/android-termux/probe.sh platforms/android-termux/stack-audit.sh
-          test -z "$(gofmt -l platforms/android-termux/compat/*.go platforms/android-termux/cmd/compat-probe/*.go)"
           gofmt -w platforms/android-termux/engine/*.go platforms/android-termux/cmd/termux-engine/*.go
+          test -z "$(gofmt -l platforms/android-termux/compat/*.go platforms/android-termux/cmd/compat-probe/*.go platforms/android-termux/engine/*.go platforms/android-termux/cmd/termux-engine/*.go)"
           go test ./platforms/android-termux/compat
-          go test ./platforms/android-termux/cmd/termux-engine
+          go test ./platforms/android-termux/engine
           go test ./platforms/android-termux/cmd/termux-engine
 
       - name: Run read-only ecosystem inventory on CI host
@@ -73,7 +73,7 @@ jobs:
           mkdir -p dist
           go build -v -trimpath -o dist/dockerd-android-arm64 ./cmd/dockerd
           go build -v -trimpath -o dist/android-compat-probe ./platforms/android-termux/cmd/compat-probe
-          go build -v -trimpath -o dist/termux-engine-android-arm64 ./platforms/android-termux/engine
+          go build -v -trimpath -o dist/termux-engine-android-arm64 ./platforms/android-termux/cmd/termux-engine
 
       - name: Record binary metadata
         run: |
