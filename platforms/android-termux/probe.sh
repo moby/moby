@@ -50,7 +50,7 @@ for ns in user mnt pid net ipc uts cgroup; do
 done
 echo "-- active namespace-creation tests (child process only) --"
 PROBE=""
-for candidate in "$HOME/moby-test/probe-package/android-compat-probe" "$HOME/storage/downloads/moby-android-termux-probe/android-compat-probe" "$HOME/android-compat-probe"; do
+for candidate in "$HOME/moby-test/probe-package/dist/android-compat-probe" "$HOME/moby-test/probe-package/android-compat-probe" "$HOME/storage/downloads/moby-android-termux-probe/dist/android-compat-probe" "$HOME/storage/downloads/moby-android-termux-probe/android-compat-probe" "$HOME/android-compat-probe"; do
   if [ -x "$candidate" ]; then PROBE="$candidate"; break; fi
 done
 if [ -n "$PROBE" ]; then
@@ -73,7 +73,7 @@ done
 
 section "DOCKER DAEMON BINARY CHECK (NO DAEMON START)"
 DOCKER_BIN="${DOCKER_BIN:-}"
-for candidate in "$HOME/moby-test/probe-package/dockerd-android-arm64" "$HOME/moby-test/dockerd-android-arm64" "$HOME/dockerd-android-arm64" "$HOME/bin/dockerd"; do
+for candidate in "$HOME/moby-test/probe-package/dist/dockerd-android-arm64" "$HOME/moby-test/probe-package/dockerd-android-arm64" "$HOME/moby-test/dockerd-android-arm64" "$HOME/storage/downloads/moby-android-termux-probe/dist/dockerd-android-arm64" "$HOME/dockerd-android-arm64" "$HOME/bin/dockerd"; do
   if [ -x "$candidate" ]; then DOCKER_BIN="$candidate"; break; fi
 done
 if [ -n "$DOCKER_BIN" ]; then
