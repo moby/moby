@@ -1,64 +1,141 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Read-only capability report for Moby's Android/Termux investigation.
-# This script does not mount filesystems, change settings, or start containers.
+# Full, non-destructive Termux compatibility audit for Moby.
+# Does not start dockerd/containerd, mount filesystems, change routes, or write cgroups.
 set +e
+umask 077
+OUT="${TMPDIR:-/data/data/com.termux/files/usr/tmp}/moby-termux-report-$(date +%Y%m%d-%H%M%S).txt"
+mkdir -p "$(dirname "$OUT")" 2>/dev/null
+exec > >(tee "$OUT") 2>&1
 
-section() { printf '\n===== %s =====\n' "$1"; }
-check() {
-  label="$1"; shift
-  printf '%-34s' "$label"
-  "$@" >/dev/null 2>&1
-  rc=$?
-  if [ "$rc" -eq 0 ]; then echo "AVAILABLE"; else echo "UNAVAILABLE (exit $rc)"; fi
+section() { printf '\n========== %s ==========\n' "$1"; }
+result() { printf '%-38s %s\n' "$1" "$2"; }
+has() { command -v "$1" >/dev/null 2>&1; }
+run_version() {
+  label="$1"; bin="$2"
+  if [ -x "$bin" ] || has "$bin"; then
+    printf '\n--- %s: %s ---\n' "$label" "$bin"
+    "$bin" --version 2>&1 | head -8
+    printf '%s\n' "exit_version=${PIPESTATUS[0]}"
+    "$bin" --help >/dev/null 2>&1
+    result "$label --help" "$([ $? -eq 0 ] && echo PASS || echo FAIL)"
+  else
+    result "$label" "NOT FOUND"
+  fi
 }
 
-section "DEVICE"
-printf 'date: '; date -Iseconds 2>/dev/null || date
-printf 'uname: '; uname -a
-printf 'android release: '; getprop ro.build.version.release 2>/dev/null
-printf 'sdk: '; getprop ro.build.version.sdk 2>/dev/null
-printf 'abi: '; getprop ro.product.cpu.abi 2>/dev/null
-printf 'uid: '; id
-printf 'termux prefix: %s\n' "${PREFIX:-unknown}"
-printf 'shell: %s\n' "${SHELL:-unknown}"
+section "REPORT METADATA"
+date -Iseconds 2>/dev/null || date
+echo "report_file=$OUT"
+echo "script_version=full-audit-v1"
 
-section "KERNEL / NAMESPACES (READ ONLY)"
-printf 'kernel: '; cat /proc/version 2>/dev/null
-for ns in cgroup ipc mnt net pid user uts; do
-  if [ -e "/proc/self/ns/$ns" ]; then
-    printf '%-10s %s\n' "$ns" "$(readlink "/proc/self/ns/$ns" 2>/dev/null)"
-  else
-    printf '%-10s not exposed\n' "$ns"
-  fi
-done
-printf '\n/proc/self/status:\n'
+section "DEVICE AND ANDROID"
+uname -a
+printf 'android_release='; getprop ro.build.version.release 2>/dev/null
+printf 'android_sdk='; getprop ro.build.version.sdk 2>/dev/null
+printf 'abi='; getprop ro.product.cpu.abi 2>/dev/null
+printf 'uid='; id
+printf 'termux_prefix=%s\n' "${PREFIX:-unknown}"
+printf 'shell=%s\n' "${SHELL:-unknown}"
+printf 'selinux='; getenforce 2>/dev/null || echo unknown
+printf 'memory='; grep -E 'MemTotal|MemAvailable|SwapTotal|SwapFree' /proc/meminfo 2>/dev/null
+
+section "KERNEL SECURITY AND NAMESPACES"
 grep -E '^(Uid|Gid|Cap(Inh|Prm|Eff|Bnd|Amb)|NoNewPrivs|Seccomp):' /proc/self/status 2>/dev/null
-printf '\nSELinux: '; getenforce 2>/dev/null || echo unknown
-
-section "CGROUPS / FILESYSTEMS"
-printf '/proc/self/cgroup:\n'; cat /proc/self/cgroup 2>/dev/null
-printf '\n/proc/filesystems relevant entries:\n'
-grep -E 'cgroup|overlay|ext4|fuse' /proc/filesystems 2>/dev/null
-printf '\nmountinfo relevant entries:\n'
-grep -E ' - (cgroup2?|overlay|fuse)' /proc/self/mountinfo 2>/dev/null | head -30
-printf '\n'
-
-section "TOOLS"
-for bin in dockerd containerd runc crun unshare mount ip iptables; do
-  if command -v "$bin" >/dev/null 2>&1; then
-    printf '%-12s %s\n' "$bin" "$(command -v "$bin")"
+for ns in user mnt pid net ipc uts cgroup; do
+  if [ -e "/proc/self/ns/$ns" ]; then
+    result "namespace link $ns" "$(readlink "/proc/self/ns/$ns" 2>/dev/null)"
   else
-    printf '%-12s missing\n' "$bin"
+    result "namespace link $ns" "NOT EXPOSED"
   fi
 done
+echo "-- active namespace-creation tests (child process only) --"
+PROBE="$(find "$HOME" -type f -name android-compat-probe -perm -u+x 2>/dev/null | head -1)"
+if [ -n "$PROBE" ]; then
+  echo "probe_binary=$PROBE"
+  "$PROBE" -active-namespaces -json 2>&1
+else
+  result "android-compat-probe" "NOT FOUND; namespace creation not actively tested"
+fi
 
-section "SAFE PERMISSION CHECKS"
-check "read /proc/self/ns" test -r /proc/self/ns
-check "write Termux private tmp" sh -c 'f="$TMPDIR/moby-probe-$$"; : > "$f" && rm -f "$f"'
-check "read cgroup mount" test -r /proc/self/cgroup
-check "read kernel filesystems" test -r /proc/filesystems
+section "KERNEL FILESYSTEM AND CGROUP VISIBILITY"
+echo "-- /proc/self/cgroup --"; cat /proc/self/cgroup 2>/dev/null
+echo "-- relevant /proc/filesystems --"; grep -E 'cgroup|overlay|fuse|ext4' /proc/filesystems 2>/dev/null
+echo "-- relevant mountinfo --"; grep -E ' - (cgroup2?|overlay|fuse)' /proc/self/mountinfo 2>/dev/null | head -25
+echo "NOTE: visibility is not proof of write permission; cgroups are not modified."
 
-section "STORAGE"
-df -h "$HOME" "$TMPDIR" 2>/dev/null
-section "END"
-echo "This report does not prove that container creation works."
+section "AVAILABLE RUNTIMES AND UTILITIES"
+for x in dockerd containerd runc crun proot unshare mount ip iptables termux-clipboard-set python python3; do
+  if has "$x"; then result "$x" "$(command -v "$x")"; else result "$x" "NOT FOUND"; fi
+done
+
+section "DOCKER DAEMON BINARY CHECK (NO DAEMON START)"
+DOCKER_BIN=""
+for candidate in "$HOME/moby-test/probe-package/dockerd-android-arm64" "$HOME/moby-test/dockerd-android-arm64" "$HOME/dockerd-android-arm64" "$HOME/bin/dockerd"; do
+  if [ -x "$candidate" ]; then DOCKER_BIN="$candidate"; break; fi
+done
+if [ -n "$DOCKER_BIN" ]; then
+  file "$DOCKER_BIN" 2>&1
+  run_version "dockerd candidate" "$DOCKER_BIN"
+else
+  result "dockerd candidate" "NOT FOUND in common locations; set DOCKER_BIN and rerun"
+  if [ -n "${DOCKER_BIN:-}" ] && [ -x "$DOCKER_BIN" ]; then run_version "dockerd candidate" "$DOCKER_BIN"; fi
+fi
+if has containerd; then run_version "containerd" "$(command -v containerd)"; fi
+if has runc; then run_version "runc" "$(command -v runc)"; fi
+if has crun; then run_version "crun" "$(command -v crun)"; fi
+
+section "SAFE PROCESS, STORAGE, AND SOCKET TESTS"
+sh -c 'exit 0'
+result "ordinary child process" "$([ $? -eq 0 ] && echo PASS || echo FAIL)"
+TMP_TEST="${TMPDIR:-$HOME}/moby-audit-$$"
+if (umask 077; printf 'moby-audit\n' > "$TMP_TEST" && grep -q moby-audit "$TMP_TEST" && rm -f "$TMP_TEST"); then
+  result "private Termux storage write/read/delete" "PASS"
+else
+  result "private Termux storage write/read/delete" "FAIL"
+  rm -f "$TMP_TEST" 2>/dev/null
+fi
+if has python3 || has python; then
+  PY="$(command -v python3 || command -v python)"
+  "$PY" - <<'PY'
+import socket
+s=socket.socket()
+try:
+    s.bind(("127.0.0.1", 0)); s.listen(1)
+    c=socket.socket(); c.settimeout(2); c.connect(s.getsockname())
+    a,_=s.accept(); c.sendall(b"ok")
+    print("loopback TCP client/server: PASS" if a.recv(2)==b"ok" else "loopback TCP client/server: FAIL")
+    a.close(); c.close()
+except Exception as e:
+    print("loopback TCP client/server: FAIL:", repr(e))
+finally:
+    s.close()
+PY
+else
+  result "loopback TCP client/server" "NOT TESTED (Python unavailable)"
+fi
+echo "-- storage --"; df -h "$HOME" "${TMPDIR:-$HOME}" 2>/dev/null
+echo "-- IP link read-only --"; if has ip; then ip link show 2>&1 | head -15; else echo "ip utility unavailable"; fi
+echo "-- iptables read-only --"; if has iptables; then iptables -S 2>&1 | head -15; else echo "iptables unavailable"; fi
+
+section "NOT RUN: OPERATIONS THAT NEED A SEPARATE CONTROLLED TEST"
+cat <<'EOF'
+- dockerd daemon startup and Engine API health: not run (could create state or bind sockets).
+- container create/start/exec/stop/remove: not run.
+- OCI runtime (runc/crun) execution: not run.
+- mount, bind mount, overlayfs, pivot_root: not attempted.
+- cgroup writes/resource limits: not attempted.
+- network namespace, bridge, veth, NAT and firewall changes: not attempted.
+- image pull/build and snapshotter: not run.
+These are marked NOT TESTED, not PASS or FAIL.
+EOF
+
+section "FINAL STATUS"
+echo "report_file=$OUT"
+echo "Copy the complete report back into the ChatGPT conversation."
+if has termux-clipboard-set; then
+  cat "$OUT" | termux-clipboard-set 2>/dev/null
+  result "clipboard copy" "attempted"
+else
+  result "clipboard copy" "termux-clipboard-set unavailable"
+fi
+echo "END OF REPORT"
