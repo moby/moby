@@ -42,8 +42,8 @@ jobs:
       - name: Check formatting, shell syntax, and compatibility policy
         run: |
           bash -n platforms/android-termux/probe.sh platforms/android-termux/stack-audit.sh
-          gofmt -w platforms/android-termux/engine/*.go platforms/android-termux/cmd/termux-engine/*.go
-          test -z "$(gofmt -l platforms/android-termux/compat/*.go platforms/android-termux/cmd/compat-probe/*.go platforms/android-termux/engine/*.go platforms/android-termux/cmd/termux-engine/*.go)"
+          gofmt -w platforms/android-termux/engine/*.go platforms/android-termux/cmd/termux-engine/*.go platforms/android-termux/oci/*.go
+          test -z "$(gofmt -l platforms/android-termux/compat/*.go platforms/android-termux/cmd/compat-probe/*.go platforms/android-termux/engine/*.go platforms/android-termux/cmd/termux-engine/*.go platforms/android-termux/oci/*.go)"
           go test ./platforms/android-termux/compat
           go test ./platforms/android-termux/engine
           go test ./platforms/android-termux/oci
@@ -75,7 +75,6 @@ jobs:
           go build -v -trimpath -o dist/dockerd-android-arm64 ./cmd/dockerd
           go build -v -trimpath -o dist/android-compat-probe ./platforms/android-termux/cmd/compat-probe
           go build -v -trimpath -o dist/termux-engine-android-arm64 ./platforms/android-termux/cmd/termux-engine
-          go test ./platforms/android-termux/oci
 
       - name: Record binary metadata
         run: |
