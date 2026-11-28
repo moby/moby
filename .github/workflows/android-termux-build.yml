@@ -78,5 +78,6 @@ jobs:
             dist/android-compat-probe
             platforms/android-termux/probe.sh
             platforms/android-termux/COMPATIBILITY.md
+            platforms/android-termux/TEST_MATRIX.md
           if-no-files-found: error
           retention-days: 7
