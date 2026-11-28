@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   build-dockerd-android:
-    name: Cross-compile dockerd for Android ARM64
+    name: Test compatibility adapter and cross-compile Android ARM64
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -37,10 +37,14 @@ jobs:
       - name: Record toolchain and target
         run: |
           go version
-          go env GOOS GOARCH CGO_ENABLED
           go tool dist list | grep -E '^android/arm64$'
 
-      - name: Attempt Android ARM64 dockerd build
+      - name: Check formatting and test compatibility policy
+        run: |
+          test -z "$(gofmt -l platforms/android-termux/compat/*.go platforms/android-termux/cmd/compat-probe/*.go)"
+          go test ./platforms/android-termux/compat
+
+      - name: Build Android ARM64 binaries
         env:
           GOOS: android
           GOARCH: arm64
@@ -48,18 +52,19 @@ jobs:
         run: |
           mkdir -p dist
           go build -v -trimpath -o dist/dockerd-android-arm64 ./cmd/dockerd
+          go build -v -trimpath -o dist/android-compat-probe ./platforms/android-termux/cmd/compat-probe
 
       - name: Record binary metadata
-        if: success()
         run: |
-          file dist/dockerd-android-arm64
-          ls -lh dist/dockerd-android-arm64
+          file dist/dockerd-android-arm64 dist/android-compat-probe
+          ls -lh dist/dockerd-android-arm64 dist/android-compat-probe
 
-      - name: Upload Android daemon candidate
-        if: success()
+      - name: Upload Android ARM64 candidates
         uses: actions/upload-artifact@v4
         with:
-          name: dockerd-android-arm64-build-probe
-          path: dist/dockerd-android-arm64
+          name: moby-android-termux-probe
+          path: |
+            dist/dockerd-android-arm64
+            dist/android-compat-probe
           if-no-files-found: error
           retention-days: 7
