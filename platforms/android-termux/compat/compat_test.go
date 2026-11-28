@@ -6,7 +6,7 @@ func TestBuildPlanDoesNotPretendPRootIsIsolation(t *testing.T) {
 	s := Snapshot{
 		GOOS: "android", GOARCH: "arm64", Android: true,
 		CapEff: "0000000000000000", Seccomp: "2",
-		Tools:     map[string]ProbeResult{"proot": {Available: true, Detail: "/usr/bin/proot"}},
+		Tools:      map[string]ProbeResult{"proot": {Available: true, Detail: "/usr/bin/proot"}},
 		Namespaces: map[string]ProbeResult{"mnt": {Detail: "permission denied"}},
 	}
 	p := BuildPlan(s)
