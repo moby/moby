@@ -10,8 +10,8 @@ import (
  "io"
  "net/http"
  "net/url"
- "path"
- "regexp"
+ "os"
+  "regexp"
  "strings"
  "time"
 )
@@ -104,7 +104,7 @@ func (r *Registry) downloadBlob(ctx context.Context,base,repo string,d Descripto
  if got.Size!=d.Size{return d,fmt.Errorf("blob size mismatch for %s: expected %d got %d",d.Digest,d.Size,got.Size)}
  got.MediaType=d.MediaType;return got,nil
 }
-func removeFile(p string)error{return remove(p)}
+func removeFile(p string)error{return os.Remove(p)}
 func (r *Registry) Pull(ctx context.Context,image string)(PullResult,error){
  var result PullResult
  ref,err:=ParseReference(image);if err!=nil{return result,err}
@@ -112,6 +112,7 @@ func (r *Registry) Pull(ctx context.Context,image string)(PullResult,error){
  reference:=ref.Tag;if ref.Digest!=""{reference=ref.Digest}
  body,media,digest,err:=r.getManifest(ctx,base,ref.Repository,reference);if err!=nil{return result,err}
  var doc map[string]any;if err=json.Unmarshal(body,&doc);err!=nil{return result,err}
+ if doc["schemaVersion"]!=float64(2){return result,errors.New("unsupported image manifest schema")}
  topDesc:=Descriptor{MediaType:media,Digest:digest,Size:int64(len(body))}
  topStored,err:=r.layout.PutBlob(strings.NewReader(string(body)),digest);if err!=nil{return result,err};topStored.MediaType=media
  if manifests,ok:=doc["manifests"].([]any);ok{
@@ -124,6 +125,7 @@ func (r *Registry) Pull(ctx context.Context,image string)(PullResult,error){
   if !found{return result,fmt.Errorf("image index has no %s/%s manifest",r.opts.PlatformOS,r.opts.PlatformArchitecture)}
   body,media,digest,err=r.getManifest(ctx,base,ref.Repository,selected.Digest);if err!=nil{return result,err}
   if digest!=selected.Digest{return result,errors.New("platform manifest digest mismatch")}
+  if int64(len(body))!=selected.Size{return result,errors.New("platform manifest size mismatch")}
   doc=map[string]any{};if err=json.Unmarshal(body,&doc);err!=nil{return result,err}
   topDesc=Descriptor{MediaType:media,Digest:digest,Size:int64(len(body))}
   topStored,err=r.layout.PutBlob(strings.NewReader(string(body)),digest);if err!=nil{return result,err};topStored.MediaType=media
