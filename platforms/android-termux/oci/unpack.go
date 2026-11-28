@@ -36,9 +36,7 @@ func removeLayerPath(root,name string)error{
 func UnpackLayer(src io.Reader,root string,limits UnpackLimits)error{
  if limits.MaxEntries<=0||limits.MaxBytes<=0{return errors.New("positive extraction limits are required")}
  abs,err:=filepath.Abs(root);if err!=nil{return err};if err=os.MkdirAll(abs,0700);err!=nil{return err}
- buffered,err:=io.ReadAll(io.LimitReader(src,2));if err!=nil{return err}
- _=buffered
- // Detect gzip without consuming the caller's stream by using a buffered reader.
+ // Detect gzip through a buffered reader without consuming archive bytes.
  br,err:=newBufferedReader(src);if err!=nil{return err}
  var reader io.Reader=br
  if isGzip(br){gz,err:=gzip.NewReader(br);if err!=nil{return err};defer gz.Close();reader=gz}
@@ -47,8 +45,9 @@ func UnpackLayer(src io.Reader,root string,limits UnpackLimits)error{
   h,err:=tr.Next();if err==io.EOF{break};if err!=nil{return err}
   entries++;if entries>limits.MaxEntries{return errors.New("layer entry limit exceeded")}
   name:=strings.TrimPrefix(h.Name,"./")
-  if strings.Contains(name,".wh."){
-   base:=filepath.Base(name);dir:=filepath.ToSlash(filepath.Dir(name));if dir=="."{dir=""}
+  base:=filepath.Base(name)
+  if strings.HasPrefix(base,".wh."){
+   dir:=filepath.ToSlash(filepath.Dir(name));if dir=="."{dir=""}
    if base==".wh..wh..opq"{
     p,err:=safeLayerPath(abs,dir);if err!=nil{return err};if err=noSymlinkParents(abs,p,true);err!=nil{return err}
     children,err:=os.ReadDir(p);if os.IsNotExist(err){continue};if err!=nil{return err}
@@ -60,6 +59,7 @@ func UnpackLayer(src io.Reader,root string,limits UnpackLimits)error{
   if err=noSymlinkParents(abs,dst,false);err!=nil{return err}
   switch h.Typeflag{
   case tar.TypeDir:
+   if err=noSymlinkParents(abs,dst,true);err!=nil{return err}
    if err=os.MkdirAll(dst,os.FileMode(h.Mode)&0755);err!=nil{return err}
   case tar.TypeReg,tar.TypeRegA:
    if h.Size<0{return errors.New("negative file size")};total+=h.Size;if total>limits.MaxBytes{return errors.New("layer byte limit exceeded")}
