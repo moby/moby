@@ -48,11 +48,22 @@ grep -E ' - (cgroup2?|overlay|fuse)' /proc/self/mountinfo 2>/dev/null | head -20
 echo "No namespace creation, mounts, cgroup writes, firewall edits or route changes are attempted."
 
 section "CORE CONTAINER STACK BINARIES"
-for x in docker dockerd docker-proxy docker-compose docker-buildx containerd containerd-shim containerd-shim-runc-v2 ctr runc crun buildkitd buildctl buildctl-daemonless.sh buildctl-daemonless nerdctl podman conmon; do check_bin "$x"; done
+for x in docker dockerd docker-proxy docker-compose docker-buildx containerd containerd-shim containerd-shim-runc-v2 ctr runc crun buildkitd buildctl buildctl-daemonless.sh buildctl-daemonless nerdctl podman conmon node npm pnpm yarn corepack git curl wget jq openssl tini dumb-init supervisord systemctl dbus-daemon caddy nginx avahi-daemon; do check_bin "$x"; done
 
 section "IMAGE, SNAPSHOTTER, NETWORK AND ROOTLESS HELPERS"
 for x in fuse-overlayfs overlayfs stargz-snapshotter containerd-stargz-grpc containerd-snapshotter-nydus containerd-snapshotter-stargz ctr-remote img umoci skopeo regctl crane cni-bridge cni-loopback cni-host-local cni-portmap cni-firewall cni-tuning slirp4netns pasta rootlesskit newuidmap newgidmap iptables ip6tables nft ip mount unshare proot; do
   if has "$x"; then row "$x" "FOUND: $(command -v "$x")"; else row "$x" "NOT INSTALLED"; fi
+done
+
+section "KNOWN UMBREL AND MOBY CHECKOUTS"
+for d in "$ROOT" "$HOME/umbrel-on-android" "$HOME/umbrel" "$HOME/moby-for-umbrel-on-android" "$HOME/moby" "$HOME/umbrel-apps"; do
+  if [ -d "$d" ]; then
+    echo "--- $d ---"
+    git -C "$d" rev-parse --show-toplevel 2>/dev/null
+    git -C "$d" branch --show-current 2>/dev/null
+    git -C "$d" log -1 --format='%h %cs %s' 2>/dev/null
+    find "$d" -maxdepth 5 -type f \( -name 'docker-compose.yml' -o -name 'compose.yml' -o -name 'compose.yaml' -o -name 'Dockerfile' -o -name 'Containerfile' -o -name 'umbrel-app.yml' -o -name 'umbrel.yaml' -o -name 'package.json' -o -name 'go.mod' -o -name 'Cargo.toml' -o -name 'buildkitd.toml' -o -name 'containerd.toml' -o -name 'daemon.json' \) -print 2>/dev/null | head -250
+  fi
 done
 
 section "UMB​​REL / PROJECT FILE INVENTORY"
