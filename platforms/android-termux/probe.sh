@@ -69,7 +69,7 @@ for x in dockerd containerd runc crun proot unshare mount ip iptables termux-cli
 done
 
 section "DOCKER DAEMON BINARY CHECK (NO DAEMON START)"
-DOCKER_BIN=""
+DOCKER_BIN="${DOCKER_BIN:-}"
 for candidate in "$HOME/moby-test/probe-package/dockerd-android-arm64" "$HOME/moby-test/dockerd-android-arm64" "$HOME/dockerd-android-arm64" "$HOME/bin/dockerd"; do
   if [ -x "$candidate" ]; then DOCKER_BIN="$candidate"; break; fi
 done
