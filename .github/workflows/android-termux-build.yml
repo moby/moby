@@ -46,6 +46,7 @@ jobs:
           test -z "$(gofmt -l platforms/android-termux/compat/*.go platforms/android-termux/cmd/compat-probe/*.go platforms/android-termux/engine/*.go platforms/android-termux/cmd/termux-engine/*.go)"
           go test ./platforms/android-termux/compat
           go test ./platforms/android-termux/engine
+          go test ./platforms/android-termux/oci
           go test ./platforms/android-termux/cmd/termux-engine
 
       - name: Run read-only ecosystem inventory on CI host
@@ -74,6 +75,7 @@ jobs:
           go build -v -trimpath -o dist/dockerd-android-arm64 ./cmd/dockerd
           go build -v -trimpath -o dist/android-compat-probe ./platforms/android-termux/cmd/compat-probe
           go build -v -trimpath -o dist/termux-engine-android-arm64 ./platforms/android-termux/cmd/termux-engine
+          go test ./platforms/android-termux/oci
 
       - name: Record binary metadata
         run: |
@@ -89,6 +91,7 @@ jobs:
             dist/android-compat-probe
             dist/termux-engine-android-arm64
             platforms/android-termux/engine/README.md
+            platforms/android-termux/oci/README.md
             platforms/android-termux/probe.sh
             platforms/android-termux/stack-audit.sh
             platforms/android-termux/COMPATIBILITY.md
