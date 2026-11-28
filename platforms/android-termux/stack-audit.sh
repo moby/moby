@@ -6,7 +6,7 @@ umask 077
 ROOT="$1"
 [ -n "$ROOT" ] || ROOT="$PWD"
 STAMP="$(date +%Y%m%d-%H%M%S 2>/dev/null)"
-OUT="$HOME/umbrel-stack-audit-$STAMP.txt"
+OUT="${STACK_AUDIT_OUTPUT:-$HOME/umbrel-stack-audit-$STAMP.txt}"
 mkdir -p "$HOME" 2>/dev/null
 exec > >(tee "$OUT") 2>&1
 
