@@ -50,7 +50,7 @@ jobs:
           grep -q -- '-active-namespaces' /tmp/probe-help.txt
           grep -q -- '-json' /tmp/probe-help.txt
           go run ./platforms/android-termux/cmd/compat-probe -active-namespaces -json > /tmp/probe.json
-          grep -q '"namespaceCreate"' /tmp/probe.json
+          grep -q '"namespace_create"' /tmp/probe.json
           python3 -m json.tool /tmp/probe.json > /dev/null
 
       - name: Build Android ARM64 binaries
