@@ -42,12 +42,13 @@ jobs:
       - name: Check formatting, shell syntax, and compatibility policy
         run: |
           bash -n platforms/android-termux/probe.sh platforms/android-termux/stack-audit.sh
-          gofmt -w platforms/android-termux/engine/*.go platforms/android-termux/cmd/termux-engine/*.go platforms/android-termux/oci/*.go
-          test -z "$(gofmt -l platforms/android-termux/compat/*.go platforms/android-termux/cmd/compat-probe/*.go platforms/android-termux/engine/*.go platforms/android-termux/cmd/termux-engine/*.go platforms/android-termux/oci/*.go)"
+          gofmt -w platforms/android-termux/engine/*.go platforms/android-termux/cmd/termux-engine/*.go platforms/android-termux/cmd/oci-pull/*.go platforms/android-termux/oci/*.go
+          test -z "$(gofmt -l platforms/android-termux/compat/*.go platforms/android-termux/cmd/compat-probe/*.go platforms/android-termux/engine/*.go platforms/android-termux/cmd/termux-engine/*.go platforms/android-termux/cmd/oci-pull/*.go platforms/android-termux/oci/*.go)"
           go test ./platforms/android-termux/compat
           go test ./platforms/android-termux/engine
           go test ./platforms/android-termux/oci
           go test ./platforms/android-termux/cmd/termux-engine
+          go test ./platforms/android-termux/cmd/oci-pull
 
       - name: Run read-only ecosystem inventory on CI host
         env:
@@ -74,7 +75,8 @@ jobs:
           mkdir -p dist
           go build -v -trimpath -o dist/dockerd-android-arm64 ./cmd/dockerd
           go build -v -trimpath -o dist/android-compat-probe ./platforms/android-termux/cmd/compat-probe
-          go build -v -trimpath -o dist/termux-engine-android-arm64 ./platforms/android-termux/cmd/termux-engine
+          go build -v -trimpath -o dist/termux-engine-android-arm64 dist/tme-oci-pull-android-arm64 ./platforms/android-termux/cmd/termux-engine
+          go build -v -trimpath -o dist/tme-oci-pull-android-arm64 ./platforms/android-termux/cmd/oci-pull
 
       - name: Record binary metadata
         run: |
@@ -89,6 +91,7 @@ jobs:
             dist/dockerd-android-arm64
             dist/android-compat-probe
             dist/termux-engine-android-arm64
+            dist/tme-oci-pull-android-arm64
             platforms/android-termux/engine/README.md
             platforms/android-termux/oci/README.md
             platforms/android-termux/probe.sh
