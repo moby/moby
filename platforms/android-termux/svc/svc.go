@@ -159,6 +159,10 @@ func (s *Supervisor) watch(ctx context.Context, p *proc) {
 		case <-time.After(s.Backoff):
 		}
 		if err := s.launch(ctx, p); err != nil {
+			p.mu.Lock()
+			p.st.State = Failed
+			p.st.PID = 0
+			p.mu.Unlock()
 			return
 		}
 		p.mu.Lock()
