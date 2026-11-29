@@ -53,7 +53,11 @@ func TestArgvAndEnv(t *testing.T) {
 
 func TestCommandLine(t *testing.T) {
 	tmp := t.TempDir()
-	a, err := Command(Options{Rootfs: "/rf", FakeRoot: true, Features: Features{KillOnExit: true}, WorkingDir: "/app",
+	rootfs := filepath.Join(tmp, "rootfs")
+	if err := os.MkdirAll(rootfs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a, err := Command(Options{Rootfs: rootfs, FakeRoot: true, Features: Features{KillOnExit: true}, WorkingDir: "/app",
 		Binds: []Bind{{Host: filepath.Join(tmp, "v"), Guest: "/data"}}, Argv: []string{"/bin/x"}})
 	if err != nil {
 		t.Fatal(err)
@@ -131,5 +135,11 @@ func TestEndToEndProot(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	b, _ := os.ReadFile(log)
-	t.Fatalf("volume or env not working; log: %s", b)
+	t.Fatalf("volume or env not working; argv=%q rootfs_data=%v host_data=%v log: %s", argv, exists(filepath.Join(rf, "data")), exists(host), b)
+}
+
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
