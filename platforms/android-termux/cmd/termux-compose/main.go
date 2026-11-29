@@ -262,6 +262,7 @@ func cmdUp(o opts) error {
 	}
 
 	var specs []svc.Spec
+	var blocked []string
 	for _, name := range order {
 		s := p.Services[name]
 		if s.ConfigOnly {
@@ -269,12 +270,14 @@ func cmdUp(o opts) error {
 		}
 		v := compose.Classify(s)
 		if skip := unsupported(s, v); skip != "" {
-			fmt.Printf("SKIP  %-18s %s\n", name, skip)
+			fmt.Printf("BLOCK %-18s %s\n", name, skip)
+			blocked = append(blocked, name+": "+skip)
 			continue
 		}
 		spec, err := prepare(o, layout, reg, prootBin, feat, s)
 		if err != nil {
 			fmt.Printf("FAIL  %-18s %v\n", name, err)
+			blocked = append(blocked, name+": "+err.Error())
 			continue
 		}
 		fmt.Printf("START %-18s %s [%s]\n", name, s.Image, v.Tier)
@@ -284,6 +287,9 @@ func cmdUp(o opts) error {
 		spec.LogPath = filepath.Join(sd, "logs", name+".log")
 		spec.Restart = s.Restart
 		specs = append(specs, spec)
+	}
+	if len(blocked) > 0 {
+		return fmt.Errorf("startup cancelled; no services were started because %d service(s) are unsupported or failed preparation: %s", len(blocked), strings.Join(blocked, " | "))
 	}
 	if len(specs) == 0 {
 		return fmt.Errorf("nothing could be started")
