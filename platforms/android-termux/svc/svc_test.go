@@ -89,3 +89,22 @@ func TestBadCommand(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+
+func TestStopAfterFailedLaunchDoesNotHang(t *testing.T) {
+	s := fast()
+	err := s.Start([]Spec{{Name: "missing", Argv: []string{"/no/such/executable"}}})
+	if err == nil {
+		t.Fatal("expected launch failure")
+	}
+	done := make(chan struct{})
+	go func() {
+		s.Stop()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Stop hung after a launch failed before watcher startup")
+	}
+}
