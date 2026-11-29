@@ -84,9 +84,16 @@ func Command(o Options) ([]string, error) {
 		if guest == "/" || guest == "/.." || strings.HasPrefix(guest, "/../") {
 			return nil, fmt.Errorf("runner: unsafe guest bind path %q", b.Guest)
 		}
-		// PRoot requires the destination to exist inside the rootfs before -b.
+		// PRoot requires the destination directory to exist inside the rootfs.
 		root, err := filepath.Abs(o.Rootfs)
 		if err != nil { return nil, err }
+		if st, err := os.Lstat(root); err == nil {
+			if st.Mode()&os.ModeSymlink != 0 || !st.IsDir() {
+				return nil, fmt.Errorf("runner: rootfs must be a real directory: %q", root)
+			}
+		} else if os.IsNotExist(err) {
+			if err := os.MkdirAll(root, 0o755); err != nil { return nil, err }
+		} else { return nil, err }
 		target := filepath.Join(root, strings.TrimPrefix(guest, string(filepath.Separator)))
 		rel, err := filepath.Rel(root, target)
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
@@ -99,7 +106,7 @@ func Command(o Options) ([]string, error) {
 			st, statErr := os.Lstat(cur)
 			if statErr == nil {
 				if st.Mode()&os.ModeSymlink != 0 { return nil, fmt.Errorf("runner: guest bind path crosses symlink: %q", cur) }
-				if !st.IsDir() { return nil, fmt.Errorf("runner: guest bind parent is not a directory: %q", cur) }
+				if !st.IsDir() { return nil, fmt.Errorf("runner: guest bind destination is not a directory: %q", cur) }
 				continue
 			}
 			if !os.IsNotExist(statErr) { return nil, statErr }
