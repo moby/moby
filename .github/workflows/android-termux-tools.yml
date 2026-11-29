@@ -1,0 +1,51 @@
+name: Android Termux tools
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [android-termux]
+    paths:
+      - 'platforms/android-termux/**'
+      - '.github/workflows/android-termux-tools.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: android-termux
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install proot and busybox for the end-to-end tests
+        run: sudo apt-get update && sudo apt-get install -y proot busybox-static
+      - name: Format, vet and test (Linux host, not a device test)
+        run: |
+          test -z "$(gofmt -l platforms/android-termux/compose platforms/android-termux/svc platforms/android-termux/runner platforms/android-termux/cmd/termux-compose)"
+          sh platforms/android-termux/scripts/run-tests.sh
+      - name: Build ARM64 binaries (android and linux targets)
+        env:
+          CGO_ENABLED: '0'
+          GOARCH: arm64
+        run: |
+          for t in android linux; do
+            mkdir -p dist/$t-arm64
+            for c in termux-compose oci-pull termux-engine compat-probe; do
+              GOOS=$t go build -trimpath -ldflags="-s -w" -o dist/$t-arm64/$c ./platforms/android-termux/cmd/$c
+            done
+          done
+          file dist/android-arm64/termux-compose
+      - uses: actions/upload-artifact@v4
+        with:
+          name: termux-tools-arm64
+          path: |
+            dist/
+            platforms/android-termux/scripts/
+          if-no-files-found: error
+          retention-days: 14

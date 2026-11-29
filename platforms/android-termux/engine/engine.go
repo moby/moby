@@ -91,7 +91,14 @@ func (e *Engine) Stop(id string) error {
  }
  return cmd.Process.Kill()
 }
-func (e *Engine) Get(id string)(*Container,bool){e.mu.Lock();defer e.mu.Unlock();c,ok:=e.items[id];if !ok{for k,v:=range e.items{if v.Name==id||(id!=""&&strings.HasPrefix(k,id)){return v,true}}};return c,ok}
+func (e *Engine) Get(id string)(*Container,bool){
+ e.mu.Lock();defer e.mu.Unlock()
+ c,ok:=e.items[id]
+ if !ok{for k,v:=range e.items{if v.Name==id||(id!=""&&strings.HasPrefix(k,id)){c,ok=v,true;break}}}
+ if !ok{return nil,false}
+ cp:=*c // copy: the waiter goroutine mutates the stored one under e.mu
+ return &cp,true
+}
 func (e *Engine) List()[]*Container{e.mu.Lock();defer e.mu.Unlock();out:=make([]*Container,0,len(e.items));for _,c:=range e.items{cp:=*c;out=append(out,&cp)};return out}
 func (e *Engine) Delete(id string)error{e.mu.Lock();defer e.mu.Unlock();c:=e.items[id];if c==nil{for k,v:=range e.items{if v.Name==id||(id!=""&&strings.HasPrefix(k,id)){id=k;c=v;break}}};if c==nil{return os.ErrNotExist};if c.Status=="running"{return errors.New("container is running")};delete(e.items,id);if err:=e.saveLocked();err!=nil{e.items[id]=c;return err};return nil}
 func (e *Engine) Logs(id string)(io.ReadCloser,error){c,ok:=e.Get(id);if !ok{return nil,os.ErrNotExist};return os.Open(filepath.Join(e.root,"logs",c.ID+".log"))}

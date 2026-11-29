@@ -1,0 +1,6 @@
+#!/bin/sh
+# Linux/CI test run (NOT a device test). Needs Go matching go.mod, proot, busybox-static.
+set -e
+cd "$(dirname "$0")/../../.."
+GOFLAGS=-mod=vendor go vet ./platforms/android-termux/...
+GOFLAGS=-mod=vendor go test -race -count=1 ./platforms/android-termux/...

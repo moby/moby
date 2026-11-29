@@ -1,0 +1,9 @@
+#!/bin/sh
+# Minimal `docker` for Umbrel on Termux. Only what umbreld calls is mapped.
+case "$1" in
+  compose) shift; exec termux-compose "$@" ;;
+  pull)    shift; exec tme-oci-pull -image "$1" ;;
+  info)    echo "Server: termux-engine (PRoot, no container isolation)"; exit 0 ;;
+  version|--version) echo "Docker version 0.1-termux (termux-compose)"; exit 0 ;;
+  *) echo "docker: '$1' is not supported by termux-engine" >&2; exit 1 ;;
+esac
