@@ -37,6 +37,9 @@ type opts struct {
 	images   bool
 	envFile  string
 	profiles multi
+	detach bool
+	foreground bool
+	rawArgs []string
 }
 
 func main() {
@@ -57,11 +60,13 @@ func main() {
 	fs.Var(&o.profiles, "profile", "ignored (accepted for compatibility)")
 	fs.StringVar(&o.envFile, "env-file", "", "ignored (accepted for compatibility)")
 	fs.BoolVar(&o.images, "images", false, "config: list images only")
-	fs.Bool("detach", false, "ignored: use nohup/& to keep it running")
-	fs.Bool("d", false, "ignored")
+	fs.BoolVar(&o.detach, "detach", false, "run services in the background and return")
+	fs.BoolVar(&o.detach, "d", false, "run services in the background and return")
+	fs.BoolVar(&o.foreground, "foreground", false, "internal: run detached supervisor in foreground")
 	fs.Bool("build", false, "ignored")
 	fs.Bool("remove-orphans", false, "ignored")
 	_ = fs.Parse(args)
+	o.rawArgs = append([]string(nil), os.Args[1:]...)
 	var err error
 	switch cmd {
 	case "config":
@@ -195,7 +200,27 @@ func safeName(s string) string {
 	return strings.NewReplacer("/", "_", ":", "_", "@", "_").Replace(s)
 }
 
+func startDetached(o opts) error {
+	state := stateDir(o)
+	if err := os.MkdirAll(filepath.Join(state, "logs"), 0o755); err != nil { return err }
+	log, err := os.OpenFile(filepath.Join(state, "compose.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil { return err }
+	args := append(append([]string(nil), o.rawArgs...), "--foreground")
+	cmd := exec.Command(os.Args[0], args...)
+	cmd.Env = os.Environ()
+	cmd.Stdin = nil
+	cmd.Stdout, cmd.Stderr = log, log
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil { log.Close(); return err }
+	_ = cmd.Process.Release()
+	_ = log.Close()
+	fmt.Printf("started detached supervisor pid=%d; logs: %s\n", cmd.Process.Pid, filepath.Join(state, "compose.log"))
+	return nil
+}
 func cmdUp(o opts) error {
+	if o.detach && !o.foreground {
+		return startDetached(o)
+	}
 	p, err := load(o)
 	if err != nil {
 		return err
