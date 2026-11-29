@@ -63,7 +63,7 @@ func TestCommandLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := strings.Join(a, " ")
-	for _, want := range []string{"-r /rf", "-0", "-w /app", ":/data", "--kill-on-exit"} {
+	for _, want := range []string{"-r " + rootfs, "-0", "-w /app", ":/data", "--kill-on-exit"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing %q in %s", want, s)
 		}
@@ -120,6 +120,8 @@ func TestEndToEndProot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Ask PRoot for its syscall/bind trace on failure diagnosis.
+	argv = append(argv[:1], append([]string{"-v", "9"}, argv[1:]...)...)
 	log := filepath.Join(tmp, "log")
 	s := svc.New()
 	if err := s.Start([]svc.Spec{{Name: "app", Argv: argv, Env: append(os.Environ(), "GREETING=ola"), LogPath: log}}); err != nil {
