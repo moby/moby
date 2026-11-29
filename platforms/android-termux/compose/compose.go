@@ -40,14 +40,13 @@ type Project struct {
 }
 
 var known = map[string]bool{
+	// Keys parsed and understood by this compatibility subset. Fields which
+	// are merely accepted by upstream Compose but not implemented must be
+	// reported as unsupported instead of silently discarded.
 	"image": true, "command": true, "entrypoint": true, "environment": true,
 	"ports": true, "volumes": true, "depends_on": true, "restart": true,
 	"user": true, "working_dir": true, "privileged": true, "cap_add": true,
 	"network_mode": true, "devices": true, "build": true, "platform": true,
-	"container_name": true, "hostname": true, "stop_grace_period": true,
-	"labels": true, "expose": true, "extra_hosts": true, "networks": true,
-	"env_file": true, "healthcheck": true, "init": true, "tty": true,
-	"stdin_open": true, "pull_policy": true, "logging": true,
 }
 
 var varRe = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^}]*))?\}|\$\$`)
