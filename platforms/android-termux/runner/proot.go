@@ -113,8 +113,9 @@ func Command(o Options) ([]string, error) {
 			if err := os.Mkdir(cur, 0o755); err != nil && !os.IsExist(err) { return nil, err }
 		}
 		if err := os.MkdirAll(b.Host, 0o755); err != nil { return nil, err }
-		// The trailing ! tells PRoot to bind the exact guest path.
-		args = append(args, "-b", b.Host+":"+guest+"!")
+		// The guest path is validated and created above, so use a regular bind.
+		// The ! suffix is only needed to prevent symlink dereferencing; symlinks are rejected here.
+		args = append(args, "-b", b.Host+":"+guest)
 	}
 	wd := o.WorkingDir
 	if wd == "" {
