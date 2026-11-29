@@ -55,6 +55,18 @@ arbitrary Docker images. It must establish:
 
 See [Android compatibility notes](COMPATIBILITY.md).
 
+## PRoot device smoke test
+
+On a real Termux installation, run:
+
+```sh
+sh platforms/android-termux/scripts/device-proot-smoke.sh
+```
+
+This checks the device-specific PRoot invocation and a writable bind using the
+Termux shell with `PROOT_NO_SECCOMP=1`. It does **not** validate a Linux OCI
+rootfs, arbitrary container images, Docker API compatibility, or isolation.
+
 ## Selective compatibility adapter (prototype)
 
 The first `android-compat` prototype now lives in:
