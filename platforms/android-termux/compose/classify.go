@@ -31,8 +31,14 @@ func Classify(s *Service) Verdict {
 	if len(s.Devices) > 0 {
 		up(Emulate, "host devices are not exposed to Termux")
 	}
-	if s.NetworkMode == "host" {
-		up(Adapt, "network_mode host: shares the phone network, ports may clash")
+	if s.NetworkMode != "" && s.NetworkMode != "default" {
+		up(Adapt, "network_mode "+s.NetworkMode+" is not implemented by the Termux runner")
+	}
+	if len(s.Ports) > 0 {
+		up(Adapt, "port publishing is not implemented by the Termux runner")
+	}
+	if s.User != "" {
+		up(Adapt, "container user switching is not implemented; processes run as the Termux app user")
 	}
 	for _, c := range s.CapAdd {
 		up(Adapt, "cap_add "+c+" is ignored (no capabilities without root)")
