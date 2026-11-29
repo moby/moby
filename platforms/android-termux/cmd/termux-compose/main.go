@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -379,7 +380,13 @@ func prepare(o opts, layout *oci.Layout, reg *oci.Registry, prootBin string, fea
 	if err != nil {
 		return spec, err
 	}
-	return svc.Spec{Name: s.Name, Argv: cmd, Env: runner.MergeEnv(append(os.Environ(), img.Env...), s.Environment)}, nil
+	env := runner.MergeEnv(append(os.Environ(), img.Env...), s.Environment)
+	// Android's seccomp interaction blocks PRoot execve on some kernels.
+	// Disable PRoot's seccomp accelerator only on Android; Linux CI/hosts keep defaults.
+	if runtime.GOOS == "android" {
+		env = append(env, "PROOT_NO_SECCOMP=1")
+	}
+	return svc.Spec{Name: s.Name, Argv: cmd, Env: env}, nil
 }
 
 func cmdDown(o opts) error {
