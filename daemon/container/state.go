@@ -137,7 +137,7 @@ func (s *State) State() container.ContainerState {
 		return container.StateRunning
 	}
 
-	// TODO(thaJeztah): should [State.Removed] also have an corresponding string?
+	// TODO(thaJeztah): should [State.Removed] also have a corresponding string?
 	// TODO(thaJeztah): should [State.OOMKilled] be taken into account anywhere?
 	if s.RemovalInProgress {
 		return container.StateRemoving
