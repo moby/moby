@@ -1,0 +1,25 @@
+{
+  "id": "example-web-stack",
+  "name": "Example mixed application",
+  "components": [
+    {
+      "name": "web",
+      "kind": "static-web",
+      "os": "any",
+      "architecture": "all"
+    },
+    {
+      "name": "api",
+      "kind": "node",
+      "os": "android",
+      "architecture": "arm64"
+    },
+    {
+      "name": "worker",
+      "kind": "linux-elf",
+      "os": "linux",
+      "architecture": "arm64",
+      "libc": "glibc"
+    }
+  ]
+}
