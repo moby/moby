@@ -78,6 +78,10 @@ func (s *Supervisor) Start(specs []Spec) error {
 		s.order = append(s.order, sp.Name)
 		s.mu.Unlock()
 		if err := s.launch(ctx, p); err != nil {
+			cancel()
+			// No watcher was started, so close done here. Stop() must never
+			// wait forever for a goroutine that does not exist.
+			close(p.done)
 			return err
 		}
 		go s.watch(ctx, p)
@@ -99,8 +103,16 @@ func (s *Supervisor) launch(ctx context.Context, p *proc) error {
 			return err
 		}
 		cmd.Stdout, cmd.Stderr = f, f
-	}
-	if err := cmd.Start(); err != nil {
+		if err := cmd.Start(); err != nil {
+			_ = f.Close()
+			p.mu.Lock()
+			p.st.State = Failed
+			p.mu.Unlock()
+			return fmt.Errorf("svc: start %s: %w", p.spec.Name, err)
+		}
+		// The child has inherited its output descriptors; close the parent's copy.
+		_ = f.Close()
+	} else if err := cmd.Start(); err != nil {
 		p.mu.Lock()
 		p.st.State = Failed
 		p.mu.Unlock()
