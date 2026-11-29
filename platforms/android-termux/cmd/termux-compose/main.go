@@ -320,15 +320,13 @@ func cmdUp(o opts) error {
 
 // unsupported returns why a service is refused right now ("" = can run).
 func unsupported(s *compose.Service, v compose.Verdict) string {
-	if v.Tier != compose.Emulate {
-		return ""
+	// Only the NATIVE tier is currently implemented end-to-end. ADAPT and
+	// EMULATE describe future work; silently running them would ignore Compose
+	// semantics such as port publishing, user IDs, capabilities or devices.
+	if v.Tier != compose.Native {
+		return "NOT SUPPORTED YET (requires an Android adaptation or real VM): " + strings.Join(v.Reasons, "; ")
 	}
-	if strings.Contains(s.Platform, "amd64") || strings.Contains(s.Platform, "x86") {
-		if _, err := exec.LookPath("qemu-x86_64"); err == nil && !s.Privileged && len(s.Devices) == 0 {
-			return ""
-		}
-	}
-	return "NOT SUPPORTED YET (needs the VM tier): " + strings.Join(v.Reasons, "; ")
+	return ""
 }
 
 func prepare(o opts, layout *oci.Layout, reg *oci.Registry, prootBin string, feat runner.Features, s *compose.Service) (svc.Spec, error) {
