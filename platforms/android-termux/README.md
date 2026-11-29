@@ -55,6 +55,14 @@ arbitrary Docker images. It must establish:
 
 See [Android compatibility notes](COMPATIBILITY.md).
 
+## Per-application compatibility detection
+
+The first manifest-driven classifier is in `platforms/android-termux/appcompat/`. It evaluates each app component separately and reports native, userspace-compatible, or unsupported execution candidates. It is a planning tool only; it does not yet inspect arbitrary OCI layers or launch PRoot/QEMU workloads. See [APPLICATION_COMPATIBILITY.md](APPLICATION_COMPATIBILITY.md) and run:
+
+```sh
+go run ./platforms/android-termux/cmd/app-compat-probe -manifest platforms/android-termux/appcompat/example-app.json
+```
+
 ## PRoot device smoke test
 
 On a real Termux installation, run:
