@@ -77,10 +77,36 @@ func Command(o Options) ([]string, error) {
 		args = append(args, "-b", d)
 	}
 	for _, b := range o.Binds {
-		if err := os.MkdirAll(b.Host, 0o755); err != nil {
-			return nil, err
+		if !filepath.IsAbs(b.Guest) {
+			return nil, fmt.Errorf("runner: guest bind path must be absolute: %q", b.Guest)
 		}
-		args = append(args, "-b", b.Host+":"+b.Guest)
+		guest := filepath.Clean(b.Guest)
+		if guest == "/" || guest == "/.." || strings.HasPrefix(guest, "/../") {
+			return nil, fmt.Errorf("runner: unsafe guest bind path %q", b.Guest)
+		}
+		// PRoot requires the destination to exist inside the rootfs before -b.
+		root, err := filepath.Abs(o.Rootfs)
+		if err != nil { return nil, err }
+		target := filepath.Join(root, strings.TrimPrefix(guest, string(filepath.Separator)))
+		rel, err := filepath.Rel(root, target)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return nil, fmt.Errorf("runner: guest bind escapes rootfs: %q", b.Guest)
+		}
+		cur := root
+		for _, part := range strings.Split(rel, string(filepath.Separator)) {
+			if part == "" || part == "." { continue }
+			cur = filepath.Join(cur, part)
+			st, statErr := os.Lstat(cur)
+			if statErr == nil {
+				if st.Mode()&os.ModeSymlink != 0 { return nil, fmt.Errorf("runner: guest bind path crosses symlink: %q", cur) }
+				if !st.IsDir() { return nil, fmt.Errorf("runner: guest bind parent is not a directory: %q", cur) }
+				continue
+			}
+			if !os.IsNotExist(statErr) { return nil, statErr }
+			if err := os.Mkdir(cur, 0o755); err != nil && !os.IsExist(err) { return nil, err }
+		}
+		if err := os.MkdirAll(b.Host, 0o755); err != nil { return nil, err }
+		args = append(args, "-b", b.Host+":"+guest)
 	}
 	wd := o.WorkingDir
 	if wd == "" {
