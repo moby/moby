@@ -13,13 +13,17 @@ import (
 
 // checkContainerFSAvailable returns an error if the container's rootfs can no
 // longer be used because the container is being removed or has been marked
-// dead.
+// dead with its RW layer already released.
 //
 // This can occur when a filesystem operation races with the container being
 // removed; for example a container created with "--rm" exiting while content
 // is being copied into it. The container still resolves by name at that point,
 // but its RW layer has already been released, so without this check the
 // operation fails with an internal "RWLayer ... is unexpectedly nil" error.
+//
+// A dead container whose RW layer is still present is allowed through so that
+// "docker cp" can still be used to rescue files from a container whose removal
+// failed after the layer reference was restored.
 //
 // The container lock MUST be held when calling this function. Note that
 // [container.Container] embeds [container.State], whose mutex is used as the
@@ -29,7 +33,7 @@ func checkContainerFSAvailable(ctr *daemoncontainer.Container) error {
 	if ctr.State.RemovalInProgress {
 		return errdefs.Conflict(fmt.Errorf("container %s is being removed", ctr.ID))
 	}
-	if ctr.State.Dead {
+	if ctr.State.Dead && ctr.RWLayer == nil {
 		return errdefs.Conflict(fmt.Errorf("container %s is dead", ctr.ID))
 	}
 	return nil

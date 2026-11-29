@@ -2,10 +2,12 @@ package daemon
 
 import (
 	"bytes"
+	"net/http"
 	"testing"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/v2/daemon/container"
+	"github.com/moby/moby/v2/daemon/server/httpstatus"
 	"gotest.tools/v3/assert"
 	is "gotest.tools/v3/assert/cmp"
 )
@@ -42,9 +44,11 @@ func TestContainerExtractToDirRemovedContainer(t *testing.T) {
 			d := &Daemon{containers: store}
 
 			err := d.ContainerExtractToDir(ctr.ID, "/", false, true, bytes.NewReader(nil))
-			// The error must be typed as a Conflict; had it been passed through
-			// errdefs.System, it would surface as a server error instead.
-			assert.Assert(t, cerrdefs.IsConflict(err), "expected conflict error, got: %v", err)
+			// The error must be typed as a Conflict and map to a 409, not a
+			// 500. Merely asserting cerrdefs.IsConflict is not sufficient because
+			// a conflict wrapped with errdefs.System would still satisfy
+			// cerrdefs.IsConflict but resolve to a server error.
+			assert.Check(t, is.Equal(httpstatus.FromError(err), http.StatusConflict))
 			assert.Check(t, is.ErrorContains(err, tc.expected))
 		})
 	}
