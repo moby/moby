@@ -42,7 +42,7 @@ jobs:
       - name: Check formatting, shell syntax, and compatibility policy
         run: |
           bash -n platforms/android-termux/probe.sh platforms/android-termux/stack-audit.sh
-          gofmt -w platforms/android-termux/engine/*.go platforms/android-termux/cmd/termux-engine/*.go platforms/android-termux/cmd/oci-pull/*.go platforms/android-termux/oci/*.go
+          gofmt -w platforms/android-termux/engine/*.go platforms/android-termux/cmd/termux-engine/*.go platforms/android-termux/cmd/oci-pull/*.go platforms/android-termux/oci/*.go platforms/android-termux/appcompat/*.go platforms/android-termux/cmd/app-compat-probe/*.go
           test -z "$(gofmt -l platforms/android-termux/compat/*.go platforms/android-termux/cmd/compat-probe/*.go platforms/android-termux/engine/*.go platforms/android-termux/cmd/termux-engine/*.go platforms/android-termux/cmd/oci-pull/*.go platforms/android-termux/oci/*.go platforms/android-termux/appcompat/*.go platforms/android-termux/cmd/app-compat-probe/*.go)"
           go test ./platforms/android-termux/compat
           go test ./platforms/android-termux/appcompat
