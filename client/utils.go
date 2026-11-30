@@ -141,6 +141,7 @@ func decodeWithRaw[T any](resp *http.Response, out *T) (raw json.RawMessage, _ e
 // Close is idempotent and returns the first error from rc.Close.
 func newCancelReadCloser(ctx context.Context, rc io.ReadCloser) io.ReadCloser {
 	crc := &cancelReadCloser{
+		ctx:   ctx,
 		rc:    rc,
 		close: sync.OnceValue(rc.Close),
 	}
@@ -149,12 +150,23 @@ func newCancelReadCloser(ctx context.Context, rc io.ReadCloser) io.ReadCloser {
 }
 
 type cancelReadCloser struct {
+	ctx   context.Context
 	rc    io.ReadCloser
 	close func() error
 	stop  func() bool
 }
 
-func (c *cancelReadCloser) Read(p []byte) (int, error) { return c.rc.Read(p) }
+func (c *cancelReadCloser) Read(p []byte) (int, error) {
+	n, err := c.rc.Read(p)
+	if err != nil && err != io.EOF {
+		// Closing the reader on cancellation may cause Read to return
+		// a transport-specific error instead of the context error.
+		if ctxErr := c.ctx.Err(); ctxErr != nil {
+			return n, ctxErr
+		}
+	}
+	return n, err
+}
 
 func (c *cancelReadCloser) Close() error {
 	c.stop() // unregister AfterFunc

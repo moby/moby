@@ -2,9 +2,13 @@ package client
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
+	"net"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"gotest.tools/v3/assert"
@@ -85,5 +89,73 @@ func TestNewCancelReadCloserRace(t *testing.T) {
 		cancel()
 
 		_ = newCancelReadCloser(ctx, io.NopCloser(strings.NewReader("")))
+	}
+}
+
+// TestCancelReadCloserRead verifies that read errors are replaced with the
+// context error on cancellation, while io.EOF is preserved.
+//
+// relates to https://github.com/docker/cli/issues/7552#issuecomment-7278179550
+func TestCancelReadCloserRead(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		err    error
+		cancel bool
+		want   error
+	}{
+		{
+			name: "read error",
+			err:  net.ErrClosed,
+			want: net.ErrClosed,
+		},
+		{
+			name:   "read error after cancellation",
+			err:    net.ErrClosed,
+			cancel: true,
+			want:   context.Canceled,
+		},
+		{
+			name:   "closed response body after cancellation",
+			err:    errors.New("http: read on closed response body"),
+			cancel: true,
+			want:   context.Canceled,
+		},
+		{
+			name: "EOF",
+			err:  io.EOF,
+			want: io.EOF,
+		},
+		{
+			name:   "EOF after cancellation",
+			err:    io.EOF,
+			cancel: true,
+			want:   io.EOF,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, data := range []string{"", "hello"} {
+				t.Run(fmt.Sprintf("bytes=%d", len(data)), func(t *testing.T) {
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+
+					r := iotest.DataErrReader(io.MultiReader(
+						strings.NewReader(data),
+						iotest.ErrReader(tc.err),
+					))
+					rc := newCancelReadCloser(ctx, io.NopCloser(r))
+					defer func() { _ = rc.Close() }()
+
+					if tc.cancel {
+						cancel()
+					}
+
+					buf := make([]byte, 32)
+					n, err := rc.Read(buf)
+					assert.Equal(t, n, len(data))
+					assert.Equal(t, string(buf[:n]), data)
+					assert.ErrorIs(t, err, tc.want)
+				})
+			}
+		})
 	}
 }
