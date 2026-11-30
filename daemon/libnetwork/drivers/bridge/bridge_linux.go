@@ -1259,7 +1259,9 @@ func (ep *bridgeEndpoint) netipAddrs() (v4, v6 netip.Addr) {
 // interface in the container's netns is not an error.)
 func createVeth(ctx context.Context, hostIfName, containerIfName string, ifInfo driverapi.InterfaceInfo, nlh nlwrap.Handle) (nlhCtr *nlwrap.Handle, retErr error) {
 	veth := &netlink.Veth{
-		LinkAttrs: netlink.LinkAttrs{Name: hostIfName, TxQLen: 0},
+		// One queue per end: without IFLA_NUM_{TX,RX}_QUEUES the kernel gives each end
+		// num_possible_cpus() queues, all created and torn down under rtnl_lock.
+		LinkAttrs: netlink.LinkAttrs{Name: hostIfName, TxQLen: 0, NumTxQueues: 1, NumRxQueues: 1},
 		PeerName:  containerIfName,
 	}
 
