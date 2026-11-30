@@ -1,0 +1,124 @@
+From 6a04ac32c564c56b87e78b90907193af4adcea37 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 00:19:14 +0000
+Subject: [PATCH] runner: create guest mount points inside the rootfs (never
+ through symlinks)
+
+PRoot on GitHub runners refused to bind onto paths missing from the image
+(sh: can't create /data/f: nonexistent directory). EnsureGuestDir creates them
+and stops at the first symlink so an image cannot make us write outside the rootfs.
+---
+ platforms/android-termux/runner/proot.go      | 36 +++++++++++++++++++
+ .../android-termux/runner/runner_test.go      | 30 ++++++++++++++--
+ 2 files changed, 64 insertions(+), 2 deletions(-)
+
+diff --git a/platforms/android-termux/runner/proot.go b/platforms/android-termux/runner/proot.go
+index 00c1d3ed02..7ca44c74be 100644
+--- a/platforms/android-termux/runner/proot.go
++++ b/platforms/android-termux/runner/proot.go
+@@ -74,12 +74,18 @@ func Command(o Options) ([]string, error) {
+ 		args = append(args, "-q", o.QemuUser)
+ 	}
+ 	for _, d := range []string{"/dev", "/proc", "/sys"} {
++		if err := EnsureGuestDir(o.Rootfs, d); err != nil {
++			return nil, err
++		}
+ 		args = append(args, "-b", d)
+ 	}
+ 	for _, b := range o.Binds {
+ 		if err := os.MkdirAll(b.Host, 0o755); err != nil {
+ 			return nil, err
+ 		}
++		if err := EnsureGuestDir(o.Rootfs, b.Guest); err != nil {
++			return nil, err
++		}
+ 		args = append(args, "-b", b.Host+":"+b.Guest)
+ 	}
+ 	wd := o.WorkingDir
+@@ -108,3 +114,33 @@ func Detect(proot string) (Features, error) {
+ 		Link2Symlink: strings.Contains(h, "--link2symlink"),
+ 	}, nil
+ }
++
++// EnsureGuestDir creates the mount point guest inside rootfs. Some PRoot
++// builds refuse to bind onto a path the image does not contain. It never
++// follows a symlink (an image could point one outside the rootfs): at the
++// first symlink it stops and leaves the rest to PRoot.
++func EnsureGuestDir(rootfs, guest string) error {
++	clean := filepath.Clean("/" + guest)
++	cur := rootfs
++	for _, part := range strings.Split(strings.Trim(clean, "/"), "/") {
++		if part == "" {
++			continue
++		}
++		cur = filepath.Join(cur, part)
++		fi, err := os.Lstat(cur)
++		switch {
++		case err == nil && fi.Mode()&os.ModeSymlink != 0:
++			return nil
++		case err == nil && !fi.IsDir():
++			return fmt.Errorf("runner: mount point %s exists and is not a directory", guest)
++		case err == nil:
++		case os.IsNotExist(err):
++			if err := os.Mkdir(cur, 0o755); err != nil {
++				return err
++			}
++		default:
++			return err
++		}
++	}
++	return nil
++}
+diff --git a/platforms/android-termux/runner/runner_test.go b/platforms/android-termux/runner/runner_test.go
+index 74e038afd4..a5211b4ed2 100644
+--- a/platforms/android-termux/runner/runner_test.go
++++ b/platforms/android-termux/runner/runner_test.go
+@@ -53,13 +53,15 @@ func TestArgvAndEnv(t *testing.T) {
+ 
+ func TestCommandLine(t *testing.T) {
+ 	tmp := t.TempDir()
+-	a, err := Command(Options{Rootfs: "/rf", FakeRoot: true, Features: Features{KillOnExit: true}, WorkingDir: "/app",
++	rf := filepath.Join(tmp, "rf")
++	_ = os.MkdirAll(rf, 0o755)
++	a, err := Command(Options{Rootfs: rf, FakeRoot: true, Features: Features{KillOnExit: true}, WorkingDir: "/app",
+ 		Binds: []Bind{{Host: filepath.Join(tmp, "v"), Guest: "/data"}}, Argv: []string{"/bin/x"}})
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+ 	s := strings.Join(a, " ")
+-	for _, want := range []string{"-r /rf", "-0", "-w /app", ":/data", "--kill-on-exit"} {
++	for _, want := range []string{"-r "+rf, "-0", "-w /app", ":/data", "--kill-on-exit"} {
+ 		if !strings.Contains(s, want) {
+ 			t.Errorf("missing %q in %s", want, s)
+ 		}
+@@ -133,3 +135,27 @@ func TestEndToEndProot(t *testing.T) {
+ 	b, _ := os.ReadFile(log)
+ 	t.Fatalf("volume or env not working; log: %s", b)
+ }
++
++func TestEnsureGuestDir(t *testing.T) {
++	root, outside := t.TempDir(), t.TempDir()
++	if err := EnsureGuestDir(root, "/a/b/c"); err != nil {
++		t.Fatal(err)
++	}
++	if fi, err := os.Stat(filepath.Join(root, "a/b/c")); err != nil || !fi.IsDir() {
++		t.Fatal("nested mount point not created")
++	}
++	// an image symlink must never make us create directories outside rootfs
++	if err := os.Symlink(outside, filepath.Join(root, "evil")); err != nil {
++		t.Fatal(err)
++	}
++	if err := EnsureGuestDir(root, "/evil/inside"); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := os.Stat(filepath.Join(outside, "inside")); err == nil {
++		t.Fatal("created a directory outside the rootfs through a symlink")
++	}
++	_ = os.WriteFile(filepath.Join(root, "file"), nil, 0o644)
++	if err := EnsureGuestDir(root, "/file/x"); err == nil {
++		t.Fatal("must refuse a non-directory in the path")
++	}
++}
+-- 
+2.43.0
+
