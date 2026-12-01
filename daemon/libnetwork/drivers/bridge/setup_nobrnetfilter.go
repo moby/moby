@@ -4,6 +4,7 @@ package bridge
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -11,6 +12,7 @@ import (
 	"github.com/containerd/log"
 	"github.com/moby/moby/v2/daemon/libnetwork/driverapi"
 	"github.com/moby/moby/v2/daemon/libnetwork/nlwrap"
+	"github.com/moby/moby/v2/pkg/parsers/kernel"
 	"github.com/vishvananda/netlink"
 )
 
@@ -49,38 +51,63 @@ type noBrNfConfig struct {
 // brNetfilterMode returns whether the network needs br_netfilter (useBrNf), or
 // routes traffic between its containers via the host instead (useNoBrNf).
 // Neither is needed unless ICC is disabled or the userland proxy is disabled.
-func (n *bridgeNetwork) brNetfilterMode() (useBrNf, useNoBrNf bool) {
+//
+// It returns an error if the network needs one of them, but neither can be used.
+func (n *bridgeNetwork) brNetfilterMode() (useBrNf, useNoBrNf bool, _ error) {
 	// Module br_netfilter needs to be loaded with net.bridge.bridge-nf-call-ip[6]tables
 	// enabled to implement icc=false, or DNAT when the userland-proxy is disabled.
 	// Unless traffic between containers is routed through the host instead.
 	needBrNf := !n.config.EnableICC || !n.driver.config.EnableProxy
-	if needBrNf && n.driver.noBrNetfilter() {
-		return false, true
+	if !needBrNf {
+		return false, false, nil
 	}
-	return needBrNf, false
+	noBrNf, err := n.driver.noBrNetfilter()
+	if err != nil {
+		return false, false, err
+	}
+	return !noBrNf, noBrNf, nil
 }
 
 // brNetfilterProbe is used to check whether br_netfilter is usable, it can be
 // replaced by tests.
 var brNetfilterProbe = brNetfilterUsable
 
+// noBrNetfilterSupported returns true if the kernel supports routing traffic
+// between containers via the host. That needs bridge port isolation (kernel
+// 4.18), and noprefixroute for IPv4 addresses (4.4). It can be replaced by tests.
+var noBrNetfilterSupported = func() bool {
+	return kernel.CheckKernelVersion(4, 18, 0)
+}
+
 // noBrNetfilter returns true if networks that need br_netfilter must route
 // traffic between containers through the host instead. That's if the driver is
-// configured with NoBrNetfilter, or br_netfilter is not usable.
+// configured with NoBrNetfilter, or br_netfilter is not usable. It returns an
+// error if routing via the host is needed, but the kernel doesn't support it.
 //
-// The check for br_netfilter is only made once, when it's first needed (so the
+// The check is only made once, when it's first needed (so the br_netfilter
 // module isn't loaded unless a network needs it).
-func (d *driver) noBrNetfilter() bool {
-	if d.config.NoBrNetfilter {
-		return true
-	}
+func (d *driver) noBrNetfilter() (bool, error) {
 	d.brNfOnce.Do(func() {
-		d.brNfErr = brNetfilterProbe(d.config.EnableIPTables, d.config.EnableIP6Tables)
+		if !d.config.NoBrNetfilter {
+			d.brNfErr = brNetfilterProbe(d.config.EnableIPTables, d.config.EnableIP6Tables)
+			if d.brNfErr == nil {
+				return
+			}
+		}
+		if !noBrNetfilterSupported() {
+			if d.config.NoBrNetfilter {
+				d.noBrNfErr = errors.New("DOCKER_BRIDGE_NO_BR_NETFILTER is set, but routing traffic between containers via the host needs kernel 4.18 or later")
+			} else {
+				d.noBrNfErr = fmt.Errorf("br_netfilter is not usable (%v), and routing traffic between containers via the host instead needs kernel 4.18 or later", d.brNfErr)
+			}
+			return
+		}
+		d.useNoBrNf = true
 		if d.brNfErr != nil {
 			log.G(context.TODO()).WithError(d.brNfErr).Info("br_netfilter is not usable, routing traffic between containers via the host instead")
 		}
 	})
-	return d.brNfErr != nil
+	return d.useNoBrNf, d.noBrNfErr
 }
 
 // setupNoBrNetfilter is a bridge setup step, used in place of the br_netfilter
