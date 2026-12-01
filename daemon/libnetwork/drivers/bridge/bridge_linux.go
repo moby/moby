@@ -187,9 +187,13 @@ type driver struct {
 	// mu is used to protect accesses to config and networks. Do not hold this lock while locking configNetwork.
 	mu sync.Mutex
 	// brNfOnce is used to check whether br_netfilter is usable, the first time
-	// a network needs it. The result is brNfErr.
-	brNfOnce sync.Once
-	brNfErr  error
+	// a network needs it. brNfErr is the result (nil if it's usable). If not,
+	// useNoBrNf is true if traffic will be routed via the host instead, or
+	// noBrNfErr is the reason that's not possible.
+	brNfOnce  sync.Once
+	brNfErr   error
+	useNoBrNf bool
+	noBrNfErr error
 }
 
 // Assert that the driver is a driverapi.IPv6Releaser.
@@ -487,7 +491,7 @@ func (n *bridgeNetwork) newFirewallerNetwork(ctx context.Context) (_ firewaller.
 
 	// Tell the firewaller whether conntrack sees packets between containers on the
 	// network, so it knows whether DNATed packets from the network can be un-DNATed.
-	useBrNf, _ := n.brNetfilterMode()
+	useBrNf, _, _ := n.brNetfilterMode()
 	config4.ConntrackIntraNetwork = (useBrNf && n.driver.config.EnableIPTables) || n.noBrNf.gw4.IsValid()
 	config6.ConntrackIntraNetwork = (useBrNf && n.driver.config.EnableIP6Tables) || n.noBrNf.gw6.IsValid()
 
@@ -884,7 +888,13 @@ func (d *driver) createNetwork(ctx context.Context, config *networkConfiguration
 
 	// Work out whether the network needs br_netfilter, or routes traffic between its
 	// containers via the host instead.
-	enableBrNfCallIptables, useNoBrNf := network.brNetfilterMode()
+	enableBrNfCallIptables, useNoBrNf, err := network.brNetfilterMode()
+	if err != nil {
+		if os.Getenv("DOCKER_IGNORE_BR_NETFILTER_ERROR") != "1" {
+			return fmt.Errorf("cannot restrict inter-container communication or run without the userland proxy: %w: set environment variable DOCKER_IGNORE_BR_NETFILTER_ERROR=1 to ignore", err)
+		}
+		log.G(ctx).WithError(err).Warn("Continuing without br_netfilter, or routing traffic between containers via the host")
+	}
 
 	// Conditionally queue setup steps depending on configuration values.
 	for _, step := range []struct {
