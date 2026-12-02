@@ -379,7 +379,9 @@ Function Run-UnitTests() {
 # Run the integration tests
 Function Run-IntegrationTests() {
     $escRoot = [Regex]::Escape($root)
-    $env:DOCKER_INTEGRATION_DAEMON_DEST = $bundlesDir + "\tmp"
+    if (-not $env:DOCKER_INTEGRATION_DAEMON_DEST) {
+        $env:DOCKER_INTEGRATION_DAEMON_DEST = $bundlesDir + "\tmp"
+    }
     $dirs = go list -test -f '{{- if ne .ForTest "" -}}{{- .Dir -}}{{- end -}}' .\integration\...
     $failed = $false
     ForEach($dir in $dirs) {
