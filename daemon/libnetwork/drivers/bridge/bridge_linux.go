@@ -894,6 +894,8 @@ func (d *driver) createNetwork(ctx context.Context, config *networkConfiguration
 			return fmt.Errorf("cannot restrict inter-container communication or run without the userland proxy: %w: set environment variable DOCKER_IGNORE_BR_NETFILTER_ERROR=1 to ignore", err)
 		}
 		log.G(ctx).WithError(err).Warn("Continuing without br_netfilter, or routing traffic between containers via the host")
+	} else if enableBrNfCallIptables {
+		log.G(ctx).WithField("bridge", config.BridgeName).Debug("Using br_netfilter to filter traffic between containers")
 	}
 
 	// Conditionally queue setup steps depending on configuration values.

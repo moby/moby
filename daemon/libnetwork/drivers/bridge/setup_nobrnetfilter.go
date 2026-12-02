@@ -162,7 +162,7 @@ func (n *bridgeNetwork) setupNoBrNetfilter(config *networkConfiguration, i *brid
 		"gw4":          nc.gw4,
 		"gw6":          nc.gw6,
 		"onLinkHosts":  nc.onLinkHosts,
-	}).Debug("Routing traffic between containers via the host, not using br_netfilter")
+	}).Info("Routing traffic between containers via the host, not using br_netfilter")
 
 	n.Lock()
 	n.noBrNf = nc
