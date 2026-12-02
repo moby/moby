@@ -144,6 +144,14 @@ func WithStorageDriver(driver string) Option {
 	}
 }
 
+// WithDataRoot sets the daemon's data-root directory independently of
+// the directory used for daemon logs and other test artifacts.
+func WithDataRoot(root string) Option {
+	return func(d *Daemon) {
+		d.Root = root
+	}
+}
+
 // WithRootlessUser sets the daemon to be rootless
 func WithRootlessUser(username string) Option {
 	return func(d *Daemon) {
