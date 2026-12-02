@@ -1560,8 +1560,8 @@ github.com/prometheus/common/model
 github.com/prometheus/procfs
 github.com/prometheus/procfs/internal/fs
 github.com/prometheus/procfs/internal/parsers
-# github.com/rootless-containers/rootlesskit/v3 v3.3.0
-## explicit; go 1.26.0
+# github.com/rootless-containers/rootlesskit/v3 v3.4.0
+## explicit; go 1.26.8
 github.com/rootless-containers/rootlesskit/v3/pkg/api
 github.com/rootless-containers/rootlesskit/v3/pkg/api/client
 github.com/rootless-containers/rootlesskit/v3/pkg/httputil
