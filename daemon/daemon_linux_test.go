@@ -227,9 +227,10 @@ func TestShouldUnmountRoot(t *testing.T) {
 				Optional string
 				expect   bool
 			}{
-				{desc: "shared", Optional: "shared:", expect: true},
-				{desc: "slave", Optional: "slave:", expect: false},
-				{desc: "private", Optional: "private:", expect: false},
+				{desc: "shared", Optional: "shared:1", expect: true},
+				{desc: "slave", Optional: "master:1", expect: false},
+				{desc: "shared and slave", Optional: "shared:2 master:1", expect: true},
+				{desc: "private", Optional: "", expect: false},
 			} {
 				t.Run(options.desc, func(t *testing.T) {
 					expect := options.expect
@@ -293,6 +294,39 @@ func TestRootMountCleanup(t *testing.T) {
 
 		_, err = os.Stat(unmountFile)
 		assert.Assert(t, os.IsNotExist(err))
+	})
+
+	t.Run("root has stacked mounts", func(t *testing.T) {
+		// Set up a shared self-bind mount with the shutdown marker,
+		// as would be created by the daemon.
+		assert.NilError(t, setupDaemonRootPropagation(&cfg.Config))
+		defer mount.Unmount(cfg.Root)
+
+		_, err := os.Stat(unmountFile)
+		assert.NilError(t, err)
+		defer os.Remove(unmountFile)
+
+		// Stack a private mount on top of the shared mount.
+		assert.NilError(t, mount.Mount(cfg.Root, cfg.Root, "none", "bind"))
+		defer mount.Unmount(cfg.Root)
+		assert.NilError(t, mount.MakePrivate(cfg.Root))
+
+		before, err := mountinfo.MountOf(cfg.Root)
+		assert.NilError(t, err)
+		assert.Equal(t, before.Mountpoint, cfg.Root)
+		_, shared := before.PeerGroup()
+		assert.Assert(t, !shared)
+
+		// Cleanup must inspect the visible mount, not the hidden
+		// shared mount, and leave the private mount untouched.
+		assert.NilError(t, d.cleanupMounts(&cfg.Config))
+
+		after, err := mountinfo.MountOf(cfg.Root)
+		assert.NilError(t, err)
+		assert.Equal(t, after.ID, before.ID)
+
+		_, err = os.Stat(unmountFile)
+		assert.NilError(t, err)
 	})
 
 	t.Run("root is a private mountpoint", func(t *testing.T) {
@@ -558,4 +592,14 @@ func bridgeSubnet(t *testing.T, c *libnetwork.Controller) string {
 	v4Info, _ := n.IpamInfo()
 	assert.Assert(t, is.Len(v4Info, 1))
 	return v4Info[0].Pool.String()
+}
+
+// TestCleanupMountsNoRoot checks that cleanupMounts does not fail if the
+// daemon root is not set (e.g. the daemon failed to initialize), or does
+// not exist.
+func TestCleanupMountsNoRoot(t *testing.T) {
+	for _, root := range []string{"", filepath.Join(t.TempDir(), "nonexistent")} {
+		d := &Daemon{root: root}
+		assert.NilError(t, d.cleanupMounts(&config.Config{}))
+	}
 }
