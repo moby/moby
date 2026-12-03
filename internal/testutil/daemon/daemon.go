@@ -129,9 +129,6 @@ func NewDaemon(workingDir string, ops ...Option) (*Daemon, error) {
 		return nil, err
 	}
 	daemonRoot := filepath.Join(daemonFolder, "root")
-	if err := os.MkdirAll(daemonRoot, 0o755); err != nil { // #nosec G703 -- ignore "path traversal" for test code.
-		return nil, errors.Wrapf(err, "failed to create daemon root %q", daemonRoot)
-	}
 
 	userlandProxy := true
 	if env := os.Getenv("DOCKER_USERLANDPROXY"); env != "" {
@@ -159,6 +156,13 @@ func NewDaemon(workingDir string, ops ...Option) (*Daemon, error) {
 
 	for _, op := range ops {
 		op(d)
+	}
+
+	if err := os.MkdirAll(d.Folder, 0o755); err != nil { // #nosec G703 -- ignore "path traversal" for test code.
+		return nil, errors.Wrapf(err, "failed to create daemon folder %q", d.Folder)
+	}
+	if err := os.MkdirAll(d.Root, 0o755); err != nil { // #nosec G703 -- ignore "path traversal" for test code.
+		return nil, errors.Wrapf(err, "failed to create daemon root %q", d.Root)
 	}
 
 	if d.resolvConfContent != "" {

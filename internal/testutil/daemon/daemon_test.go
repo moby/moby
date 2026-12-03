@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -110,4 +111,25 @@ func TestSetEnvVar(t *testing.T) {
 		d.SetEnvVar(step.name, step.val)
 		assert.Check(t, is.DeepEqual(d.extraEnv, step.want), "after SetEnvVar(%q, %q)", step.name, step.val)
 	}
+}
+
+func TestWithDataRoot(t *testing.T) {
+	workingDir := t.TempDir()
+	dataRoot := filepath.Join(t.TempDir(), "data-root")
+
+	d, err := NewDaemon(workingDir, WithDataRoot(dataRoot))
+	assert.NilError(t, err)
+
+	assert.Check(t, is.Equal(d.Root, dataRoot))
+	assert.Check(t, is.Equal(filepath.Dir(d.Folder), workingDir))
+
+	for _, dir := range []string{d.Folder, d.Root} {
+		info, err := os.Stat(dir)
+		assert.NilError(t, err)
+		assert.Check(t, info.IsDir(), "%q is not a directory", dir)
+	}
+
+	// The default data-root should not have been created.
+	_, err = os.Stat(filepath.Join(d.Folder, "root"))
+	assert.Check(t, is.ErrorIs(err, os.ErrNotExist))
 }
