@@ -647,8 +647,8 @@ github.com/containernetworking/cni/pkg/types/create
 github.com/containernetworking/cni/pkg/types/internal
 github.com/containernetworking/cni/pkg/utils
 github.com/containernetworking/cni/pkg/version
-# github.com/containernetworking/plugins v1.9.1
-## explicit; go 1.24.2
+# github.com/containernetworking/plugins v1.10.0
+## explicit; go 1.26.8
 github.com/containernetworking/plugins/pkg/ns
 # github.com/coreos/go-semver v0.3.1
 ## explicit; go 1.8
@@ -848,8 +848,8 @@ github.com/go-viper/mapstructure/v2/internal/errors
 # github.com/godbus/dbus/v5 v5.2.4
 ## explicit; go 1.20
 github.com/godbus/dbus/v5
-# github.com/gofrs/flock v0.13.1
-## explicit; go 1.25.0
+# github.com/gofrs/flock v0.13.2
+## explicit; go 1.26.0
 github.com/gofrs/flock
 # github.com/gogo/protobuf v1.3.2
 ## explicit; go 1.15
@@ -1062,8 +1062,8 @@ github.com/knqyf263/go-plugin/wasm
 # github.com/mdlayher/socket v0.8.0
 ## explicit; go 1.26.0
 github.com/mdlayher/socket
-# github.com/mdlayher/vsock v1.3.0
-## explicit; go 1.25.0
+# github.com/mdlayher/vsock v1.4.0
+## explicit; go 1.26.0
 github.com/mdlayher/vsock
 # github.com/miekg/dns v1.1.73
 ## explicit; go 1.25.0
@@ -1560,8 +1560,8 @@ github.com/prometheus/common/model
 github.com/prometheus/procfs
 github.com/prometheus/procfs/internal/fs
 github.com/prometheus/procfs/internal/parsers
-# github.com/rootless-containers/rootlesskit/v3 v3.3.0
-## explicit; go 1.26.0
+# github.com/rootless-containers/rootlesskit/v3 v3.4.0
+## explicit; go 1.26.8
 github.com/rootless-containers/rootlesskit/v3/pkg/api
 github.com/rootless-containers/rootlesskit/v3/pkg/api/client
 github.com/rootless-containers/rootlesskit/v3/pkg/httputil
