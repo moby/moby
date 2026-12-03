@@ -6,6 +6,7 @@ import (
 
 	"github.com/containerd/containerd/v2/core/leases"
 	"github.com/containerd/log"
+	"github.com/moby/moby/v2/daemon/internal/layer"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -51,26 +52,44 @@ func (l *sLM) List(ctx context.Context, filters ...string) ([]leases.Lease, erro
 }
 
 func (l *sLM) AddResource(ctx context.Context, lease leases.Lease, resource leases.Resource) error {
+	if resource.Type != "snapshots/default" {
+		return l.manager.AddResource(ctx, lease, resource)
+	}
+
+	// Hold the lock across the durable addition, the in-memory bookkeeping
+	// and any rollback, so that the durable mutation and the mirrored state
+	// are serialized together.
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
 	if err := l.manager.AddResource(ctx, lease, resource); err != nil {
 		return err
 	}
-	if resource.Type == "snapshots/default" {
-		l.mu.Lock()
-		l.addRef(lease.ID, resource.ID)
-		l.mu.Unlock()
+	if err := l.addRef(lease.ID, resource.ID); err != nil {
+		// Undo the durable addition so that a retry does not see the
+		// resource as already recorded.
+		if derr := l.manager.DeleteResource(ctx, lease, resource); derr != nil {
+			log.G(ctx).WithError(derr).Warnf("failed to roll back resource %s on lease %s", resource.ID, lease.ID)
+		}
+		return err
 	}
 	return nil
 }
 
 func (l *sLM) DeleteResource(ctx context.Context, lease leases.Lease, resource leases.Resource) error {
+	if resource.Type != "snapshots/default" {
+		return l.manager.DeleteResource(ctx, lease, resource)
+	}
+
+	// Hold the lock across the durable delete and the in-memory bookkeeping,
+	// so that they are serialized the same way as AddResource.
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
 	if err := l.manager.DeleteResource(ctx, lease, resource); err != nil {
 		return err
 	}
-	if resource.Type == "snapshots/default" {
-		l.mu.Lock()
-		l.delRef(lease.ID, resource.ID)
-		l.mu.Unlock()
-	}
+	l.delRef(lease.ID, resource.ID)
 	return nil
 }
 
@@ -78,50 +97,71 @@ func (l *sLM) ListResources(ctx context.Context, lease leases.Lease) ([]leases.R
 	return l.manager.ListResources(ctx, lease)
 }
 
-func (l *sLM) addRef(lID, sID string) {
-	load := false
+func (l *sLM) addRef(lID, sID string) error {
+	if snapshots, ok := l.byLease[lID]; ok {
+		if _, ok := snapshots[sID]; ok {
+			return nil
+		}
+	}
+
+	leases, ok := l.bySnapshot[sID]
+	load := !ok
+
+	// Retain the layer and persist the metadata before recording the lease,
+	// so that a failure is not reported as a successful lease.
+	var lay layer.Layer
+	if load {
+		var err error
+		lay, err = l.s.getLayer(sID, true)
+		if err != nil {
+			return err
+		}
+	}
+	if _, ok := l.s.chainID(sID); ok {
+		if err := l.s.db.Update(func(tx *bolt.Tx) error {
+			b, err := tx.CreateBucketIfNotExists([]byte(lID))
+			if err != nil {
+				return err
+			}
+			return b.Put(keyChainID, []byte(sID))
+		}); err != nil {
+			if load {
+				// Undo the reference acquired by getLayer so that a failed
+				// lease does not keep the layer alive.
+				l.s.mu.Lock()
+				delete(l.s.refs, sID)
+				l.s.mu.Unlock()
+				layer.ReleaseAndLog(l.s.opt.LayerStore, lay)
+			}
+			return err
+		}
+	}
+
+	if load {
+		leases = map[string]struct{}{}
+		l.bySnapshot[sID] = leases
+	}
 	snapshots, ok := l.byLease[lID]
 	if !ok {
 		snapshots = map[string]struct{}{}
 		l.byLease[lID] = snapshots
 	}
-	if _, ok := snapshots[sID]; !ok {
-		snapshots[sID] = struct{}{}
-	}
-	leases, ok := l.bySnapshot[sID]
-	if !ok {
-		leases = map[string]struct{}{}
-		l.byLease[sID] = leases
-		load = true
-	}
-	if _, ok := leases[lID]; !ok {
-		leases[lID] = struct{}{}
-	}
+	snapshots[sID] = struct{}{}
+	leases[lID] = struct{}{}
 
-	if load {
-		l.s.getLayer(sID, true)
-		if _, ok := l.s.chainID(sID); ok {
-			l.s.db.Update(func(tx *bolt.Tx) error {
-				b, err := tx.CreateBucketIfNotExists([]byte(lID))
-				if err != nil {
-					return err
-				}
-				return b.Put(keyChainID, []byte(sID))
-			})
-		}
-	}
+	return nil
 }
 
 func (l *sLM) delRef(lID, sID string) {
 	snapshots, ok := l.byLease[lID]
-	if !ok {
+	if ok {
 		delete(snapshots, sID)
 		if len(snapshots) == 0 {
 			delete(l.byLease, lID)
 		}
 	}
 	leases, ok := l.bySnapshot[sID]
-	if !ok {
+	if ok {
 		delete(leases, lID)
 		if len(leases) == 0 {
 			delete(l.bySnapshot, sID)
