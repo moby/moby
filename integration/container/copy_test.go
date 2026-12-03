@@ -254,6 +254,13 @@ func TestCopyToContainerCopyUIDGID(t *testing.T) {
 			user:     "7777:testgroup",
 			expected: "7777:2376",
 		},
+		{
+			// An empty username resolves to root's passwd entry, which
+			// has primary group 42 in the test image.
+			doc:      "colon only",
+			user:     ":",
+			expected: "0:42",
+		},
 	}
 
 	for _, tc := range tests {
@@ -274,6 +281,81 @@ func TestCopyToContainerCopyUIDGID(t *testing.T) {
 	}
 }
 
+// TestCopyToContainerCopyUIDGIDNoPasswd checks the ownership of files copied
+// with CopyUIDGID into a container that has no /etc/passwd or /etc/group.
+// It checks the ownership from inside the container: with user namespace
+// remapping, an archive copied out of the container has the host IDs.
+func TestCopyToContainerCopyUIDGIDNoPasswd(t *testing.T) {
+	skip.If(t, testEnv.DaemonInfo.OSType == "windows")
+	ctx := setupTest(t)
+
+	apiClient := testEnv.APIClient()
+	buildCtx := fakecontext.New(t, t.TempDir(),
+		fakecontext.WithDockerfile("FROM busybox\nRUN rm /etc/passwd /etc/group\n"),
+	)
+	defer buildCtx.Close()
+	imageID := build.Do(ctx, t, apiClient, buildCtx, client.ImageBuildOptions{})
+
+	tests := []struct {
+		doc         string
+		user        string
+		expected    string
+		expectedErr string
+	}{
+		{
+			doc:      "UID",
+			user:     "65534",
+			expected: "65534:0",
+		},
+		{
+			doc:      "UID and GID",
+			user:     "65534:65534",
+			expected: "65534:65534",
+		},
+		{
+			doc:      "colon only",
+			user:     ":",
+			expected: "0:0",
+		},
+		{
+			doc:         "username",
+			user:        "nobody",
+			expectedErr: `"nobody"`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.doc, func(t *testing.T) {
+			cID := container.Create(ctx, t, apiClient,
+				container.WithImage(imageID),
+				container.WithUser(tc.user),
+			)
+			defer container.Remove(ctx, t, apiClient, cID, client.ContainerRemoveOptions{Force: true})
+
+			dstDir, preparedArchive := makeEmptyArchive(t)
+			_, err := apiClient.CopyToContainer(ctx, cID, client.CopyToContainerOptions{
+				DestinationPath: dstDir,
+				Content:         preparedArchive,
+				CopyUIDGID:      true,
+			})
+			if tc.expectedErr != "" {
+				assert.Check(t, is.ErrorType(err, cerrdefs.IsInvalidArgument))
+				assert.Check(t, is.ErrorContains(err, tc.expectedErr))
+				return
+			}
+			assert.NilError(t, err)
+
+			_, err = apiClient.ContainerStart(ctx, cID, client.ContainerStartOptions{})
+			assert.NilError(t, err)
+
+			res, err := container.Exec(ctx, apiClient, cID, []string{"stat", "-c", "%u:%g", "/empty-file.txt"})
+			assert.NilError(t, err)
+			assert.Equal(t, res.ExitCode, 0)
+			assert.Equal(t, strings.TrimSpace(res.Stdout()), tc.expected)
+		})
+	}
+}
+
 func makeTestImage(ctx context.Context, t *testing.T) (imageID string) {
 	t.Helper()
 	apiClient := testEnv.APIClient()
@@ -281,6 +363,7 @@ func makeTestImage(ctx context.Context, t *testing.T) (imageID string) {
 	buildCtx := fakecontext.New(t, tmpDir, fakecontext.WithDockerfile(`
 		FROM busybox
 		RUN addgroup -g 2376 testgroup && adduser -D -u 2375 -G testgroup testuser
+		RUN sed -i 's/^root:x:0:0:/root:x:0:42:/' /etc/passwd
 		USER testuser:testgroup
 	`))
 	defer buildCtx.Close()
