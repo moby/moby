@@ -100,7 +100,9 @@ func NewSnapshotter(opt Opt, prevLM leases.Manager, ns string) (_ snapshot.Snaps
 		}
 		for _, r := range rr {
 			if r.Type == "snapshots/default" {
-				slm.addRef(l.ID, r.ID)
+				if err := slm.addRef(l.ID, r.ID); err != nil {
+					return nil, nil, errors.Wrapf(err, "failed to restore lease %s resource %s", l.ID, r.ID)
+				}
 			}
 		}
 	}
@@ -214,7 +216,14 @@ func (s *snapshotter) getLayer(key string, withCommitted bool) (layer.Layer, err
 			_, err := tx.CreateBucketIfNotExists([]byte(key))
 			return errors.WithStack(err)
 		}); err != nil {
+			// Undo the side effects of this attempt: drop the cache entry
+			// and give back the reference acquired from the layer store.
+			// Use ReleaseAndLog so that a failure to clean up the
+			// graphdriver is recorded, while the original error is still
+			// returned to the caller.
+			delete(s.refs, key)
 			s.mu.Unlock()
+			layer.ReleaseAndLog(s.opt.LayerStore, l)
 			return nil, err
 		}
 	}
