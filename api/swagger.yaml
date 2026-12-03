@@ -6589,15 +6589,14 @@ definitions:
         items:
           type: "string"
         example:
-          Titles:
-            - "UID"
-            - "PID"
-            - "PPID"
-            - "C"
-            - "STIME"
-            - "TTY"
-            - "TIME"
-            - "CMD"
+          - "UID"
+          - "PID"
+          - "PPID"
+          - "C"
+          - "STIME"
+          - "TTY"
+          - "TIME"
+          - "CMD"
       Processes:
         description: |-
           Each process running in the container, where each process
@@ -6608,23 +6607,22 @@ definitions:
           items:
             type: "string"
         example:
-          Processes:
-            - - "root"
-              - "13642"
-              - "882"
-              - "0"
-              - "17:03"
-              - "pts/0"
-              - "00:00:00"
-              - "/bin/bash"
-            - - "root"
-              - "13735"
-              - "13642"
-              - "0"
-              - "17:06"
-              - "pts/0"
-              - "00:00:00"
-              - "sleep 10"
+          - - "root"
+            - "13642"
+            - "882"
+            - "0"
+            - "17:03"
+            - "pts/0"
+            - "00:00:00"
+            - "/bin/bash"
+          - - "root"
+            - "13735"
+            - "13642"
+            - "0"
+            - "17:06"
+            - "pts/0"
+            - "00:00:00"
+            - "sleep 10"
   ContainerWaitResponse:
     description: "OK response to ContainerWait operation"
     type: "object"
