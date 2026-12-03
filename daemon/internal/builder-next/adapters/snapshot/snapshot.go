@@ -214,7 +214,11 @@ func (s *snapshotter) getLayer(key string, withCommitted bool) (layer.Layer, err
 			_, err := tx.CreateBucketIfNotExists([]byte(key))
 			return errors.WithStack(err)
 		}); err != nil {
+			// Undo the side effects of this attempt: drop the cache entry
+			// and give back the reference acquired from the layer store.
+			delete(s.refs, key)
 			s.mu.Unlock()
+			_, _ = s.opt.LayerStore.Release(l)
 			return nil, err
 		}
 	}
