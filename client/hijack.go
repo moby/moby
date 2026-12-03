@@ -100,12 +100,17 @@ func (cli *Client) setupHijackConn(req *http.Request, proto string) (retConn net
 	if err != nil {
 		return nil, "", err
 	}
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		upgradeErr := checkResponseErr(resp)
+		_ = resp.Body.Close()
+		if upgradeErr != nil {
+			return nil, "", fmt.Errorf("unable to upgrade to %s, received %d: %w", proto, resp.StatusCode, upgradeErr)
+		}
+		return nil, "", fmt.Errorf("unable to upgrade to %s, received %d", proto, resp.StatusCode)
+	}
 	// Closing the body ends the otelhttp span. A 101 response has no body,
 	// so this does not close the connection.
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusSwitchingProtocols {
-		return nil, "", fmt.Errorf("unable to upgrade to %s, received %d", proto, resp.StatusCode)
-	}
 
 	if hc.r.Buffered() > 0 {
 		// If there is buffered content, wrap the connection.  We return an

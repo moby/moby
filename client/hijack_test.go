@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
 	"gotest.tools/v3/assert"
@@ -83,6 +84,88 @@ func TestHijackDeadline(t *testing.T) {
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.Check(t, got == nil)
 	assert.NilError(t, <-peerDone)
+}
+
+func TestHijackUpgradeError(t *testing.T) {
+	tests := []struct {
+		name        string
+		statusCode  int
+		contentType string
+		body        string
+		expected    string
+		errorType   func(error) bool
+	}{
+		{
+			name:        "plain text",
+			statusCode:  http.StatusInternalServerError,
+			contentType: "text/plain",
+			body:        "daemon unavailable",
+			expected:    "daemon unavailable",
+			errorType:   cerrdefs.IsInternal,
+		},
+		{
+			name:        "JSON",
+			statusCode:  http.StatusInternalServerError,
+			contentType: "application/json",
+			body:        `{"message":"daemon unavailable"}`,
+			expected:    "daemon unavailable",
+			errorType:   cerrdefs.IsInternal,
+		},
+		{
+			name:        "not found",
+			statusCode:  http.StatusNotFound,
+			contentType: "application/json",
+			body:        `{"message":"container not found"}`,
+			expected:    "container not found",
+			errorType:   cerrdefs.IsNotFound,
+		},
+		{
+			name:       "unexpected success",
+			statusCode: http.StatusOK,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			conn, peer := net.Pipe()
+			t.Cleanup(func() { _ = conn.Close(); _ = peer.Close() })
+			c, err := New(WithDialContext(func(context.Context, string, string) (net.Conn, error) {
+				return conn, nil
+			}))
+			assert.NilError(t, err)
+			t.Cleanup(func() { _ = c.Close() })
+
+			peerDone := make(chan error, 1)
+			go func() {
+				_, err := http.ReadRequest(bufio.NewReader(peer))
+				if err == nil {
+					resp := &http.Response{
+						StatusCode:    tc.statusCode,
+						ProtoMajor:    1,
+						ProtoMinor:    1,
+						Header:        make(http.Header),
+						Body:          io.NopCloser(strings.NewReader(tc.body)),
+						ContentLength: int64(len(tc.body)),
+						Close:         true,
+					}
+					if tc.contentType != "" {
+						resp.Header.Set("Content-Type", tc.contentType)
+					}
+					err = resp.Write(peer)
+				}
+				peerDone <- err
+			}()
+
+			got, err := c.DialHijack(t.Context(), "http://docker/test", "tcp", nil)
+			assert.ErrorContains(t, err, fmt.Sprintf("unable to upgrade to tcp, received %d", tc.statusCode))
+			if tc.expected != "" {
+				assert.ErrorContains(t, err, tc.expected)
+				assert.Check(t, is.ErrorType(err, tc.errorType))
+			}
+			assert.Check(t, got == nil)
+			assert.NilError(t, <-peerDone)
+		})
+	}
 }
 
 func TestHijackCancellationOwnership(t *testing.T) {
