@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	containertypes "github.com/moby/moby/api/types/container"
 	networktypes "github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
 	"github.com/moby/moby/v2/integration/internal/container"
@@ -18,7 +19,6 @@ import (
 	"gotest.tools/v3/assert"
 	is "gotest.tools/v3/assert/cmp"
 	"gotest.tools/v3/poll"
-	"gotest.tools/v3/skip"
 )
 
 // TestWindowsNetworkDrivers validates Windows-specific network drivers for Windows.
@@ -219,12 +219,6 @@ func TestWindowsNetworkDNSResolution(t *testing.T) {
 // TestWindowsNetworkLifecycle validates network lifecycle operations on Windows.
 // Tests network creation, container attachment, detachment, and deletion.
 func TestWindowsNetworkLifecycle(t *testing.T) {
-	// Skip this test on Windows Containerd because NetworkConnect operations fail with an
-	// unsupported platform request error:
-	// https://github.com/moby/moby/issues/51589
-	skip.If(t, testEnv.RuntimeIsWindowsContainerd(),
-		"Skipping test: fails on Containerd due to unsupported platform request error during NetworkConnect operations")
-
 	ctx := setupTest(t)
 	c := testEnv.APIClient()
 
@@ -243,33 +237,205 @@ func TestWindowsNetworkLifecycle(t *testing.T) {
 	id := container.Run(ctx, t, c,
 		container.WithName(ctrName),
 		container.WithNetworkMode(netName),
+		container.WithIsolation(containertypes.IsolationProcess),
 	)
+	defer c.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true})
 
 	ctrInfo := container.Inspect(ctx, t, c, id)
 	assert.Check(t, ctrInfo.NetworkSettings.Networks[netName] != nil)
 
-	// Disconnect container from network
-	_, err = c.NetworkDisconnect(ctx, netID, client.NetworkDisconnectOptions{
+	peerName := "lifecycle-peer"
+	peerID := container.Run(ctx, t, c,
+		container.WithName(peerName),
+		container.WithNetworkMode(netName),
+		container.WithIsolation(containertypes.IsolationProcess),
+	)
+	defer c.ContainerRemove(ctx, peerID, client.ContainerRemoveOptions{Force: true})
+	peerInfo := container.Inspect(ctx, t, c, peerID)
+	peerIP := peerInfo.NetworkSettings.Networks[netName].IPAddress
+	assert.Assert(t, peerIP.IsValid())
+
+	pingSucceeded := func(output string, peerIP netip.Addr) bool {
+		return strings.Contains(output, "Reply from "+peerIP.String()+":") &&
+			strings.Contains(output, "TTL=")
+	}
+
+	initialContainerIP := ctrInfo.NetworkSettings.Networks[netName].IPAddress
+	assert.Assert(t, initialContainerIP.IsValid())
+	poll.WaitOn(t, func(t poll.LogT) poll.Result {
+		execCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		ipconfig, err := container.Exec(execCtx, c, id, []string{"ipconfig"})
+		if err != nil {
+			return poll.Continue("ipconfig failed before first disconnect: %v", err)
+		}
+		if ipconfig.ExitCode != 0 || !strings.Contains(ipconfig.Stdout(), initialContainerIP.String()) {
+			return poll.Continue("container IP %s unavailable before first disconnect: %s", initialContainerIP, ipconfig.Stdout())
+		}
+
+		pingCtx, pingCancel := context.WithTimeout(ctx, 5*time.Second)
+		defer pingCancel()
+		ping, err := container.Exec(pingCtx, c, id, []string{"ping", "-n", "1", "-w", "3000", peerIP.String()})
+		if err != nil {
+			return poll.Continue("ping failed before first disconnect: %v", err)
+		}
+		if !pingSucceeded(ping.Stdout(), peerIP) {
+			return poll.Continue("network traffic unavailable before first disconnect: %s", ping.Stdout())
+		}
+		return poll.Success()
+	}, poll.WithTimeout(20*time.Second))
+
+	waitForNetworkDetach := func(containerIP, peerIP netip.Addr, description string) {
+		t.Helper()
+		poll.WaitOn(t, func(t poll.LogT) poll.Result {
+			execCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			ipconfig, err := container.Exec(execCtx, c, id, []string{"ipconfig"})
+			if err != nil {
+				return poll.Continue("ipconfig failed after disconnecting %s: %v", description, err)
+			}
+			if ipconfig.ExitCode != 0 {
+				return poll.Continue("ipconfig exited with %d after disconnecting %s: %s", ipconfig.ExitCode, description, ipconfig.Stdout())
+			}
+			if strings.Contains(ipconfig.Stdout(), containerIP.String()) {
+				return poll.Continue("container still has IP %s after disconnecting %s", containerIP, description)
+			}
+
+			pingCtx, pingCancel := context.WithTimeout(ctx, 5*time.Second)
+			defer pingCancel()
+			ping, err := container.Exec(pingCtx, c, id, []string{"ping", "-n", "1", "-w", "3000", peerIP.String()})
+			if err != nil {
+				return poll.Continue("ping command failed after disconnecting %s: %v", description, err)
+			}
+			if pingSucceeded(ping.Stdout(), peerIP) {
+				return poll.Continue("peer %s is still reachable after disconnecting %s: %s", peerIP, description, ping.Stdout())
+			}
+			return poll.Success()
+		}, poll.WithTimeout(20*time.Second))
+	}
+
+	for cycle := 1; cycle <= 2; cycle++ {
+		containerIP := ctrInfo.NetworkSettings.Networks[netName].IPAddress
+		assert.Assert(t, containerIP.IsValid())
+
+		_, err = c.NetworkDisconnect(ctx, netID, client.NetworkDisconnectOptions{
+			Container: id,
+			Force:     false,
+		})
+		assert.NilError(t, err)
+
+		ctrInfo = container.Inspect(ctx, t, c, id)
+		assert.Check(t, ctrInfo.NetworkSettings.Networks[netName] == nil,
+			"Container still connected after disconnect cycle %d", cycle)
+		waitForNetworkDetach(containerIP, peerIP, fmt.Sprintf("reconnect cycle %d", cycle))
+
+		_, err = c.NetworkConnect(ctx, netID, client.NetworkConnectOptions{
+			Container: id,
+		})
+		assert.NilError(t, err)
+
+		ctrInfo = container.Inspect(ctx, t, c, id)
+		assert.Check(t, ctrInfo.NetworkSettings.Networks[netName] != nil,
+			"Container not reconnected after cycle %d", cycle)
+
+		poll.WaitOn(t, func(t poll.LogT) poll.Result {
+			execCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			res, err := container.Exec(execCtx, c, id, []string{"ping", "-n", "1", "-w", "3000", peerIP.String()})
+			if err != nil {
+				return poll.Continue("ping failed after reconnect cycle %d: %v", cycle, err)
+			}
+			if !pingSucceeded(res.Stdout(), peerIP) {
+				return poll.Continue("network traffic unavailable after reconnect cycle %d: %s", cycle, res.Stdout())
+			}
+			return poll.Success()
+		}, poll.WithTimeout(20*time.Second))
+	}
+
+	// Restart after the disconnect cycles have populated the namespace cache,
+	// then verify the restored endpoint before the next hot-connect.
+	_, err = c.ContainerStop(ctx, id, client.ContainerStopOptions{})
+	assert.NilError(t, err)
+	_, err = c.ContainerStart(ctx, id, client.ContainerStartOptions{})
+	assert.NilError(t, err)
+
+	ctrInfo = container.Inspect(ctx, t, c, id)
+	assert.Check(t, ctrInfo.NetworkSettings.Networks[netName] != nil,
+		"Container not connected to original network after restart")
+	poll.WaitOn(t, func(t poll.LogT) poll.Result {
+		execCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		res, err := container.Exec(execCtx, c, id, []string{"ping", "-n", "1", "-w", "3000", peerIP.String()})
+		if err != nil {
+			return poll.Continue("ping failed after restart: %v", err)
+		}
+		if !pingSucceeded(res.Stdout(), peerIP) {
+			return poll.Continue("network traffic unavailable after restart: %s", res.Stdout())
+		}
+		return poll.Success()
+	}, poll.WithTimeout(20*time.Second))
+
+	secondNetName := "lifecycle-test-secondary"
+	secondNetID := network.CreateNoError(ctx, t, c, secondNetName,
+		network.WithDriver("nat"),
+	)
+	secondPeerID := container.Run(ctx, t, c,
+		container.WithNetworkMode(secondNetName),
+		container.WithIsolation(containertypes.IsolationProcess),
+	)
+	defer c.ContainerRemove(ctx, secondPeerID, client.ContainerRemoveOptions{Force: true})
+	secondPeerInfo := container.Inspect(ctx, t, c, secondPeerID)
+	secondPeerIP := secondPeerInfo.NetworkSettings.Networks[secondNetName].IPAddress
+	assert.Assert(t, secondPeerIP.IsValid())
+
+	_, err = c.NetworkConnect(ctx, secondNetID, client.NetworkConnectOptions{
+		Container: id,
+	})
+	assert.NilError(t, err)
+
+	ctrInfo = container.Inspect(ctx, t, c, id)
+	assert.Check(t, ctrInfo.NetworkSettings.Networks[secondNetName] != nil,
+		"Container not connected to second network")
+	secondContainerIP := ctrInfo.NetworkSettings.Networks[secondNetName].IPAddress
+	assert.Assert(t, secondContainerIP.IsValid())
+
+	poll.WaitOn(t, func(t poll.LogT) poll.Result {
+		execCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		res, err := container.Exec(execCtx, c, id, []string{"ping", "-n", "1", "-w", "3000", secondPeerIP.String()})
+		if err != nil {
+			return poll.Continue("ping on second network failed: %v", err)
+		}
+		if !pingSucceeded(res.Stdout(), secondPeerIP) {
+			return poll.Continue("second network traffic unavailable: %s", res.Stdout())
+		}
+		return poll.Success()
+	}, poll.WithTimeout(20*time.Second))
+
+	_, err = c.NetworkDisconnect(ctx, secondNetID, client.NetworkDisconnectOptions{
 		Container: id,
 		Force:     false,
 	})
 	assert.NilError(t, err)
+	waitForNetworkDetach(secondContainerIP, secondPeerIP, "second network")
 
-	ctrInfo = container.Inspect(ctx, t, c, id)
-	assert.Check(t, ctrInfo.NetworkSettings.Networks[netName] == nil, "Container still connected after disconnect")
+	poll.WaitOn(t, func(t poll.LogT) poll.Result {
+		execCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		res, err := container.Exec(execCtx, c, id, []string{"ping", "-n", "1", "-w", "3000", peerIP.String()})
+		if err != nil {
+			return poll.Continue("ping on original network failed after second network disconnect: %v", err)
+		}
+		if !pingSucceeded(res.Stdout(), peerIP) {
+			return poll.Continue("original network traffic unavailable after second network disconnect: %s", res.Stdout())
+		}
+		return poll.Success()
+	}, poll.WithTimeout(20*time.Second))
 
-	// Reconnect container to network
-	_, err = c.NetworkConnect(ctx, netID, client.NetworkConnectOptions{
-		Container:      id,
-		EndpointConfig: nil,
-	})
-	assert.NilError(t, err)
-
-	ctrInfo = container.Inspect(ctx, t, c, id)
-	assert.Check(t, ctrInfo.NetworkSettings.Networks[netName] != nil, "Container not reconnected")
-
+	c.ContainerRemove(ctx, secondPeerID, client.ContainerRemoveOptions{Force: true})
+	c.ContainerRemove(ctx, peerID, client.ContainerRemoveOptions{Force: true})
 	c.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true})
-
+	network.RemoveNoError(ctx, t, c, secondNetName)
 	network.RemoveNoError(ctx, t, c, netName)
 
 	_, err = c.NetworkInspect(ctx, netID, client.NetworkInspectOptions{})
