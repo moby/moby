@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // Args stores a mapping of keys to a set of multiple values.
@@ -158,17 +159,40 @@ func (args Args) Match(field, source string) bool {
 		return true
 	}
 
-	fieldValues := args.fields[field]
-	for name2match := range fieldValues {
-		match, err := regexp.MatchString(name2match, source)
-		if err != nil {
-			continue
-		}
-		if match {
+	for pattern := range args.fields[field] {
+		if re := compilePattern(pattern); re != nil && re.MatchString(source) {
 			return true
 		}
 	}
 	return false
+}
+
+// maxCachedPatterns bounds the compiled-pattern cache, which is filled
+// from client-supplied filter values.
+const maxCachedPatterns = 1024
+
+var patternCache struct {
+	mu sync.RWMutex
+	re map[string]*regexp.Regexp
+}
+
+// compilePattern returns the compiled form of pattern, or nil if it is not a
+// valid regular expression. Results, including failures, are cached.
+func compilePattern(pattern string) *regexp.Regexp {
+	patternCache.mu.RLock()
+	re, ok := patternCache.re[pattern]
+	patternCache.mu.RUnlock()
+	if ok {
+		return re
+	}
+	re, _ = regexp.Compile(pattern)
+	patternCache.mu.Lock()
+	if patternCache.re == nil || len(patternCache.re) >= maxCachedPatterns {
+		patternCache.re = make(map[string]*regexp.Regexp)
+	}
+	patternCache.re[pattern] = re
+	patternCache.mu.Unlock()
+	return re
 }
 
 // GetBoolOrDefault returns a boolean value of the key if the key is present
