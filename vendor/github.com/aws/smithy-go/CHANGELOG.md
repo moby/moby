@@ -1,3 +1,14 @@
+# Release (2026-12-01)
+
+## General Highlights
+* **Dependency Update**: Updated to the latest SDK module versions
+
+## Module Highlights
+* `github.com/aws/smithy-go`: v1.28.12
+  * **Bug Fix**: Fix a panic in rpcv2 when a response for an operation with no output has a non-empty body.
+  * **Bug Fix**: Fix rpcv2Cbor deserialization of indefinite-length byte strings.
+  * **Bug Fix**: Fix testing.CompareCBOR rejecting floats and epoch timestamps that use a different but equivalent numeric encoding.
+
 # Release (2026-11-27)
 
 ## General Highlights
