@@ -3,6 +3,7 @@ package snapshot
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 
@@ -520,7 +521,7 @@ func (m *mountable) Mount() ([]mount.Mount, func() error, error) {
 
 	if m.mounts != nil {
 		m.refCount++
-		return m.mounts, m.releaseMount, nil
+		return cloneMounts(m.mounts), m.releaseMount, nil
 	}
 
 	mounts, release, err := m.acquire()
@@ -531,7 +532,18 @@ func (m *mountable) Mount() ([]mount.Mount, func() error, error) {
 	m.release = release
 	m.refCount = 1
 
-	return m.mounts, m.releaseMount, nil
+	return cloneMounts(m.mounts), m.releaseMount, nil
+}
+
+// cloneMounts returns a deep copy of mounts. Every caller of a refcounted
+// mountable gets its own copy, as BuildKit changes the options of the mounts
+// it gets, e.g. to mount them read-only.
+func cloneMounts(mounts []mount.Mount) []mount.Mount {
+	out := slices.Clone(mounts)
+	for i := range out {
+		out[i].Options = slices.Clone(mounts[i].Options)
+	}
+	return out
 }
 
 func (m *mountable) releaseMount() error {
