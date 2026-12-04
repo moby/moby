@@ -21,7 +21,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 		curl \
 		cmake \
 		git \
-		libseccomp-dev \
 		ca-certificates \
 		e2fsprogs \
 		iptables \
