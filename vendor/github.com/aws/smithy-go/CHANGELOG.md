@@ -1,3 +1,12 @@
+# Release (2026-12-01.2)
+
+## General Highlights
+* **Dependency Update**: Updated to the latest SDK module versions
+
+## Module Highlights
+* `github.com/aws/smithy-go`: v1.28.13
+  * **Bug Fix**: Return a generic API error instead of a deserialization error when a query or restXml error response has an empty body.
+
 # Release (2026-12-01)
 
 ## General Highlights
