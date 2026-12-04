@@ -2321,6 +2321,13 @@ definitions:
         format: "dateTime"
       Spec:
         $ref: "#/definitions/ServiceSpec"
+      PreviousSpec:
+        description: |
+          The spec the service had before its most recent update.
+
+          This field is omitted if the service has not been updated.
+        allOf:
+          - $ref: "#/definitions/ServiceSpec"
       Endpoint:
         type: "object"
         properties:
