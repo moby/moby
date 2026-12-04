@@ -251,11 +251,23 @@ func BasicNetworkCreateToGRPC(create network.CreateRequest) swarmapi.NetworkSpec
 		}
 		ipamSpec := make([]*swarmapi.IPAMConfig, 0, len(create.IPAM.Config))
 		for _, ipamConfig := range create.IPAM.Config {
-			ipamSpec = append(ipamSpec, &swarmapi.IPAMConfig{
+			cfg := &swarmapi.IPAMConfig{
 				Subnet:  netipstringer.Prefix(netiputil.Unmap(ipamConfig.Subnet).Masked()),
 				Range:   netipstringer.Prefix(netiputil.Unmap(ipamConfig.IPRange).Masked()),
 				Gateway: netipstringer.Addr(ipamConfig.Gateway.Unmap()),
-			})
+			}
+			if len(ipamConfig.AuxAddress) > 0 {
+				reserved := make(map[string]string, len(ipamConfig.AuxAddress))
+				for k, v := range ipamConfig.AuxAddress {
+					if v.IsValid() {
+						reserved[k] = v.Unmap().String()
+					}
+				}
+				if len(reserved) > 0 {
+					cfg.Reserved = reserved
+				}
+			}
+			ipamSpec = append(ipamSpec, cfg)
 		}
 		ns.IPAM.Configs = ipamSpec
 	}

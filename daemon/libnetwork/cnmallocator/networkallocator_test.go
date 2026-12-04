@@ -968,6 +968,176 @@ func TestAllocateServiceDuplicateNetwork(t *testing.T) {
 	}
 }
 
+func TestAllocateWithReservedAddresses(t *testing.T) {
+	na := newNetworkAllocator(t)
+	n := &api.Network{
+		ID: "testID",
+		Spec: api.NetworkSpec{
+			Annotations: api.Annotations{
+				Name: "test",
+			},
+			DriverConfig: &api.Driver{},
+			IPAM: &api.IPAMOptions{
+				Driver: &api.Driver{},
+				Configs: []*api.IPAMConfig{
+					{
+						Subnet:  "192.168.10.0/24",
+						Range:   "192.168.10.128/30",
+						Gateway: "192.168.10.1",
+						Reserved: map[string]string{
+							"my-host": "192.168.10.128",
+						},
+					},
+				},
+			},
+		},
+	}
+
+	assert.NilError(t, na.Allocate(n))
+	assert.Check(t, is.DeepEqual(n.IPAM.Configs[0].Reserved, map[string]string{
+		"my-host": "192.168.10.128",
+	}))
+
+	// 192.168.10.128/30 has 4 addresses (.128-.131). With .128 reserved,
+	// only 3 tasks can be allocated and none may receive .128.
+	tasks := make([]*api.Task, 0, 3)
+	allocated := make(map[string]struct{}, 3)
+	for i := range 3 {
+		task := &api.Task{
+			ID: fmt.Sprintf("task-%d", i),
+			Networks: []*api.NetworkAttachment{
+				{Network: n},
+			},
+		}
+		assert.NilError(t, na.AllocateTask(task))
+		assert.Assert(t, is.Len(task.Networks[0].Addresses, 1))
+		addr := task.Networks[0].Addresses[0]
+		assert.Check(t, addr != "192.168.10.128/24", "reserved address must not be allocated to a task")
+		allocated[addr] = struct{}{}
+		tasks = append(tasks, task)
+	}
+	assert.Check(t, is.Len(allocated, 3))
+
+	// A 4th task must fail because the remaining address in the /30 is reserved.
+	extraTask := &api.Task{
+		ID: "task-overflow",
+		Networks: []*api.NetworkAttachment{
+			{Network: n},
+		},
+	}
+	assert.Check(t, is.ErrorContains(na.AllocateTask(extraTask), "could not find an available IP"))
+
+	// Deallocate tasks and network, then reallocate to verify clean release.
+	for _, task := range tasks {
+		assert.NilError(t, na.DeallocateTask(task))
+	}
+	assert.NilError(t, na.Deallocate(n))
+	assert.NilError(t, na.Allocate(n))
+}
+
+func TestAllocateWithReservedAddressesInvalid(t *testing.T) {
+	t.Run("outside master subnet", func(t *testing.T) {
+		na := newNetworkAllocator(t)
+		n := &api.Network{
+			ID: "testID",
+			Spec: api.NetworkSpec{
+				Annotations:  api.Annotations{Name: "test"},
+				DriverConfig: &api.Driver{},
+				IPAM: &api.IPAMOptions{
+					Driver: &api.Driver{},
+					Configs: []*api.IPAMConfig{
+						{
+							Subnet:  "192.168.10.0/24",
+							Gateway: "192.168.10.1",
+							Reserved: map[string]string{
+								"bad": "192.168.20.1",
+							},
+						},
+					},
+				},
+			},
+		}
+		assert.Check(t, is.ErrorContains(na.Allocate(n), "must belong to the master pool"))
+	})
+
+	t.Run("unparsable address", func(t *testing.T) {
+		na := newNetworkAllocator(t)
+		n := &api.Network{
+			ID: "testID",
+			Spec: api.NetworkSpec{
+				Annotations:  api.Annotations{Name: "test"},
+				DriverConfig: &api.Driver{},
+				IPAM: &api.IPAMOptions{
+					Driver: &api.Driver{},
+					Configs: []*api.IPAMConfig{
+						{
+							Subnet:  "192.168.10.0/24",
+							Gateway: "192.168.10.1",
+							Reserved: map[string]string{
+								"bad": "not-an-ip",
+							},
+						},
+					},
+				},
+			},
+		}
+		assert.Check(t, is.ErrorContains(na.Allocate(n), "non parsable reserved ip address"))
+	})
+
+	t.Run("conflicts with gateway and rolls back prior subnets", func(t *testing.T) {
+		na := newNetworkAllocator(t)
+		n := &api.Network{
+			ID: "testID",
+			Spec: api.NetworkSpec{
+				Annotations:  api.Annotations{Name: "test"},
+				DriverConfig: &api.Driver{},
+				IPAM: &api.IPAMOptions{
+					Driver: &api.Driver{},
+					Configs: []*api.IPAMConfig{
+						{
+							Subnet:  "192.168.10.0/24",
+							Gateway: "192.168.10.1",
+							Reserved: map[string]string{
+								"ok": "192.168.10.2",
+							},
+						},
+						{
+							Subnet:  "192.168.11.0/24",
+							Gateway: "192.168.11.1",
+							Reserved: map[string]string{
+								"gw-conflict": "192.168.11.1",
+							},
+						},
+					},
+				},
+			},
+		}
+		assert.Check(t, is.ErrorContains(na.Allocate(n), "failed to allocate reserved ip address"))
+
+		// Verify the first subnet was rolled back cleanly and can be allocated again.
+		n2 := &api.Network{
+			ID: "testID2",
+			Spec: api.NetworkSpec{
+				Annotations:  api.Annotations{Name: "test2"},
+				DriverConfig: &api.Driver{},
+				IPAM: &api.IPAMOptions{
+					Driver: &api.Driver{},
+					Configs: []*api.IPAMConfig{
+						{
+							Subnet:  "192.168.10.0/24",
+							Gateway: "192.168.10.1",
+							Reserved: map[string]string{
+								"ok": "192.168.10.2",
+							},
+						},
+					},
+				},
+			},
+		}
+		assert.NilError(t, na.Allocate(n2))
+	})
+}
+
 type mockIpam struct {
 	actualIpamOptions map[string]string
 }
