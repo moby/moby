@@ -10,6 +10,7 @@ import (
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
+	testContainer "github.com/moby/moby/v2/integration/internal/container"
 	systemutil "github.com/moby/moby/v2/integration/internal/system"
 	"github.com/moby/moby/v2/internal/testutil"
 	"github.com/moby/moby/v2/internal/testutil/daemon"
@@ -98,6 +99,46 @@ func TestAttachRejectsInvalidDetachKeys(t *testing.T) {
 	out, err := request.ReadBody(body)
 	assert.NilError(t, err)
 	assert.Check(t, is.Contains(string(out), "Invalid detach keys"))
+}
+
+// TestAttachPausedContainer verifies that the daemon refuses to attach to a
+// paused container, and reports a conflict with an explanatory message.
+//
+// The CLI has its own client-side guard for this with a different message, so
+// the equivalent integration-cli test never exercised the daemon's check.
+func TestAttachPausedContainer(t *testing.T) {
+	skip.If(t, testEnv.DaemonInfo.OSType == "windows" && testEnv.DaemonInfo.Isolation == "process", "pausing is not supported for Windows process-isolated containers")
+	skip.If(t, testEnv.DaemonInfo.CgroupDriver == "none", "pausing requires a cgroup driver")
+
+	ctx := setupTest(t)
+	apiClient := testEnv.APIClient()
+
+	cID := testContainer.Run(ctx, t, apiClient)
+
+	_, err := apiClient.ContainerPause(ctx, cID, client.ContainerPauseOptions{})
+	assert.NilError(t, err)
+
+	// Attaching is an HTTP connection upgrade, and the client's hijack path
+	// discards the response body and the error type, reporting only "unable to
+	// upgrade to tcp, received 409". Use a raw request so that the daemon's
+	// status code and message can both be asserted.
+	query := url.Values{"stdout": {"1"}, "stderr": {"1"}}
+	res, body, err := request.Post(ctx, "/containers/"+cID+"/attach?"+query.Encode(),
+		request.With(func(req *http.Request) error {
+			req.Header.Set("Connection", "Upgrade")
+			req.Header.Set("Upgrade", "tcp")
+			return nil
+		}),
+	)
+	if body != nil {
+		defer func() { _ = body.Close() }()
+	}
+	assert.NilError(t, err)
+	assert.Check(t, is.Equal(res.StatusCode, http.StatusConflict))
+
+	out, err := request.ReadBody(body)
+	assert.NilError(t, err)
+	assert.Check(t, is.Contains(string(out), "is paused, unpause the container before attach"))
 }
 
 // Regression test for #37182

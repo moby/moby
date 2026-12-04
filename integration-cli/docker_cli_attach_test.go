@@ -185,16 +185,3 @@ func (s *DockerCLIAttachSuite) TestAttachDisconnect(c *testing.T) {
 	running := inspectField(c, id, "State.Running")
 	assert.Equal(c, running, "true")
 }
-
-func (s *DockerCLIAttachSuite) TestAttachPausedContainer(c *testing.T) {
-	testRequires(c, IsPausable)
-	runSleepingContainer(c, "-d", "--name=test")
-	cli.DockerCmd(c, "pause", "test")
-
-	result := cli.Docker(cli.Args("attach", "test"))
-	result.Assert(c, icmd.Expected{
-		Error:    "exit status 1",
-		ExitCode: 1,
-		Err:      "cannot attach to a paused container",
-	})
-}
