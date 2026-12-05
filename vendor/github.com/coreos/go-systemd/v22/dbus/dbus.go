@@ -217,11 +217,17 @@ func NewConnection(dialBus func() (*dbus.Conn, error)) (*Conn, error) {
 	return c, nil
 }
 
-// GetManagerProperty returns the value of a property on the org.freedesktop.systemd1.Manager
+// Deprecated: use GetManagerPropertyContext instead.
+func (c *Conn) GetManagerProperty(prop string) (string, error) {
+	return c.GetManagerPropertyContext(context.Background(), prop)
+}
+
+// GetManagerPropertyContext returns the value of a property on the org.freedesktop.systemd1.Manager
 // interface. The value is returned in its string representation, as defined at
 // https://developer.gnome.org/glib/unstable/gvariant-text.html.
-func (c *Conn) GetManagerProperty(prop string) (string, error) {
-	variant, err := c.sysobj.GetProperty("org.freedesktop.systemd1.Manager." + prop)
+func (c *Conn) GetManagerPropertyContext(ctx context.Context, prop string) (string, error) {
+	var variant dbus.Variant
+	err := c.sysobj.CallWithContext(ctx, "org.freedesktop.DBus.Properties.Get", 0, "org.freedesktop.systemd1.Manager", prop).Store(&variant)
 	if err != nil {
 		return "", err
 	}

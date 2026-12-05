@@ -39,7 +39,7 @@ require (
 	github.com/containerd/plugin v1.1.0
 	github.com/containerd/ttrpc v1.2.10
 	github.com/containerd/typeurl/v2 v2.3.0
-	github.com/coreos/go-systemd/v22 v22.7.0
+	github.com/coreos/go-systemd/v22 v22.8.0
 	github.com/cpuguy83/tar2go v0.4.0
 	github.com/creack/pty v1.1.24
 	github.com/distribution/reference v0.6.0
