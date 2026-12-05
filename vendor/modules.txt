@@ -1065,8 +1065,8 @@ github.com/mdlayher/socket
 # github.com/mdlayher/vsock v1.4.0
 ## explicit; go 1.26.0
 github.com/mdlayher/vsock
-# github.com/miekg/dns v1.1.73
-## explicit; go 1.25.0
+# github.com/miekg/dns v1.1.74
+## explicit; go 1.26.0
 github.com/miekg/dns
 # github.com/mistifyio/go-zfs/v4 v4.0.0
 ## explicit; go 1.14
