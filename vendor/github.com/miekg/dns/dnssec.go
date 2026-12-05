@@ -389,7 +389,7 @@ func (rr *RRSIG) Verify(k *DNSKEY, rrset []RR) error {
 		h0.Rrtype != rr.TypeCovered ||
 		uint8(CountLabel(h0.Name)) < rr.Labels ||
 		!equal(h0.Name, rr.Hdr.Name) ||
-		!strings.HasSuffix(CanonicalName(h0.Name), signerName) {
+		!IsSubDomain(signerName, h0.Name) {
 
 		return ErrRRset
 	}
