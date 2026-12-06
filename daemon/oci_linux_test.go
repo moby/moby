@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/google/go-cmp/cmp/cmpopts"
 	containertypes "github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/v2/daemon/config"
@@ -14,6 +15,8 @@ import (
 	"github.com/moby/moby/v2/daemon/libnetwork"
 	"github.com/moby/moby/v2/daemon/network"
 	daemonoci "github.com/moby/moby/v2/daemon/pkg/oci"
+	"github.com/moby/moby/v2/pkg/sysinfo"
+	"github.com/moby/sys/user"
 	"github.com/opencontainers/runtime-spec/specs-go"
 	"golang.org/x/sys/unix"
 	"gotest.tools/v3/assert"
@@ -96,6 +99,244 @@ func TestWithUmask(t *testing.T) {
 		assert.Assert(t, s.Process.User.Umask != nil)
 		assert.Equal(t, *s.Process.User.Umask, umask)
 	})
+}
+
+func TestWithNamespaces(t *testing.T) {
+	const (
+		idA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		idB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+		idC = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+	)
+
+	newDonor := func(id, name string, pid int) *container.Container {
+		return &container.Container{
+			ID:      id,
+			Name:    "/" + name,
+			ShmPath: t.TempDir(),
+			State: &container.State{
+				Running: true,
+				Pid:     pid,
+			},
+		}
+	}
+
+	donorA := newDonor(idA, "donor-a", 1001)
+	donorB := newDonor(idB, "donor-b", 1002)
+	donorC := newDonor(idC, "donor-c", 1003)
+
+	remappedIDs := user.IdentityMapping{
+		UIDMaps: []user.IDMap{{ID: 0, ParentID: 100000, Count: 65536}},
+		GIDMaps: []user.IDMap{{ID: 0, ParentID: 100000, Count: 65536}},
+	}
+
+	newTestDaemon := func(idMapping user.IdentityMapping) *Daemon {
+		store := container.NewMemoryStore()
+		replica, err := container.NewViewDB()
+		assert.NilError(t, err)
+
+		d := &Daemon{
+			containers:        store,
+			containersReplica: replica,
+			idMapping:         idMapping,
+			sysInfo:           &sysinfo.SysInfo{},
+		}
+		for _, donor := range []*container.Container{donorA, donorB, donorC} {
+			store.Add(donor.ID, donor)
+			assert.NilError(t, replica.Save(donor))
+			_, err := d.reserveName(donor.ID, donor.Name)
+			assert.NilError(t, err)
+		}
+		return d
+	}
+
+	tests := []struct {
+		name            string
+		idMapping       user.IdentityMapping
+		usernsMode      containertypes.UsernsMode
+		networkDisabled bool
+		networkMode     containertypes.NetworkMode
+		ipcMode         containertypes.IpcMode
+		pidMode         containertypes.PidMode
+		wantErr         string
+		wantUserNS      bool
+		wantUserNSPath  string
+		wantNetPath     string
+		wantIPCPath     string
+		wantPIDPath     string
+	}{
+		{
+			name:       "userns remap without shared namespaces",
+			idMapping:  remappedIDs,
+			wantUserNS: true,
+		},
+		{
+			name:           "userns remap with single net container",
+			idMapping:      remappedIDs,
+			networkMode:    containertypes.NetworkMode("container:" + idA),
+			wantUserNS:     true,
+			wantUserNSPath: "/proc/1001/ns/user",
+			wantNetPath:    "/proc/1001/ns/net",
+		},
+		{
+			name:           "userns remap with single ipc container",
+			idMapping:      remappedIDs,
+			ipcMode:        containertypes.IpcMode("container:" + idA),
+			wantUserNS:     true,
+			wantUserNSPath: "/proc/1001/ns/user",
+			wantIPCPath:    "/proc/1001/ns/ipc",
+		},
+		{
+			name:           "userns remap with single pid container",
+			idMapping:      remappedIDs,
+			pidMode:        containertypes.PidMode("container:" + idA),
+			wantUserNS:     true,
+			wantUserNSPath: "/proc/1001/ns/user",
+			wantPIDPath:    "/proc/1001/ns/pid",
+		},
+		{
+			name:           "userns remap with multiple namespaces targeting same container by ID",
+			idMapping:      remappedIDs,
+			networkMode:    containertypes.NetworkMode("container:" + idA),
+			ipcMode:        containertypes.IpcMode("container:" + idA),
+			pidMode:        containertypes.PidMode("container:" + idA),
+			wantUserNS:     true,
+			wantUserNSPath: "/proc/1001/ns/user",
+			wantNetPath:    "/proc/1001/ns/net",
+			wantIPCPath:    "/proc/1001/ns/ipc",
+			wantPIDPath:    "/proc/1001/ns/pid",
+		},
+		{
+			name:           "userns remap with multiple namespaces targeting same container by name short ID and full ID",
+			idMapping:      remappedIDs,
+			networkMode:    containertypes.NetworkMode("container:donor-a"),
+			ipcMode:        containertypes.IpcMode("container:" + idA[:12]),
+			pidMode:        containertypes.PidMode("container:" + idA),
+			wantUserNS:     true,
+			wantUserNSPath: "/proc/1001/ns/user",
+			wantNetPath:    "/proc/1001/ns/net",
+			wantIPCPath:    "/proc/1001/ns/ipc",
+			wantPIDPath:    "/proc/1001/ns/pid",
+		},
+		{
+			name:        "userns remap conflict between net and ipc containers",
+			idMapping:   remappedIDs,
+			networkMode: containertypes.NetworkMode("container:" + idA),
+			ipcMode:     containertypes.IpcMode("container:" + idB),
+			wantErr:     "cannot share IPC namespace of container " + idB + ": user namespace is already shared with container " + idA + " (network namespace)",
+		},
+		{
+			name:        "userns remap conflict between net and pid containers",
+			idMapping:   remappedIDs,
+			networkMode: containertypes.NetworkMode("container:" + idA),
+			pidMode:     containertypes.PidMode("container:" + idB),
+			wantErr:     "cannot share PID namespace of container " + idB + ": user namespace is already shared with container " + idA + " (network namespace)",
+		},
+		{
+			name:      "userns remap conflict between ipc and pid containers",
+			idMapping: remappedIDs,
+			ipcMode:   containertypes.IpcMode("container:" + idA),
+			pidMode:   containertypes.PidMode("container:" + idB),
+			wantErr:   "cannot share PID namespace of container " + idB + ": user namespace is already shared with container " + idA + " (IPC namespace)",
+		},
+		{
+			name:        "userns remap conflict with net and ipc same container but different pid container",
+			idMapping:   remappedIDs,
+			networkMode: containertypes.NetworkMode("container:" + idA),
+			ipcMode:     containertypes.IpcMode("container:" + idA),
+			pidMode:     containertypes.PidMode("container:" + idB),
+			wantErr:     "cannot share PID namespace of container " + idB + ": user namespace is already shared with container " + idA + " (network namespace)",
+		},
+		{
+			name:        "userns remap conflict across distinct containers by name and short ID",
+			idMapping:   remappedIDs,
+			networkMode: containertypes.NetworkMode("container:donor-a"),
+			ipcMode:     containertypes.IpcMode("container:" + idB[:12]),
+			pidMode:     containertypes.PidMode("container:donor-c"),
+			wantErr:     "cannot share IPC namespace of container " + idB + ": user namespace is already shared with container " + idA + " (network namespace)",
+		},
+		{
+			name:            "userns remap with network disabled skips network container",
+			idMapping:       remappedIDs,
+			networkDisabled: true,
+			networkMode:     containertypes.NetworkMode("container:" + idA),
+			ipcMode:         containertypes.IpcMode("container:" + idB),
+			wantUserNS:      true,
+			wantUserNSPath:  "/proc/1002/ns/user",
+			wantIPCPath:     "/proc/1002/ns/ipc",
+		},
+		{
+			name:        "no userns remap allows joining different containers",
+			networkMode: containertypes.NetworkMode("container:" + idA),
+			ipcMode:     containertypes.IpcMode("container:" + idB),
+			pidMode:     containertypes.PidMode("container:" + idC),
+			wantNetPath: "/proc/1001/ns/net",
+			wantIPCPath: "/proc/1002/ns/ipc",
+			wantPIDPath: "/proc/1003/ns/pid",
+		},
+		{
+			name:        "userns host mode allows joining different containers under userns remap",
+			idMapping:   remappedIDs,
+			usernsMode:  containertypes.UsernsMode("host"),
+			networkMode: containertypes.NetworkMode("container:" + idA),
+			ipcMode:     containertypes.IpcMode("container:" + idB),
+			pidMode:     containertypes.PidMode("container:" + idC),
+			wantNetPath: "/proc/1001/ns/net",
+			wantIPCPath: "/proc/1002/ns/ipc",
+			wantPIDPath: "/proc/1003/ns/pid",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newTestDaemon(tc.idMapping)
+			c := &container.Container{
+				ID: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+				Config: &containertypes.Config{
+					NetworkDisabled: tc.networkDisabled,
+				},
+				HostConfig: &containertypes.HostConfig{
+					UsernsMode:  tc.usernsMode,
+					NetworkMode: tc.networkMode,
+					IpcMode:     tc.ipcMode,
+					PidMode:     tc.pidMode,
+				},
+			}
+			s := daemonoci.DefaultSpec()
+
+			err := WithNamespaces(d, c)(t.Context(), nil, nil, &s)
+			if tc.wantErr != "" {
+				assert.Check(t, is.ErrorType(err, cerrdefs.IsInvalidArgument))
+				assert.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			assert.NilError(t, err)
+
+			var userNS []specs.LinuxNamespace
+			var netPath, ipcPath, pidPath string
+			for _, ns := range s.Linux.Namespaces {
+				switch ns.Type {
+				case specs.UserNamespace:
+					userNS = append(userNS, ns)
+				case specs.NetworkNamespace:
+					netPath = ns.Path
+				case specs.IPCNamespace:
+					ipcPath = ns.Path
+				case specs.PIDNamespace:
+					pidPath = ns.Path
+				}
+			}
+
+			if tc.wantUserNS {
+				assert.Equal(t, len(userNS), 1)
+				assert.Equal(t, userNS[0].Path, tc.wantUserNSPath)
+			} else {
+				assert.Equal(t, len(userNS), 0)
+			}
+			assert.Equal(t, netPath, tc.wantNetPath)
+			assert.Equal(t, ipcPath, tc.wantIPCPath)
+			assert.Equal(t, pidPath, tc.wantPIDPath)
+		})
+	}
 }
 
 func TestWithCommonOptionsDockerInit(t *testing.T) {

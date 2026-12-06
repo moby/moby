@@ -239,6 +239,32 @@ func WithNamespaces(daemon *Daemon, c *container.Container) coci.SpecOpts {
 				s.Linux.GIDMappings = specMapping(daemon.idMapping.GIDMaps)
 			}
 		}
+		var (
+			userNSContainer *container.Container
+			userNSFrom      string
+		)
+		setUserNS := func(nsType string, target *container.Container, pid int) error {
+			if !userNS {
+				return nil
+			}
+			if userNSContainer != nil {
+				if userNSContainer.ID == target.ID {
+					return nil
+				}
+				return errdefs.InvalidParameter(fmt.Errorf(
+					"cannot share %s namespace of container %s: user namespace is already shared with container %s (%s namespace)",
+					nsType, target.ID, userNSContainer.ID, userNSFrom,
+				))
+			}
+			userNSContainer = target
+			userNSFrom = nsType
+			setNamespace(s, specs.LinuxNamespace{
+				Type: specs.UserNamespace,
+				Path: fmt.Sprintf("/proc/%d/ns/user", pid),
+			})
+			return nil
+		}
+
 		// network
 		if !c.Config.NetworkDisabled {
 			networkMode := c.HostConfig.NetworkMode
@@ -248,19 +274,15 @@ func WithNamespaces(daemon *Daemon, c *container.Container) coci.SpecOpts {
 				if err != nil {
 					return err
 				}
+				pid := nc.State.GetPID()
+				// To share a net namespace, the containers must also share a user namespace.
+				if err := setUserNS("network", nc, pid); err != nil {
+					return err
+				}
 				setNamespace(s, specs.LinuxNamespace{
 					Type: specs.NetworkNamespace,
-					Path: fmt.Sprintf("/proc/%d/ns/net", nc.State.GetPID()),
+					Path: fmt.Sprintf("/proc/%d/ns/net", pid),
 				})
-				if userNS {
-					// to share a net namespace, the containers must also share a user namespace.
-					//
-					// FIXME(thaJeztah): this will silently overwrite an earlier user namespace when joining multiple containers: https://github.com/moby/moby/issues/46210
-					setNamespace(s, specs.LinuxNamespace{
-						Type: specs.UserNamespace,
-						Path: fmt.Sprintf("/proc/%d/ns/user", nc.State.GetPID()),
-					})
-				}
 			case networkMode.IsHost():
 				oci.RemoveNamespace(s, specs.NetworkNamespace)
 			default:
@@ -291,19 +313,15 @@ func WithNamespaces(daemon *Daemon, c *container.Container) coci.SpecOpts {
 			if err != nil {
 				return errors.Wrap(err, "failed to join IPC namespace")
 			}
+			pid := ic.State.GetPID()
+			// To share an IPC namespace, the containers must also share a user namespace.
+			if err := setUserNS("IPC", ic, pid); err != nil {
+				return err
+			}
 			setNamespace(s, specs.LinuxNamespace{
 				Type: specs.IPCNamespace,
-				Path: fmt.Sprintf("/proc/%d/ns/ipc", ic.State.GetPID()),
+				Path: fmt.Sprintf("/proc/%d/ns/ipc", pid),
 			})
-			if userNS {
-				// to share a IPC namespace, the containers must also share a user namespace.
-				//
-				// FIXME(thaJeztah): this will silently overwrite an earlier user namespace when joining multiple containers: https://github.com/moby/moby/issues/46210
-				setNamespace(s, specs.LinuxNamespace{
-					Type: specs.UserNamespace,
-					Path: fmt.Sprintf("/proc/%d/ns/user", ic.State.GetPID()),
-				})
-			}
 		case ipcMode.IsHost():
 			oci.RemoveNamespace(s, specs.IPCNamespace)
 		case ipcMode.IsEmpty():
@@ -327,19 +345,15 @@ func WithNamespaces(daemon *Daemon, c *container.Container) coci.SpecOpts {
 			if err != nil {
 				return errors.Wrap(err, "failed to join PID namespace")
 			}
+			pid := pc.State.GetPID()
+			// To share a PID namespace, the containers must also share a user namespace.
+			if err := setUserNS("PID", pc, pid); err != nil {
+				return err
+			}
 			setNamespace(s, specs.LinuxNamespace{
 				Type: specs.PIDNamespace,
-				Path: fmt.Sprintf("/proc/%d/ns/pid", pc.State.GetPID()),
+				Path: fmt.Sprintf("/proc/%d/ns/pid", pid),
 			})
-			if userNS {
-				// to share a PID namespace, the containers must also share a user namespace.
-				//
-				// FIXME(thaJeztah): this will silently overwrite an earlier user namespace when joining multiple containers: https://github.com/moby/moby/issues/46210
-				setNamespace(s, specs.LinuxNamespace{
-					Type: specs.UserNamespace,
-					Path: fmt.Sprintf("/proc/%d/ns/user", pc.State.GetPID()),
-				})
-			}
 		case pidMode.IsHost():
 			oci.RemoveNamespace(s, specs.PIDNamespace)
 		default:
