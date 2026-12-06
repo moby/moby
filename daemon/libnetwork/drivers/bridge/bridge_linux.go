@@ -1560,7 +1560,7 @@ func (m portBindingMode) added(want portBindingMode) portBindingMode {
 	}
 }
 
-func (d *driver) ProgramExternalConnectivity(ctx context.Context, nid, eid string, gw4Id, gw6Id string) (retErr error) {
+func (d *driver) ProgramExternalConnectivity(ctx context.Context, nid, eid string, gw4Id, gw6Id string) error {
 	ctx, span := otel.Tracer("").Start(ctx, spanPrefix+".ProgramExternalConnectivity", trace.WithAttributes(
 		attribute.String("nid", nid),
 		attribute.String("eid", eid),
@@ -1568,6 +1568,22 @@ func (d *driver) ProgramExternalConnectivity(ctx context.Context, nid, eid strin
 		attribute.String("gw6", gw6Id)))
 	defer span.End()
 
+	ct, err := d.programExternalConnectivityLocked(ctx, nid, eid, gw4Id, gw6Id)
+	if err != nil {
+		return err
+	}
+
+	// Clean the connection tracker state of the host for the specific endpoint
+	// after releasing d.configNetwork, because dumping the kernel conntrack
+	// table can block and must not stall unrelated bridge operations. This is
+	// needed because some flows may be bound to the local proxy, or to the host
+	// (for UDP packets), and won't be redirected to the new endpoints.
+	ct.clear()
+
+	return nil
+}
+
+func (d *driver) programExternalConnectivityLocked(ctx context.Context, nid, eid string, gw4Id, gw6Id string) (_ conntrackTarget, retErr error) {
 	// Make sure the network isn't deleted, or in the middle of a firewalld reload, while
 	// updating its iptables rules.
 	d.configNetwork.Lock()
@@ -1575,15 +1591,15 @@ func (d *driver) ProgramExternalConnectivity(ctx context.Context, nid, eid strin
 
 	network, err := d.getNetwork(nid)
 	if err != nil {
-		return err
+		return conntrackTarget{}, err
 	}
 
 	endpoint, err := network.getEndpoint(eid)
 	if err != nil {
-		return err
+		return conntrackTarget{}, err
 	}
 	if endpoint == nil {
-		return endpointNotFoundError(eid)
+		return conntrackTarget{}, endpointNotFoundError(eid)
 	}
 
 	// Always include rules for routed-mode port mappings - they'll be removed on Leave.
@@ -1601,13 +1617,13 @@ func (d *driver) ProgramExternalConnectivity(ctx context.Context, nid, eid strin
 
 	// If no change is needed, return.
 	if endpoint.portBindingState == pbmReq {
-		return nil
+		return conntrackTarget{}, nil
 	}
 
 	// Remove port bindings that aren't needed due to a change in mode.
 	undoTrim, err := endpoint.trimPortBindings(ctx, network, pbmReq)
 	if err != nil {
-		return err
+		return conntrackTarget{}, err
 	}
 	// Restore the recorded mode along with the bindings themselves. A failure
 	// after portBindingState has been updated below would otherwise leave the
@@ -1627,7 +1643,7 @@ func (d *driver) ProgramExternalConnectivity(ctx context.Context, nid, eid strin
 		pbmAdd := endpoint.portBindingState.added(pbmReq)
 		newPMs, err := network.addPortMappings(ctx, endpoint, endpoint.extConnConfig.PortBindings, network.config.DefaultBindingIP, pbmAdd, pbmReq)
 		if err != nil {
-			return err
+			return conntrackTarget{}, err
 		}
 		endpoint.portMapping = append(endpoint.portMapping, newPMs...)
 	}
@@ -1635,15 +1651,11 @@ func (d *driver) ProgramExternalConnectivity(ctx context.Context, nid, eid strin
 	// Remember the new port binding state.
 	endpoint.portBindingState = pbmReq
 
-	// Clean the connection tracker state of the host for the specific endpoint. This is needed because some flows may
-	// be bound to the local proxy, or to the host (for UDP packets), and won't be redirected to the new endpoints.
-	clearConntrackEntries(d.nlh, endpoint)
-
 	if err = d.storeUpdate(ctx, endpoint); err != nil {
-		return fmt.Errorf("failed to update bridge endpoint %.7s to store: %v", endpoint.id, err)
+		return conntrackTarget{}, fmt.Errorf("failed to update bridge endpoint %.7s to store: %v", endpoint.id, err)
 	}
 
-	return nil
+	return conntrackTargetForEndpoint(d.nlh, endpoint), nil
 }
 
 // AddEphemeralPorts implements [driverapi.PortManager]. It publishes additional
@@ -1660,6 +1672,22 @@ func (d *driver) AddEphemeralPorts(ctx context.Context, nid, eid string, ports [
 		return nil
 	}
 
+	ct, err := d.addEphemeralPortsLocked(ctx, nid, eid, ports)
+	if err != nil {
+		return err
+	}
+
+	// Clean the host's conntrack state for the newly-added ports only (not the
+	// whole endpoint), so their new NAT rules are applied to any flows that were
+	// bound to the host/proxy, while flows to the endpoint's other ports are left
+	// undisturbed. Done after releasing d.configNetwork so a slow conntrack dump
+	// does not stall unrelated bridge operations.
+	ct.clear()
+
+	return nil
+}
+
+func (d *driver) addEphemeralPortsLocked(ctx context.Context, nid, eid string, ports []types.PublishedPort) (conntrackTarget, error) {
 	// Make sure the network isn't deleted, or in the middle of a firewalld reload,
 	// while updating its iptables rules. This is also the lock that serialises
 	// access to endpoint.ephemeralPortMapping / portBindingState with
@@ -1669,14 +1697,14 @@ func (d *driver) AddEphemeralPorts(ctx context.Context, nid, eid string, ports [
 
 	network, err := d.getNetwork(nid)
 	if err != nil {
-		return err
+		return conntrackTarget{}, err
 	}
 	endpoint, err := network.getEndpoint(eid)
 	if err != nil {
-		return err
+		return conntrackTarget{}, err
 	}
 	if endpoint == nil {
-		return endpointNotFoundError(eid)
+		return conntrackTarget{}, endpointNotFoundError(eid)
 	}
 
 	reqs := sliceutil.Map(ports, func(p types.PublishedPort) portmapperapi.PortBindingReq {
@@ -1689,17 +1717,11 @@ func (d *driver) AddEphemeralPorts(ctx context.Context, nid, eid string, ports [
 	// gateway for, exactly as for the bindings supplied at Join time.
 	newPMs, err := network.addPortMappings(ctx, endpoint, reqs, network.config.DefaultBindingIP, endpoint.portBindingState, endpoint.portBindingState)
 	if err != nil {
-		return err
+		return conntrackTarget{}, err
 	}
 	endpoint.ephemeralPortMapping = append(endpoint.ephemeralPortMapping, newPMs...)
 
-	// Clean the host's conntrack state for the newly-added ports only (not the
-	// whole endpoint), so their new NAT rules are applied to any flows that were
-	// bound to the host/proxy, while flows to the endpoint's other ports are left
-	// undisturbed.
-	clearConntrackEntriesForPorts(d.nlh, newPMs)
-
-	return nil
+	return conntrackTargetForPorts(d.nlh, newPMs), nil
 }
 
 // DelEphemeralPorts implements [driverapi.PortManager]. It unpublishes ports
@@ -1713,19 +1735,31 @@ func (d *driver) DelEphemeralPorts(ctx context.Context, nid, eid string, ports [
 		return nil
 	}
 
+	ct, err := d.delEphemeralPortsLocked(ctx, nid, eid, ports)
+
+	// Clean the host's conntrack state for the removed ports only, so flows to
+	// the endpoint's other, still-published ports are left undisturbed. Done
+	// after releasing d.configNetwork so a slow conntrack dump does not stall
+	// unrelated bridge operations.
+	ct.clear()
+
+	return err
+}
+
+func (d *driver) delEphemeralPortsLocked(ctx context.Context, nid, eid string, ports []types.PublishedPort) (conntrackTarget, error) {
 	d.configNetwork.Lock()
 	defer d.configNetwork.Unlock()
 
 	network, err := d.getNetwork(nid)
 	if err != nil {
-		return err
+		return conntrackTarget{}, err
 	}
 	endpoint, err := network.getEndpoint(eid)
 	if err != nil {
-		return err
+		return conntrackTarget{}, err
 	}
 	if endpoint == nil {
-		return endpointNotFoundError(eid)
+		return conntrackTarget{}, endpointNotFoundError(eid)
 	}
 
 	reqs := sliceutil.Map(ports, types.PublishedPort.PortBinding)
@@ -1742,7 +1776,7 @@ func (d *driver) DelEphemeralPorts(ctx context.Context, nid, eid string, ports [
 	}
 
 	if len(toDrop) == 0 {
-		return nil
+		return conntrackTarget{}, nil
 	}
 
 	// unmapPBs is best-effort: it releases every binding's host port and stops its
@@ -1752,14 +1786,9 @@ func (d *driver) DelEphemeralPorts(ctx context.Context, nid, eid string, ports [
 	// it claiming reservations that have been released, and a retry would try to
 	// unmap them a second time. The error is still returned, to be reported.
 	err = network.unmapPBs(ctx, toDrop)
-
-	// Clean the host's conntrack state for the removed ports only, so flows to
-	// the endpoint's other, still-published ports are left undisturbed.
-	clearConntrackEntriesForPorts(d.nlh, toDrop)
-
 	endpoint.ephemeralPortMapping = keepEphemeral
 
-	return err
+	return conntrackTargetForPorts(d.nlh, toDrop), err
 }
 
 // portBindingMatchesAny reports whether pb corresponds to any of the requested
@@ -1858,50 +1887,64 @@ func (ep *bridgeEndpoint) trimPortBindings(ctx context.Context, n *bridgeNetwork
 	return undo, nil
 }
 
-// clearConntrackEntries flushes conntrack entries matching endpoint IP address
-// or matching one of the exposed UDP port.
-// In the first case, this could happen if packets were received by the host
-// between userland proxy startup and iptables setup.
-// In the latter case, this could happen if packets were received whereas there
-// were nowhere to route them, as netfilter creates entries in such case.
-// This is required because iptables NAT rules are evaluated by netfilter only
-// when creating a new conntrack entry. When Docker latter adds NAT rules,
-// netfilter ignore them for any packet matching a pre-existing conntrack entry.
-// As such, we need to flush all those conntrack entries to make sure NAT rules
-// are correctly applied to all packets.
+// Allow unit tests to intercept conntrack cleanup calls.
+var (
+	deleteConntrackEntries       = iptables.DeleteConntrackEntries
+	deleteConntrackEntriesByPort = iptables.DeleteConntrackEntriesByPort
+)
+
+// conntrackTarget is an immutable snapshot of the netlink handle, endpoint IP
+// addresses, and UDP port bindings whose conntrack entries need to be flushed
+// after releasing driver.configNetwork.
+//
+// Flushing is required because iptables NAT rules are evaluated by netfilter
+// only when creating a new conntrack entry. If packets arrived while the
+// userland proxy was starting or before NAT rules were installed, netfilter
+// ignores the new rules for any packet matching a pre-existing conntrack entry.
 // See: #8795, #44688 & #44742.
-func clearConntrackEntries(nlh nlwrap.Handle, ep *bridgeEndpoint) {
-	var ipv4List []net.IP
-	if ep.addr != nil {
-		ipv4List = append(ipv4List, ep.addr.IP)
-	}
-
-	var ipv6List []net.IP
-	if ep.addrv6 != nil {
-		ipv6List = append(ipv6List, ep.addrv6.IP)
-	}
-
-	iptables.DeleteConntrackEntries(nlh, ipv4List, ipv6List)
-	clearConntrackEntriesForPorts(nlh, ep.portMapping)
+type conntrackTarget struct {
+	nlh      nlwrap.Handle
+	ipv4     []net.IP
+	ipv6     []net.IP
+	udpPorts []types.PortBinding
 }
 
-// clearConntrackEntriesForPorts flushes conntrack entries for the given port
-// bindings only, so that the newly-programmed (or newly-removed) NAT rules are
-// applied to their flows - see [clearConntrackEntries] for why that's needed.
-//
-// Unlike [clearConntrackEntries], it does not flush by the endpoint's IP
-// address, because that would tear down established flows to the endpoint's
-// other, unmodified ports. It's used when ports are added to or removed from an
-// endpoint that's already joined to a sandbox. Only UDP entries need clearing;
-// a stale TCP flow to a just-changed port is reset by its peer.
-func clearConntrackEntriesForPorts(nlh nlwrap.Handle, pbs []portmapperapi.PortBinding) {
+func conntrackTargetForEndpoint(nlh nlwrap.Handle, ep *bridgeEndpoint) conntrackTarget {
+	ct := conntrackTargetForPorts(nlh, ep.portMapping)
+	if ep.addr != nil && len(ep.addr.IP) > 0 {
+		ct.ipv4 = []net.IP{slices.Clone(ep.addr.IP)}
+	}
+	if ep.addrv6 != nil && len(ep.addrv6.IP) > 0 {
+		ct.ipv6 = []net.IP{slices.Clone(ep.addrv6.IP)}
+	}
+	return ct
+}
+
+// conntrackTargetForPorts snapshots the UDP bindings in pbs so that flushing
+// applies the newly-programmed (or newly-removed) NAT rules to their flows
+// without disturbing established flows on the endpoint's other ports. Only UDP
+// entries need clearing; a stale TCP flow to a just-changed port is reset by
+// its peer.
+func conntrackTargetForPorts(nlh nlwrap.Handle, pbs []portmapperapi.PortBinding) conntrackTarget {
 	var udpPorts []types.PortBinding
 	for _, pb := range pbs {
 		if pb.Proto == types.UDP {
-			udpPorts = append(udpPorts, pb.PortBinding)
+			udpPorts = append(udpPorts, pb.PortBinding.Copy())
 		}
 	}
-	iptables.DeleteConntrackEntriesByPort(nlh, types.UDP, udpPorts)
+	return conntrackTarget{
+		nlh:      nlh,
+		udpPorts: udpPorts,
+	}
+}
+
+func (ct conntrackTarget) clear() {
+	if len(ct.ipv4) > 0 || len(ct.ipv6) > 0 {
+		_ = deleteConntrackEntries(ct.nlh, ct.ipv4, ct.ipv6)
+	}
+	if len(ct.udpPorts) > 0 {
+		_ = deleteConntrackEntriesByPort(ct.nlh, types.UDP, ct.udpPorts)
+	}
 }
 
 func (d *driver) handleFirewalldReload() {
