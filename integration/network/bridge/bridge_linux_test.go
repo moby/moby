@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"math"
 	"net"
+	"net/http"
 	"net/netip"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -999,6 +1001,170 @@ func TestPortMappingRestore(t *testing.T) {
 	check()
 	d.Restart(t)
 	check()
+}
+
+// TestPortMappingRestoreAfterHostAddressUnavailable checks that a
+// failed container restore caused by an unavailable host address does
+// not discard the network configuration required by a later start.
+func TestPortMappingRestoreAfterHostAddressUnavailable(t *testing.T) {
+	skip.If(t, testEnv.IsRemoteDaemon(), "requires a local daemon")
+	skip.If(t, testEnv.IsRootless(), "requires host network configuration")
+
+	nonlocalBind, err := os.ReadFile("/proc/sys/net/ipv4/ip_nonlocal_bind")
+	assert.NilError(t, err)
+	skip.If(t, strings.TrimSpace(string(nonlocalBind)) != "0",
+		"requires nonlocal IPv4 binding to be disabled")
+
+	ctx := setupTest(t)
+
+	const hostIP = "192.0.2.123"
+	const hostPort = "49193"
+
+	mappedPort := networktypes.MustParsePort("80/tcp")
+
+	lo, err := netlink.LinkByName("lo")
+	assert.NilError(t, err)
+
+	addr, err := netlink.ParseAddr(hostIP + "/32")
+	assert.NilError(t, err)
+
+	// Refuse to modify an existing address.
+	addrs, err := netlink.AddrList(lo, netlink.FAMILY_V4)
+	assert.NilError(t, err)
+	for _, existing := range addrs {
+		if existing.IP.Equal(addr.IP) {
+			t.Skip("test address is already assigned")
+		}
+	}
+
+	assert.NilError(t, netlink.AddrAdd(lo, addr))
+	addressPresent := true
+
+	t.Cleanup(func() {
+		if addressPresent {
+			assert.Check(t, netlink.AddrDel(lo, addr))
+		}
+	})
+
+	d := daemon.New(t)
+	d.StartWithBusybox(ctx, t)
+	defer d.Stop(t)
+
+	c := d.NewClientT(t)
+
+	cid := ctr.Run(ctx, t, c,
+		ctr.WithExposedPorts("80/tcp"),
+		ctr.WithPortMap(networktypes.PortMap{
+			mappedPort: {{
+				HostIP:   netip.MustParseAddr(hostIP),
+				HostPort: hostPort,
+			}},
+		}),
+		ctr.WithRestartPolicy(
+			containertypes.RestartPolicyUnlessStopped,
+		),
+		ctr.WithCmd("httpd", "-f"),
+	)
+
+	defer func() {
+		ctr.Remove(ctx, t, c, cid,
+			client.ContainerRemoveOptions{Force: true})
+	}()
+
+	checkNetwork := func() {
+		t.Helper()
+
+		insp := ctr.Inspect(ctx, t, c, cid)
+
+		assert.Assert(t, insp.State.Running)
+
+		assert.Assert(t, is.Contains(
+			insp.NetworkSettings.Networks, "bridge",
+		))
+
+		bindings := insp.NetworkSettings.Ports[mappedPort]
+
+		assert.Assert(t, is.Len(bindings, 1))
+		assert.Check(t, is.Equal(
+			bindings[0].HostIP,
+			netip.MustParseAddr(hostIP),
+		))
+		assert.Check(t, is.Equal(
+			bindings[0].HostPort, hostPort,
+		))
+
+		url := "http://" + net.JoinHostPort(hostIP, hostPort)
+		httpClient := &http.Client{
+			Timeout: 2 * time.Second,
+			Transport: &http.Transport{
+				DisableKeepAlives: true,
+			},
+		}
+		defer httpClient.CloseIdleConnections()
+
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			resp, err := httpClient.Get(url)
+			if err == nil {
+				resp.Body.Close()
+				assert.Check(t, is.Equal(resp.StatusCode, http.StatusNotFound))
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("published HTTP port is unreachable: %v", err)
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
+
+	checkNetwork()
+
+	// Allow the initial successful start to settle before
+	// exercising the daemon's restart-policy restore path.
+	time.Sleep(11 * time.Second)
+
+	d.Stop(t)
+
+	assert.NilError(t, netlink.AddrDel(lo, addr))
+	addressPresent = false
+
+	d.Start(t)
+
+	insp := ctr.Inspect(ctx, t, c, cid)
+
+	assert.Assert(t, !insp.State.Running)
+
+	logs, err := d.ReadLogFile()
+	assert.NilError(t, err)
+	assert.Check(t, is.Contains(
+		string(logs), "cannot assign requested address",
+	))
+
+	// A restore failure must not discard the desired network.
+	assert.Assert(t, is.Contains(
+		insp.NetworkSettings.Networks, "bridge",
+	))
+
+	bindings := insp.HostConfig.PortBindings[mappedPort]
+
+	assert.Assert(t, is.Len(bindings, 1))
+	assert.Check(t, is.Equal(
+		bindings[0].HostIP,
+		netip.MustParseAddr(hostIP),
+	))
+	assert.Check(t, is.Equal(
+		bindings[0].HostPort, hostPort,
+	))
+
+	assert.NilError(t, netlink.AddrAdd(lo, addr))
+	addressPresent = true
+
+	_, err = c.ContainerStart(
+		ctx, cid, client.ContainerStartOptions{},
+	)
+	assert.NilError(t, err)
+
+	checkNetwork()
 }
 
 // TestNoSuchExternalBridge checks that the daemon won't start if it's given a "--bridge"
