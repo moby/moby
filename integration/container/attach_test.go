@@ -1,11 +1,10 @@
 package container
 
 import (
-	"net/http"
-	"net/url"
 	"testing"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/network"
@@ -13,7 +12,6 @@ import (
 	systemutil "github.com/moby/moby/v2/integration/internal/system"
 	"github.com/moby/moby/v2/internal/testutil"
 	"github.com/moby/moby/v2/internal/testutil/daemon"
-	"github.com/moby/moby/v2/internal/testutil/request"
 	"gotest.tools/v3/assert"
 	is "gotest.tools/v3/assert/cmp"
 	"gotest.tools/v3/poll"
@@ -81,23 +79,11 @@ func TestAttachRejectsInvalidDetachKeys(t *testing.T) {
 	})
 	assert.NilError(t, err)
 
-	query := url.Values{"detachKeys": {"ctrl-A,a"}}
-	res, body, err := request.Post(ctx, "/containers/"+resp.ID+"/attach?"+query.Encode(),
-		request.With(func(req *http.Request) error {
-			req.Header.Set("Connection", "Upgrade")
-			req.Header.Set("Upgrade", "tcp")
-			return nil
-		}),
-	)
-	if body != nil {
-		defer func() { _ = body.Close() }()
-	}
-	assert.NilError(t, err)
-	assert.Equal(t, res.StatusCode, http.StatusBadRequest)
-
-	out, err := request.ReadBody(body)
-	assert.NilError(t, err)
-	assert.Check(t, is.Contains(string(out), "Invalid detach keys"))
+	_, err = apiClient.ContainerAttach(ctx, resp.ID, client.ContainerAttachOptions{
+		DetachKeys: "ctrl-A,a",
+	})
+	assert.Check(t, is.ErrorType(err, cerrdefs.IsInvalidArgument))
+	assert.Check(t, is.ErrorContains(err, "Invalid detach keys"))
 }
 
 // Regression test for #37182
