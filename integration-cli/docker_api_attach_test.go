@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -105,10 +106,10 @@ func (s *DockerAPISuite) TestPostContainersAttach(c *testing.T) {
 	ctx := testutil.GetContext(c)
 	apiClient := testEnv.APIClient()
 
-	expectSuccess := func(wc io.WriteCloser, br *bufio.Reader, stream string, tty bool) {
-		defer wc.Close()
+	expectSuccess := func(nc net.Conn, br *bufio.Reader, stream string, tty bool) {
+		defer nc.Close()
 		expected := []byte("success")
-		_, err := wc.Write(expected)
+		_, err := nc.Write(expected)
 		assert.NilError(c, err)
 
 		lenHeader := 0
@@ -116,7 +117,8 @@ func (s *DockerAPISuite) TestPostContainersAttach(c *testing.T) {
 			lenHeader = 8
 		}
 		actual := make([]byte, len(expected)+lenHeader)
-		_, err = readTimeout(br, actual, time.Second)
+		assert.NilError(c, nc.SetReadDeadline(time.Now().Add(time.Second)))
+		_, err = io.ReadFull(br, actual)
 		assert.NilError(c, err)
 		if !tty {
 			fdMap := map[string]byte{
@@ -129,14 +131,15 @@ func (s *DockerAPISuite) TestPostContainersAttach(c *testing.T) {
 		assert.Assert(c, is.DeepEqual(actual[lenHeader:], expected), "Attach didn't return the expected data from %s", stream)
 	}
 
-	expectTimeout := func(wc io.WriteCloser, br *bufio.Reader, stream string) {
-		defer wc.Close()
-		_, err := wc.Write([]byte{'t'})
+	expectTimeout := func(nc net.Conn, br *bufio.Reader, stream string) {
+		defer nc.Close()
+		_, err := nc.Write([]byte{'t'})
 		assert.NilError(c, err)
 
 		actual := make([]byte, 1)
-		_, err = readTimeout(br, actual, time.Second)
-		assert.Error(c, err, "Timeout", "Read from %s is expected to timeout", stream)
+		assert.NilError(c, nc.SetReadDeadline(time.Now().Add(time.Second)))
+		_, err = io.ReadFull(br, actual)
+		assert.Check(c, is.ErrorIs(err, os.ErrDeadlineExceeded), "Read from %s is expected to timeout", stream)
 	}
 
 	// Create a container that only emits stdout.
@@ -245,19 +248,4 @@ func (s *DockerAPISuite) TestPostContainersAttach(c *testing.T) {
 	assert.NilError(c, err)
 	assert.Equal(c, errBuf.String(), "")
 	assert.Equal(c, outBuf.String(), "hello\nsuccess")
-}
-
-// readTimeout read from io.Reader with timeout
-func readTimeout(r io.Reader, buf []byte, timeout time.Duration) (n int, err error) {
-	ch := make(chan bool, 1)
-	go func() {
-		n, err = io.ReadFull(r, buf)
-		ch <- true
-	}()
-	select {
-	case <-ch:
-		return n, err
-	case <-time.After(timeout):
-		return 0, errors.New("Timeout")
-	}
 }
