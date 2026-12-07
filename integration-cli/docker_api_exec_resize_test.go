@@ -36,6 +36,7 @@ func (s *DockerAPISuite) TestExecResizeImmediatelyAfterExecStart(c *testing.T) {
 	testExecResize := func() error {
 		data := map[string]any{
 			"AttachStdin": true,
+			"Tty":         true,
 			"Cmd":         []string{"/bin/sh"},
 		}
 		uri := fmt.Sprintf("/containers/%s/exec", name)
@@ -68,7 +69,7 @@ func (s *DockerAPISuite) TestExecResizeImmediatelyAfterExecStart(c *testing.T) {
 		}
 		defer wc.Close()
 
-		_, rc, err := request.Post(testutil.GetContext(c), fmt.Sprintf("/exec/%s/resize?h=24&w=80", execID), request.ContentType("text/plain"))
+		res, rc, err := request.Post(testutil.GetContext(c), fmt.Sprintf("/exec/%s/resize?h=24&w=80", execID), request.ContentType("text/plain"))
 		if err != nil {
 			// It's probably a panic of the daemon if io.ErrUnexpectedEOF is returned.
 			if errors.Is(err, io.ErrUnexpectedEOF) {
@@ -78,7 +79,10 @@ func (s *DockerAPISuite) TestExecResizeImmediatelyAfterExecStart(c *testing.T) {
 			return errors.Wrap(err, "failed to exec resize immediately after start")
 		}
 
-		rc.Close()
+		defer func() { _ = rc.Close() }()
+		if res.StatusCode != http.StatusOK {
+			return errors.Errorf("exec resize: expected status %d, got %d", http.StatusOK, res.StatusCode)
+		}
 
 		return nil
 	}
