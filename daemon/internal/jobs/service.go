@@ -127,14 +127,14 @@ func (s *service) Pause(ctx context.Context, req *jobsv0.PauseRequest) error {
 	return errgrpc.ToGRPC(m.Pause(ctx, req.JobRef))
 }
 
-func (s *service) Resume(ctx context.Context, req *jobsv0.ResumeRequest) error {
+func (s *service) Unpause(ctx context.Context, req *jobsv0.UnpauseRequest) error {
 	ctx, m, done, err := s.manager(ctx)
 	if err != nil {
 		return err
 	}
 	defer done()
 
-	return errgrpc.ToGRPC(m.Resume(ctx, req.JobRef))
+	return errgrpc.ToGRPC(m.Unpause(ctx, req.JobRef))
 }
 
 func (s *service) Cancel(ctx context.Context, req *jobsv0.CancelRequest) (*jobsv0.CancelReply, error) {

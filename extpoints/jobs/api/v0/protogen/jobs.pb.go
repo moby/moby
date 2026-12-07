@@ -1193,50 +1193,6 @@ func (x *RemoveRequest) GetRunsRemoval() string {
 	return ""
 }
 
-type ResumeRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	JobRef        string                 `protobuf:"bytes,1,opt,name=job_ref,json=jobRef,proto3" json:"job_ref,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ResumeRequest) Reset() {
-	*x = ResumeRequest{}
-	mi := &file_jobs_api_v0_jobs_proto_msgTypes[21]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ResumeRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ResumeRequest) ProtoMessage() {}
-
-func (x *ResumeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_jobs_api_v0_jobs_proto_msgTypes[21]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ResumeRequest.ProtoReflect.Descriptor instead.
-func (*ResumeRequest) Descriptor() ([]byte, []int) {
-	return file_jobs_api_v0_jobs_proto_rawDescGZIP(), []int{21}
-}
-
-func (x *ResumeRequest) GetJobRef() string {
-	if x != nil {
-		return x.JobRef
-	}
-	return ""
-}
-
 type Run struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Id             string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -1257,7 +1213,7 @@ type Run struct {
 
 func (x *Run) Reset() {
 	*x = Run{}
-	mi := &file_jobs_api_v0_jobs_proto_msgTypes[22]
+	mi := &file_jobs_api_v0_jobs_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1269,7 +1225,7 @@ func (x *Run) String() string {
 func (*Run) ProtoMessage() {}
 
 func (x *Run) ProtoReflect() protoreflect.Message {
-	mi := &file_jobs_api_v0_jobs_proto_msgTypes[22]
+	mi := &file_jobs_api_v0_jobs_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1282,7 +1238,7 @@ func (x *Run) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Run.ProtoReflect.Descriptor instead.
 func (*Run) Descriptor() ([]byte, []int) {
-	return file_jobs_api_v0_jobs_proto_rawDescGZIP(), []int{22}
+	return file_jobs_api_v0_jobs_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *Run) GetId() string {
@@ -1378,7 +1334,7 @@ type RunReply struct {
 
 func (x *RunReply) Reset() {
 	*x = RunReply{}
-	mi := &file_jobs_api_v0_jobs_proto_msgTypes[23]
+	mi := &file_jobs_api_v0_jobs_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1390,7 +1346,7 @@ func (x *RunReply) String() string {
 func (*RunReply) ProtoMessage() {}
 
 func (x *RunReply) ProtoReflect() protoreflect.Message {
-	mi := &file_jobs_api_v0_jobs_proto_msgTypes[23]
+	mi := &file_jobs_api_v0_jobs_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1403,7 +1359,7 @@ func (x *RunReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunReply.ProtoReflect.Descriptor instead.
 func (*RunReply) Descriptor() ([]byte, []int) {
-	return file_jobs_api_v0_jobs_proto_rawDescGZIP(), []int{23}
+	return file_jobs_api_v0_jobs_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *RunReply) GetRun() *Run {
@@ -1423,7 +1379,7 @@ type RunRequest struct {
 
 func (x *RunRequest) Reset() {
 	*x = RunRequest{}
-	mi := &file_jobs_api_v0_jobs_proto_msgTypes[24]
+	mi := &file_jobs_api_v0_jobs_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1435,7 +1391,7 @@ func (x *RunRequest) String() string {
 func (*RunRequest) ProtoMessage() {}
 
 func (x *RunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_jobs_api_v0_jobs_proto_msgTypes[24]
+	mi := &file_jobs_api_v0_jobs_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1448,7 +1404,7 @@ func (x *RunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunRequest.ProtoReflect.Descriptor instead.
 func (*RunRequest) Descriptor() ([]byte, []int) {
-	return file_jobs_api_v0_jobs_proto_rawDescGZIP(), []int{24}
+	return file_jobs_api_v0_jobs_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *RunRequest) GetJobRef() string {
@@ -1477,7 +1433,7 @@ type ScheduleTrigger struct {
 
 func (x *ScheduleTrigger) Reset() {
 	*x = ScheduleTrigger{}
-	mi := &file_jobs_api_v0_jobs_proto_msgTypes[25]
+	mi := &file_jobs_api_v0_jobs_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1489,7 +1445,7 @@ func (x *ScheduleTrigger) String() string {
 func (*ScheduleTrigger) ProtoMessage() {}
 
 func (x *ScheduleTrigger) ProtoReflect() protoreflect.Message {
-	mi := &file_jobs_api_v0_jobs_proto_msgTypes[25]
+	mi := &file_jobs_api_v0_jobs_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1502,7 +1458,7 @@ func (x *ScheduleTrigger) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScheduleTrigger.ProtoReflect.Descriptor instead.
 func (*ScheduleTrigger) Descriptor() ([]byte, []int) {
-	return file_jobs_api_v0_jobs_proto_rawDescGZIP(), []int{25}
+	return file_jobs_api_v0_jobs_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ScheduleTrigger) GetCron() string {
@@ -1543,7 +1499,7 @@ type Trigger struct {
 
 func (x *Trigger) Reset() {
 	*x = Trigger{}
-	mi := &file_jobs_api_v0_jobs_proto_msgTypes[26]
+	mi := &file_jobs_api_v0_jobs_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1555,7 +1511,7 @@ func (x *Trigger) String() string {
 func (*Trigger) ProtoMessage() {}
 
 func (x *Trigger) ProtoReflect() protoreflect.Message {
-	mi := &file_jobs_api_v0_jobs_proto_msgTypes[26]
+	mi := &file_jobs_api_v0_jobs_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1568,7 +1524,7 @@ func (x *Trigger) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Trigger.ProtoReflect.Descriptor instead.
 func (*Trigger) Descriptor() ([]byte, []int) {
-	return file_jobs_api_v0_jobs_proto_rawDescGZIP(), []int{26}
+	return file_jobs_api_v0_jobs_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *Trigger) GetManual() bool {
@@ -1596,7 +1552,7 @@ type TriggerEvidence struct {
 
 func (x *TriggerEvidence) Reset() {
 	*x = TriggerEvidence{}
-	mi := &file_jobs_api_v0_jobs_proto_msgTypes[27]
+	mi := &file_jobs_api_v0_jobs_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1608,7 +1564,7 @@ func (x *TriggerEvidence) String() string {
 func (*TriggerEvidence) ProtoMessage() {}
 
 func (x *TriggerEvidence) ProtoReflect() protoreflect.Message {
-	mi := &file_jobs_api_v0_jobs_proto_msgTypes[27]
+	mi := &file_jobs_api_v0_jobs_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1621,7 +1577,7 @@ func (x *TriggerEvidence) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TriggerEvidence.ProtoReflect.Descriptor instead.
 func (*TriggerEvidence) Descriptor() ([]byte, []int) {
-	return file_jobs_api_v0_jobs_proto_rawDescGZIP(), []int{27}
+	return file_jobs_api_v0_jobs_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *TriggerEvidence) GetKind() string {
@@ -1643,6 +1599,50 @@ func (x *TriggerEvidence) GetFiredAtNano() int64 {
 		return x.FiredAtNano
 	}
 	return 0
+}
+
+type UnpauseRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	JobRef        string                 `protobuf:"bytes,1,opt,name=job_ref,json=jobRef,proto3" json:"job_ref,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UnpauseRequest) Reset() {
+	*x = UnpauseRequest{}
+	mi := &file_jobs_api_v0_jobs_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UnpauseRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UnpauseRequest) ProtoMessage() {}
+
+func (x *UnpauseRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_jobs_api_v0_jobs_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UnpauseRequest.ProtoReflect.Descriptor instead.
+func (*UnpauseRequest) Descriptor() ([]byte, []int) {
+	return file_jobs_api_v0_jobs_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *UnpauseRequest) GetJobRef() string {
+	if x != nil {
+		return x.JobRef
+	}
+	return ""
 }
 
 type WaitReply struct {
@@ -1785,26 +1785,26 @@ func (*PauseResponse) Descriptor() ([]byte, []int) {
 	return file_jobs_api_v0_jobs_proto_rawDescGZIP(), []int{30}
 }
 
-type ResumeResponse struct {
+type UnpauseResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *ResumeResponse) Reset() {
-	*x = ResumeResponse{}
+func (x *UnpauseResponse) Reset() {
+	*x = UnpauseResponse{}
 	mi := &file_jobs_api_v0_jobs_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ResumeResponse) String() string {
+func (x *UnpauseResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ResumeResponse) ProtoMessage() {}
+func (*UnpauseResponse) ProtoMessage() {}
 
-func (x *ResumeResponse) ProtoReflect() protoreflect.Message {
+func (x *UnpauseResponse) ProtoReflect() protoreflect.Message {
 	mi := &file_jobs_api_v0_jobs_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -1816,8 +1816,8 @@ func (x *ResumeResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ResumeResponse.ProtoReflect.Descriptor instead.
-func (*ResumeResponse) Descriptor() ([]byte, []int) {
+// Deprecated: Use UnpauseResponse.ProtoReflect.Descriptor instead.
+func (*UnpauseResponse) Descriptor() ([]byte, []int) {
 	return file_jobs_api_v0_jobs_proto_rawDescGZIP(), []int{31}
 }
 
@@ -1941,9 +1941,7 @@ const file_jobs_api_v0_jobs_proto_rawDesc = "" +
 	"\x06labels\x18\x01 \x03(\tR\x06labels\"K\n" +
 	"\rRemoveRequest\x12\x17\n" +
 	"\ajob_ref\x18\x01 \x01(\tR\x06jobRef\x12!\n" +
-	"\fruns_removal\x18\x02 \x01(\tR\vrunsRemoval\"(\n" +
-	"\rResumeRequest\x12\x17\n" +
-	"\ajob_ref\x18\x01 \x01(\tR\x06jobRef\"\xda\x03\n" +
+	"\fruns_removal\x18\x02 \x01(\tR\vrunsRemoval\"\xda\x03\n" +
 	"\x03Run\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x15\n" +
 	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12\x1c\n" +
@@ -1977,24 +1975,26 @@ const file_jobs_api_v0_jobs_proto_rawDesc = "" +
 	"\x0fTriggerEvidence\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12*\n" +
 	"\x11scheduled_at_nano\x18\x02 \x01(\x03R\x0fscheduledAtNano\x12\"\n" +
-	"\rfired_at_nano\x18\x03 \x01(\x03R\vfiredAtNano\"I\n" +
+	"\rfired_at_nano\x18\x03 \x01(\x03R\vfiredAtNano\")\n" +
+	"\x0eUnpauseRequest\x12\x17\n" +
+	"\ajob_ref\x18\x01 \x01(\tR\x06jobRef\"I\n" +
 	"\tWaitReply\x12<\n" +
 	"\x03run\x18\x01 \x01(\v2*.org.mobyproject.extension.jobs.api.v0.RunR\x03run\"]\n" +
 	"\vWaitRequest\x12\x17\n" +
 	"\ajob_ref\x18\x01 \x01(\tR\x06jobRef\x12\x17\n" +
 	"\arun_ref\x18\x02 \x01(\tR\x06runRef\x12\x1c\n" +
 	"\tcondition\x18\x03 \x01(\tR\tcondition\"\x0f\n" +
-	"\rPauseResponse\"\x10\n" +
-	"\x0eResumeResponse\"\x10\n" +
-	"\x0eRemoveResponse2\x80\f\n" +
+	"\rPauseResponse\"\x11\n" +
+	"\x0fUnpauseResponse\"\x10\n" +
+	"\x0eRemoveResponse2\x83\f\n" +
 	"\x04Jobs\x12r\n" +
 	"\x06Create\x124.org.mobyproject.extension.jobs.api.v0.CreateRequest\x1a2.org.mobyproject.extension.jobs.api.v0.CreateReply\x12i\n" +
 	"\x03Run\x121.org.mobyproject.extension.jobs.api.v0.RunRequest\x1a/.org.mobyproject.extension.jobs.api.v0.RunReply\x12\x84\x01\n" +
 	"\fCreateAndRun\x12:.org.mobyproject.extension.jobs.api.v0.CreateAndRunRequest\x1a8.org.mobyproject.extension.jobs.api.v0.CreateAndRunReply\x12u\n" +
 	"\aInspect\x125.org.mobyproject.extension.jobs.api.v0.InspectRequest\x1a3.org.mobyproject.extension.jobs.api.v0.InspectReply\x12l\n" +
 	"\x04List\x122.org.mobyproject.extension.jobs.api.v0.ListRequest\x1a0.org.mobyproject.extension.jobs.api.v0.ListReply\x12r\n" +
-	"\x05Pause\x123.org.mobyproject.extension.jobs.api.v0.PauseRequest\x1a4.org.mobyproject.extension.jobs.api.v0.PauseResponse\x12u\n" +
-	"\x06Resume\x124.org.mobyproject.extension.jobs.api.v0.ResumeRequest\x1a5.org.mobyproject.extension.jobs.api.v0.ResumeResponse\x12r\n" +
+	"\x05Pause\x123.org.mobyproject.extension.jobs.api.v0.PauseRequest\x1a4.org.mobyproject.extension.jobs.api.v0.PauseResponse\x12x\n" +
+	"\aUnpause\x125.org.mobyproject.extension.jobs.api.v0.UnpauseRequest\x1a6.org.mobyproject.extension.jobs.api.v0.UnpauseResponse\x12r\n" +
 	"\x06Cancel\x124.org.mobyproject.extension.jobs.api.v0.CancelRequest\x1a2.org.mobyproject.extension.jobs.api.v0.CancelReply\x12u\n" +
 	"\x06Remove\x124.org.mobyproject.extension.jobs.api.v0.RemoveRequest\x1a5.org.mobyproject.extension.jobs.api.v0.RemoveResponse\x12o\n" +
 	"\x05Prune\x123.org.mobyproject.extension.jobs.api.v0.PruneRequest\x1a1.org.mobyproject.extension.jobs.api.v0.PruneReply\x12x\n" +
@@ -2038,46 +2038,46 @@ var file_jobs_api_v0_jobs_proto_goTypes = []any{
 	(*PruneReply)(nil),          // 18: org.mobyproject.extension.jobs.api.v0.PruneReply
 	(*PruneRequest)(nil),        // 19: org.mobyproject.extension.jobs.api.v0.PruneRequest
 	(*RemoveRequest)(nil),       // 20: org.mobyproject.extension.jobs.api.v0.RemoveRequest
-	(*ResumeRequest)(nil),       // 21: org.mobyproject.extension.jobs.api.v0.ResumeRequest
-	(*Run)(nil),                 // 22: org.mobyproject.extension.jobs.api.v0.Run
-	(*RunReply)(nil),            // 23: org.mobyproject.extension.jobs.api.v0.RunReply
-	(*RunRequest)(nil),          // 24: org.mobyproject.extension.jobs.api.v0.RunRequest
-	(*ScheduleTrigger)(nil),     // 25: org.mobyproject.extension.jobs.api.v0.ScheduleTrigger
-	(*Trigger)(nil),             // 26: org.mobyproject.extension.jobs.api.v0.Trigger
-	(*TriggerEvidence)(nil),     // 27: org.mobyproject.extension.jobs.api.v0.TriggerEvidence
+	(*Run)(nil),                 // 21: org.mobyproject.extension.jobs.api.v0.Run
+	(*RunReply)(nil),            // 22: org.mobyproject.extension.jobs.api.v0.RunReply
+	(*RunRequest)(nil),          // 23: org.mobyproject.extension.jobs.api.v0.RunRequest
+	(*ScheduleTrigger)(nil),     // 24: org.mobyproject.extension.jobs.api.v0.ScheduleTrigger
+	(*Trigger)(nil),             // 25: org.mobyproject.extension.jobs.api.v0.Trigger
+	(*TriggerEvidence)(nil),     // 26: org.mobyproject.extension.jobs.api.v0.TriggerEvidence
+	(*UnpauseRequest)(nil),      // 27: org.mobyproject.extension.jobs.api.v0.UnpauseRequest
 	(*WaitReply)(nil),           // 28: org.mobyproject.extension.jobs.api.v0.WaitReply
 	(*WaitRequest)(nil),         // 29: org.mobyproject.extension.jobs.api.v0.WaitRequest
 	(*PauseResponse)(nil),       // 30: org.mobyproject.extension.jobs.api.v0.PauseResponse
-	(*ResumeResponse)(nil),      // 31: org.mobyproject.extension.jobs.api.v0.ResumeResponse
+	(*UnpauseResponse)(nil),     // 31: org.mobyproject.extension.jobs.api.v0.UnpauseResponse
 	(*RemoveResponse)(nil),      // 32: org.mobyproject.extension.jobs.api.v0.RemoveResponse
 	nil,                         // 33: org.mobyproject.extension.jobs.api.v0.JobSpec.LabelsEntry
 }
 var file_jobs_api_v0_jobs_proto_depIdxs = []int32{
 	11, // 0: org.mobyproject.extension.jobs.api.v0.CreateAndRunReply.job:type_name -> org.mobyproject.extension.jobs.api.v0.Job
-	22, // 1: org.mobyproject.extension.jobs.api.v0.CreateAndRunReply.run:type_name -> org.mobyproject.extension.jobs.api.v0.Run
+	21, // 1: org.mobyproject.extension.jobs.api.v0.CreateAndRunReply.run:type_name -> org.mobyproject.extension.jobs.api.v0.Run
 	12, // 2: org.mobyproject.extension.jobs.api.v0.CreateAndRunRequest.spec:type_name -> org.mobyproject.extension.jobs.api.v0.JobSpec
 	11, // 3: org.mobyproject.extension.jobs.api.v0.CreateReply.job:type_name -> org.mobyproject.extension.jobs.api.v0.Job
 	12, // 4: org.mobyproject.extension.jobs.api.v0.CreateRequest.spec:type_name -> org.mobyproject.extension.jobs.api.v0.JobSpec
 	11, // 5: org.mobyproject.extension.jobs.api.v0.InspectReply.job:type_name -> org.mobyproject.extension.jobs.api.v0.Job
-	22, // 6: org.mobyproject.extension.jobs.api.v0.InspectRunReply.run:type_name -> org.mobyproject.extension.jobs.api.v0.Run
+	21, // 6: org.mobyproject.extension.jobs.api.v0.InspectRunReply.run:type_name -> org.mobyproject.extension.jobs.api.v0.Run
 	12, // 7: org.mobyproject.extension.jobs.api.v0.Job.spec:type_name -> org.mobyproject.extension.jobs.api.v0.JobSpec
-	22, // 8: org.mobyproject.extension.jobs.api.v0.Job.latest_run:type_name -> org.mobyproject.extension.jobs.api.v0.Run
-	26, // 9: org.mobyproject.extension.jobs.api.v0.JobSpec.trigger:type_name -> org.mobyproject.extension.jobs.api.v0.Trigger
+	21, // 8: org.mobyproject.extension.jobs.api.v0.Job.latest_run:type_name -> org.mobyproject.extension.jobs.api.v0.Run
+	25, // 9: org.mobyproject.extension.jobs.api.v0.JobSpec.trigger:type_name -> org.mobyproject.extension.jobs.api.v0.Trigger
 	33, // 10: org.mobyproject.extension.jobs.api.v0.JobSpec.labels:type_name -> org.mobyproject.extension.jobs.api.v0.JobSpec.LabelsEntry
 	11, // 11: org.mobyproject.extension.jobs.api.v0.ListReply.jobs:type_name -> org.mobyproject.extension.jobs.api.v0.Job
-	22, // 12: org.mobyproject.extension.jobs.api.v0.ListRunsReply.runs:type_name -> org.mobyproject.extension.jobs.api.v0.Run
+	21, // 12: org.mobyproject.extension.jobs.api.v0.ListRunsReply.runs:type_name -> org.mobyproject.extension.jobs.api.v0.Run
 	6,  // 13: org.mobyproject.extension.jobs.api.v0.Run.exit_code:type_name -> org.mobyproject.extension.jobs.api.v0.ExitCode
-	27, // 14: org.mobyproject.extension.jobs.api.v0.Run.trigger:type_name -> org.mobyproject.extension.jobs.api.v0.TriggerEvidence
-	22, // 15: org.mobyproject.extension.jobs.api.v0.RunReply.run:type_name -> org.mobyproject.extension.jobs.api.v0.Run
-	25, // 16: org.mobyproject.extension.jobs.api.v0.Trigger.schedule:type_name -> org.mobyproject.extension.jobs.api.v0.ScheduleTrigger
-	22, // 17: org.mobyproject.extension.jobs.api.v0.WaitReply.run:type_name -> org.mobyproject.extension.jobs.api.v0.Run
+	26, // 14: org.mobyproject.extension.jobs.api.v0.Run.trigger:type_name -> org.mobyproject.extension.jobs.api.v0.TriggerEvidence
+	21, // 15: org.mobyproject.extension.jobs.api.v0.RunReply.run:type_name -> org.mobyproject.extension.jobs.api.v0.Run
+	24, // 16: org.mobyproject.extension.jobs.api.v0.Trigger.schedule:type_name -> org.mobyproject.extension.jobs.api.v0.ScheduleTrigger
+	21, // 17: org.mobyproject.extension.jobs.api.v0.WaitReply.run:type_name -> org.mobyproject.extension.jobs.api.v0.Run
 	5,  // 18: org.mobyproject.extension.jobs.api.v0.Jobs.Create:input_type -> org.mobyproject.extension.jobs.api.v0.CreateRequest
-	24, // 19: org.mobyproject.extension.jobs.api.v0.Jobs.Run:input_type -> org.mobyproject.extension.jobs.api.v0.RunRequest
+	23, // 19: org.mobyproject.extension.jobs.api.v0.Jobs.Run:input_type -> org.mobyproject.extension.jobs.api.v0.RunRequest
 	3,  // 20: org.mobyproject.extension.jobs.api.v0.Jobs.CreateAndRun:input_type -> org.mobyproject.extension.jobs.api.v0.CreateAndRunRequest
 	8,  // 21: org.mobyproject.extension.jobs.api.v0.Jobs.Inspect:input_type -> org.mobyproject.extension.jobs.api.v0.InspectRequest
 	14, // 22: org.mobyproject.extension.jobs.api.v0.Jobs.List:input_type -> org.mobyproject.extension.jobs.api.v0.ListRequest
 	17, // 23: org.mobyproject.extension.jobs.api.v0.Jobs.Pause:input_type -> org.mobyproject.extension.jobs.api.v0.PauseRequest
-	21, // 24: org.mobyproject.extension.jobs.api.v0.Jobs.Resume:input_type -> org.mobyproject.extension.jobs.api.v0.ResumeRequest
+	27, // 24: org.mobyproject.extension.jobs.api.v0.Jobs.Unpause:input_type -> org.mobyproject.extension.jobs.api.v0.UnpauseRequest
 	1,  // 25: org.mobyproject.extension.jobs.api.v0.Jobs.Cancel:input_type -> org.mobyproject.extension.jobs.api.v0.CancelRequest
 	20, // 26: org.mobyproject.extension.jobs.api.v0.Jobs.Remove:input_type -> org.mobyproject.extension.jobs.api.v0.RemoveRequest
 	19, // 27: org.mobyproject.extension.jobs.api.v0.Jobs.Prune:input_type -> org.mobyproject.extension.jobs.api.v0.PruneRequest
@@ -2085,12 +2085,12 @@ var file_jobs_api_v0_jobs_proto_depIdxs = []int32{
 	10, // 29: org.mobyproject.extension.jobs.api.v0.Jobs.InspectRun:input_type -> org.mobyproject.extension.jobs.api.v0.InspectRunRequest
 	29, // 30: org.mobyproject.extension.jobs.api.v0.Jobs.Wait:input_type -> org.mobyproject.extension.jobs.api.v0.WaitRequest
 	4,  // 31: org.mobyproject.extension.jobs.api.v0.Jobs.Create:output_type -> org.mobyproject.extension.jobs.api.v0.CreateReply
-	23, // 32: org.mobyproject.extension.jobs.api.v0.Jobs.Run:output_type -> org.mobyproject.extension.jobs.api.v0.RunReply
+	22, // 32: org.mobyproject.extension.jobs.api.v0.Jobs.Run:output_type -> org.mobyproject.extension.jobs.api.v0.RunReply
 	2,  // 33: org.mobyproject.extension.jobs.api.v0.Jobs.CreateAndRun:output_type -> org.mobyproject.extension.jobs.api.v0.CreateAndRunReply
 	7,  // 34: org.mobyproject.extension.jobs.api.v0.Jobs.Inspect:output_type -> org.mobyproject.extension.jobs.api.v0.InspectReply
 	13, // 35: org.mobyproject.extension.jobs.api.v0.Jobs.List:output_type -> org.mobyproject.extension.jobs.api.v0.ListReply
 	30, // 36: org.mobyproject.extension.jobs.api.v0.Jobs.Pause:output_type -> org.mobyproject.extension.jobs.api.v0.PauseResponse
-	31, // 37: org.mobyproject.extension.jobs.api.v0.Jobs.Resume:output_type -> org.mobyproject.extension.jobs.api.v0.ResumeResponse
+	31, // 37: org.mobyproject.extension.jobs.api.v0.Jobs.Unpause:output_type -> org.mobyproject.extension.jobs.api.v0.UnpauseResponse
 	0,  // 38: org.mobyproject.extension.jobs.api.v0.Jobs.Cancel:output_type -> org.mobyproject.extension.jobs.api.v0.CancelReply
 	32, // 39: org.mobyproject.extension.jobs.api.v0.Jobs.Remove:output_type -> org.mobyproject.extension.jobs.api.v0.RemoveResponse
 	18, // 40: org.mobyproject.extension.jobs.api.v0.Jobs.Prune:output_type -> org.mobyproject.extension.jobs.api.v0.PruneReply

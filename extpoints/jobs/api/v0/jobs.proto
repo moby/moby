@@ -42,9 +42,9 @@ service Jobs {
   // by the queue concurrency policy. An in-flight run is not affected, and
   // explicit Run calls still work. Idempotent; a no-op for manual jobs.
   rpc Pause(PauseRequest) returns (PauseResponse);
-  // Resume re-arms a paused job's schedule trigger from the next cron tick.
+  // Unpause re-arms a paused job's schedule trigger from the next cron tick.
   // Fires missed while paused are not backfilled. Idempotent.
-  rpc Resume(ResumeRequest) returns (ResumeResponse);
+  rpc Unpause(UnpauseRequest) returns (UnpauseResponse);
   // Cancel stops the job's in-flight run. Triggers keep firing; use Pause
   // to suppress them.
   rpc Cancel(CancelRequest) returns (CancelReply);
@@ -186,10 +186,6 @@ message RemoveRequest {
   string runs_removal = 2;
 }
 
-message ResumeRequest {
-  string job_ref = 1;
-}
-
 message Run {
   string id = 1;
   string job_id = 2;
@@ -232,6 +228,10 @@ message TriggerEvidence {
   int64 fired_at_nano = 3;
 }
 
+message UnpauseRequest {
+  string job_ref = 1;
+}
+
 message WaitReply {
   Run run = 1;
 }
@@ -244,6 +244,6 @@ message WaitRequest {
 
 message PauseResponse {}
 
-message ResumeResponse {}
+message UnpauseResponse {}
 
 message RemoveResponse {}

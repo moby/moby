@@ -961,7 +961,7 @@ func TestManagerWait(t *testing.T) {
 	})
 }
 
-func TestManagerPauseResume(t *testing.T) {
+func TestManagerPauseUnpause(t *testing.T) {
 	m, _ := newTestManager(t)
 	_, _, err := m.Create(t.Context(), "nightly", scheduleSpec(""))
 	assert.NilError(t, err)
@@ -974,7 +974,7 @@ func TestManagerPauseResume(t *testing.T) {
 	assert.NilError(t, err)
 	assert.Check(t, job.Paused)
 
-	assert.NilError(t, m.Resume(t.Context(), "nightly"))
+	assert.NilError(t, m.Unpause(t.Context(), "nightly"))
 	job, err = m.Inspect(t.Context(), "nightly")
 	assert.NilError(t, err)
 	assert.Check(t, !job.Paused)

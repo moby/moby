@@ -83,9 +83,9 @@ func (m *Manager) Pause(ctx context.Context, jobRef string) error {
 	return m.setPaused(ctx, jobRef, true)
 }
 
-// Resume re-arms a paused job's schedule trigger from the next tick.
+// Unpause re-arms a paused job's schedule trigger from the next tick.
 // Idempotent, a no-op for manual jobs.
-func (m *Manager) Resume(ctx context.Context, jobRef string) error {
+func (m *Manager) Unpause(ctx context.Context, jobRef string) error {
 	return m.setPaused(ctx, jobRef, false)
 }
 
@@ -138,7 +138,7 @@ func (m *Manager) setPaused(ctx context.Context, jobRef string, paused bool) err
 
 	if paused {
 		m.sched.disarm(job.ID)
-		// A deferred fire must not survive a pause/resume cycle.
+		// A deferred fire must not survive a pause/unpause cycle.
 		m.mu.Lock()
 		delete(m.queued, job.ID)
 		m.mu.Unlock()

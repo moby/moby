@@ -67,9 +67,9 @@ type Jobs interface {
 	// explicit Run calls still work. Idempotent; a no-op for manual jobs.
 	Pause(ctx context.Context, req *PauseRequest) error
 
-	// Resume re-arms a paused job's schedule trigger from the next cron tick.
+	// Unpause re-arms a paused job's schedule trigger from the next cron tick.
 	// Fires missed while paused are not backfilled. Idempotent.
-	Resume(ctx context.Context, req *ResumeRequest) error
+	Unpause(ctx context.Context, req *UnpauseRequest) error
 
 	// Cancel stops the job's in-flight run. Triggers keep firing; use Pause
 	// to suppress them.
@@ -449,8 +449,8 @@ type PauseRequest struct {
 	JobRef string `pb:"1"`
 }
 
-// ResumeRequest re-arms a paused job's schedule trigger.
-type ResumeRequest struct {
+// UnpauseRequest re-arms a paused job's schedule trigger.
+type UnpauseRequest struct {
 	// JobRef is the job's ID or name.
 	JobRef string `pb:"1"`
 }

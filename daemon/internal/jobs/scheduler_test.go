@@ -94,7 +94,7 @@ func shutdownCtx(t *testing.T) context.Context {
 	return ctx
 }
 
-func TestSchedulerPauseResume(t *testing.T) {
+func TestSchedulerPauseUnpause(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		m, _ := newTestManager(t)
@@ -106,17 +106,17 @@ func TestSchedulerPauseResume(t *testing.T) {
 		assert.NilError(t, err)
 		assert.Check(t, is.Equal(paused.NextFireAtNano, int64(0)))
 
-		// The occurrence passes while paused: nothing fires, and resuming
+		// The occurrence passes while paused: nothing fires, and unpausing
 		// re-arms from the next tick without backfilling.
 		time.Sleep(4 * time.Hour)
 		m.sched.tick(t.Context())
 		_, err = m.store.LatestRun(job.ID)
 		assert.Check(t, cerrdefs.IsNotFound(err))
 
-		assert.NilError(t, m.Resume(t.Context(), job.ID))
-		resumed, err := m.Inspect(t.Context(), job.ID)
+		assert.NilError(t, m.Unpause(t.Context(), job.ID))
+		unpaused, err := m.Inspect(t.Context(), job.ID)
 		assert.NilError(t, err)
-		assert.Check(t, is.Equal(resumed.NextFireAtNano, start.Add(27*time.Hour).UnixNano()))
+		assert.Check(t, is.Equal(unpaused.NextFireAtNano, start.Add(27*time.Hour).UnixNano()))
 	})
 }
 
@@ -301,7 +301,7 @@ func TestSchedulerStartKeepsRescheduledOccurrence(t *testing.T) {
 }
 
 // TestSchedulerDropsSupersededFire checks that a tick's fire delayed past a
-// pause neither overwrites the cleared next-fire time nor, after a resume,
+// pause neither overwrites the cleared next-fire time nor, after an unpause,
 // runs the occurrence of the superseded schedule.
 func TestSchedulerDropsSupersededFire(t *testing.T) {
 	m, _ := newTestManager(t)
@@ -320,7 +320,7 @@ func TestSchedulerDropsSupersededFire(t *testing.T) {
 	assert.NilError(t, err)
 	assert.Check(t, is.Equal(paused.NextFireAtNano, int64(0)))
 
-	assert.NilError(t, m.Resume(t.Context(), job.ID))
+	assert.NilError(t, m.Unpause(t.Context(), job.ID))
 	m.fireDue(t.Context(), job.ID, gen, scheduledAt)
 	_, err = m.store.LatestRun(job.ID)
 	assert.Check(t, cerrdefs.IsNotFound(err), "a superseded fire must not run")

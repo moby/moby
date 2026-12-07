@@ -20,7 +20,7 @@ const (
 	methodInspect      = "/" + serviceName + "/Inspect"
 	methodList         = "/" + serviceName + "/List"
 	methodPause        = "/" + serviceName + "/Pause"
-	methodResume       = "/" + serviceName + "/Resume"
+	methodUnpause      = "/" + serviceName + "/Unpause"
 	methodCancel       = "/" + serviceName + "/Cancel"
 	methodRemove       = "/" + serviceName + "/Remove"
 	methodPrune        = "/" + serviceName + "/Prune"
@@ -60,9 +60,9 @@ type JobsServer interface {
 	// by the queue concurrency policy. An in-flight run is not affected, and
 	// explicit Run calls still work. Idempotent; a no-op for manual jobs.
 	Pause(context.Context, *PauseRequest) (*PauseResponse, error)
-	// Resume re-arms a paused job's schedule trigger from the next cron tick.
+	// Unpause re-arms a paused job's schedule trigger from the next cron tick.
 	// Fires missed while paused are not backfilled. Idempotent.
-	Resume(context.Context, *ResumeRequest) (*ResumeResponse, error)
+	Unpause(context.Context, *UnpauseRequest) (*UnpauseResponse, error)
 	// Cancel stops the job's in-flight run. Triggers keep firing; use Pause
 	// to suppress them.
 	Cancel(context.Context, *CancelRequest) (*CancelReply, error)
@@ -103,7 +103,7 @@ var serviceDesc = grpc.ServiceDesc{
 		{MethodName: "Inspect", Handler: handleInspect},
 		{MethodName: "List", Handler: handleList},
 		{MethodName: "Pause", Handler: handlePause},
-		{MethodName: "Resume", Handler: handleResume},
+		{MethodName: "Unpause", Handler: handleUnpause},
 		{MethodName: "Cancel", Handler: handleCancel},
 		{MethodName: "Remove", Handler: handleRemove},
 		{MethodName: "Prune", Handler: handlePrune},
@@ -197,17 +197,17 @@ func handlePause(srv any, ctx context.Context, dec func(any) error, interceptor 
 	})
 }
 
-func handleResume(srv any, ctx context.Context, dec func(any) error, interceptor grpc.UnaryServerInterceptor) (any, error) {
-	in := new(ResumeRequest)
+func handleUnpause(srv any, ctx context.Context, dec func(any) error, interceptor grpc.UnaryServerInterceptor) (any, error) {
+	in := new(UnpauseRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(JobsServer).Resume(ctx, in)
+		return srv.(JobsServer).Unpause(ctx, in)
 	}
-	info := &grpc.UnaryServerInfo{Server: srv, FullMethod: methodResume}
+	info := &grpc.UnaryServerInfo{Server: srv, FullMethod: methodUnpause}
 	return interceptor(ctx, in, info, func(ctx context.Context, req any) (any, error) {
-		return srv.(JobsServer).Resume(ctx, req.(*ResumeRequest))
+		return srv.(JobsServer).Unpause(ctx, req.(*UnpauseRequest))
 	})
 }
 
@@ -326,9 +326,9 @@ type JobsClient interface {
 	// by the queue concurrency policy. An in-flight run is not affected, and
 	// explicit Run calls still work. Idempotent; a no-op for manual jobs.
 	Pause(ctx context.Context, in *PauseRequest, opts ...grpc.CallOption) (*PauseResponse, error)
-	// Resume re-arms a paused job's schedule trigger from the next cron tick.
+	// Unpause re-arms a paused job's schedule trigger from the next cron tick.
 	// Fires missed while paused are not backfilled. Idempotent.
-	Resume(ctx context.Context, in *ResumeRequest, opts ...grpc.CallOption) (*ResumeResponse, error)
+	Unpause(ctx context.Context, in *UnpauseRequest, opts ...grpc.CallOption) (*UnpauseResponse, error)
 	// Cancel stops the job's in-flight run. Triggers keep firing; use Pause
 	// to suppress them.
 	Cancel(ctx context.Context, in *CancelRequest, opts ...grpc.CallOption) (*CancelReply, error)
@@ -408,9 +408,9 @@ func (c *serviceClient) Pause(ctx context.Context, in *PauseRequest, opts ...grp
 	return out, nil
 }
 
-func (c *serviceClient) Resume(ctx context.Context, in *ResumeRequest, opts ...grpc.CallOption) (*ResumeResponse, error) {
-	out := new(ResumeResponse)
-	if err := c.cc.Invoke(ctx, methodResume, in, out, append([]grpc.CallOption{grpc.StaticMethod()}, opts...)...); err != nil {
+func (c *serviceClient) Unpause(ctx context.Context, in *UnpauseRequest, opts ...grpc.CallOption) (*UnpauseResponse, error) {
+	out := new(UnpauseResponse)
+	if err := c.cc.Invoke(ctx, methodUnpause, in, out, append([]grpc.CallOption{grpc.StaticMethod()}, opts...)...); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -540,11 +540,11 @@ func (s *grpcServer) Pause(ctx context.Context, req *PauseRequest) (*PauseRespon
 	return &PauseResponse{}, nil
 }
 
-func (s *grpcServer) Resume(ctx context.Context, req *ResumeRequest) (*ResumeResponse, error) {
-	if err := s.impl.Resume(ctx, resumeRequestFromProto(req)); err != nil {
+func (s *grpcServer) Unpause(ctx context.Context, req *UnpauseRequest) (*UnpauseResponse, error) {
+	if err := s.impl.Unpause(ctx, unpauseRequestFromProto(req)); err != nil {
 		return nil, err
 	}
-	return &ResumeResponse{}, nil
+	return &UnpauseResponse{}, nil
 }
 
 func (s *grpcServer) Cancel(ctx context.Context, req *CancelRequest) (*CancelReply, error) {
@@ -643,8 +643,8 @@ func (c *grpcClient) Pause(ctx context.Context, req *mobyextcontract.PauseReques
 	return err
 }
 
-func (c *grpcClient) Resume(ctx context.Context, req *mobyextcontract.ResumeRequest) error {
-	_, err := c.client.Resume(ctx, resumeRequestToProto(req))
+func (c *grpcClient) Unpause(ctx context.Context, req *mobyextcontract.UnpauseRequest) error {
+	_, err := c.client.Unpause(ctx, unpauseRequestToProto(req))
 	return err
 }
 
@@ -1141,24 +1141,6 @@ func removeRequestFromProto(in *RemoveRequest) *mobyextcontract.RemoveRequest {
 	return out
 }
 
-func resumeRequestToProto(in *mobyextcontract.ResumeRequest) *ResumeRequest {
-	if in == nil {
-		return nil
-	}
-	out := &ResumeRequest{}
-	out.JobRef = in.JobRef
-	return out
-}
-
-func resumeRequestFromProto(in *ResumeRequest) *mobyextcontract.ResumeRequest {
-	if in == nil {
-		return nil
-	}
-	out := &mobyextcontract.ResumeRequest{}
-	out.JobRef = in.GetJobRef()
-	return out
-}
-
 func runToProto(in *mobyextcontract.Run) *Run {
 	if in == nil {
 		return nil
@@ -1300,6 +1282,24 @@ func triggerEvidenceFromProto(in *TriggerEvidence) *mobyextcontract.TriggerEvide
 	out.Kind = in.GetKind()
 	out.ScheduledAtNano = in.GetScheduledAtNano()
 	out.FiredAtNano = in.GetFiredAtNano()
+	return out
+}
+
+func unpauseRequestToProto(in *mobyextcontract.UnpauseRequest) *UnpauseRequest {
+	if in == nil {
+		return nil
+	}
+	out := &UnpauseRequest{}
+	out.JobRef = in.JobRef
+	return out
+}
+
+func unpauseRequestFromProto(in *UnpauseRequest) *mobyextcontract.UnpauseRequest {
+	if in == nil {
+		return nil
+	}
+	out := &mobyextcontract.UnpauseRequest{}
+	out.JobRef = in.GetJobRef()
 	return out
 }
 
