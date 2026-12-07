@@ -280,7 +280,7 @@ func (s *scheduler) run(ctx context.Context) {
 
 // fireDue fires the occurrence a tick consumed and records the job's next
 // one, unless the job was disarmed, re-armed or rescheduled since the tick: a
-// pause, resume, removal or reschedule taking the job's lock first
+// pause, unpause, removal or reschedule taking the job's lock first
 // supersedes the fire.
 func (m *Manager) fireDue(ctx context.Context, jobID string, gen uint64, scheduledAt time.Time) {
 	m.locks.Lock(jobID)
