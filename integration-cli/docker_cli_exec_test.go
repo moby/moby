@@ -19,6 +19,7 @@ import (
 	"gotest.tools/v3/assert"
 	is "gotest.tools/v3/assert/cmp"
 	"gotest.tools/v3/icmd"
+	"gotest.tools/v3/skip"
 )
 
 type DockerCLIExecSuite struct {
@@ -140,7 +141,7 @@ func (s *DockerCLIExecSuite) TestExecExitStatus(c *testing.T) {
 }
 
 func (s *DockerCLIExecSuite) TestExecPausedContainer(c *testing.T) {
-	testRequires(c, IsPausable)
+	skip.If(c, !testEnv.IsPausable(), "daemon does not support pausing containers")
 
 	ContainerID := runSleepingContainer(c, "-d", "--name", "testing")
 

@@ -16,6 +16,7 @@ import (
 	"github.com/moby/moby/v2/integration-cli/cli"
 	"gotest.tools/v3/assert"
 	"gotest.tools/v3/icmd"
+	"gotest.tools/v3/skip"
 )
 
 const attachWait = 5 * time.Second
@@ -187,7 +188,7 @@ func (s *DockerCLIAttachSuite) TestAttachDisconnect(c *testing.T) {
 }
 
 func (s *DockerCLIAttachSuite) TestAttachPausedContainer(c *testing.T) {
-	testRequires(c, IsPausable)
+	skip.If(c, !testEnv.IsPausable(), "daemon does not support pausing containers")
 	runSleepingContainer(c, "-d", "--name=test")
 	cli.DockerCmd(c, "pause", "test")
 

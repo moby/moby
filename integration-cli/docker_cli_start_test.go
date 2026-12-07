@@ -11,6 +11,7 @@ import (
 	"gotest.tools/v3/assert"
 	is "gotest.tools/v3/assert/cmp"
 	"gotest.tools/v3/icmd"
+	"gotest.tools/v3/skip"
 )
 
 type DockerCLIStartSuite struct {
@@ -105,8 +106,7 @@ func (s *DockerCLIStartSuite) TestStartRecordError(c *testing.T) {
 }
 
 func (s *DockerCLIStartSuite) TestStartPausedContainer(c *testing.T) {
-	// Windows does not support pausing containers
-	testRequires(c, IsPausable)
+	skip.If(c, !testEnv.IsPausable(), "daemon does not support pausing containers")
 
 	runSleepingContainer(c, "-d", "--name", "testing")
 

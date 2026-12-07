@@ -167,6 +167,15 @@ func (e *Execution) RuntimeIsWindowsContainerd() bool {
 		(runtime.GOOS == "windows" && os.Getenv("TEST_INTEGRATION_CONTAINERD_EMBEDDED") != "")
 }
 
+// IsPausable returns whether containers using the daemon's default
+// configuration support pausing.
+func (e *Execution) IsPausable() bool {
+	if e.DaemonInfo.OSType == "windows" {
+		return e.DaemonInfo.Isolation.IsHyperV()
+	}
+	return e.DaemonInfo.CgroupDriver != "none"
+}
+
 // IsRootless returns whether the rootless mode is enabled
 func (e *Execution) IsRootless() bool {
 	return os.Getenv("DOCKER_ROOTLESS") != ""
