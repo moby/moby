@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/docker/go-connections/sockets"
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/api/types"
 	"github.com/moby/moby/client"
@@ -74,17 +74,18 @@ func (s *DockerAPISuite) TestGetContainersAttachWebsocket(c *testing.T) {
 	assert.Assert(c, is.DeepEqual(actual, expected), "Websocket didn't return the expected data")
 }
 
-// regression gh14320
+// TestPostContainersAttachContainerNotFound verifies that attaching to a
+// non-existent container returns a NotFound error (HTTP 404) instead of
+// reporting the error through the attach stream.
+//
+// Regression test for https://github.com/moby/moby/issues/14320.
 func (s *DockerAPISuite) TestPostContainersAttachContainerNotFound(c *testing.T) {
 	ctx := testutil.GetContext(c)
-	resp, _, err := request.Post(ctx, "/containers/doesnotexist/attach")
-	assert.NilError(c, err)
-	// connection will shutdown, err should be "persistent connection closed"
-	assert.Equal(c, resp.StatusCode, http.StatusNotFound)
-	content, err := request.ReadBody(resp.Body)
-	assert.NilError(c, err)
-	expected := "No such container: doesnotexist\r\n"
-	assert.Equal(c, string(content), expected)
+	apiClient := testEnv.APIClient()
+
+	_, err := apiClient.ContainerAttach(ctx, "doesnotexist", client.ContainerAttachOptions{})
+	assert.Check(c, is.ErrorType(err, cerrdefs.IsNotFound))
+	assert.Check(c, is.ErrorContains(err, "No such container: doesnotexist"))
 }
 
 func (s *DockerAPISuite) TestGetContainersWsAttachContainerNotFound(c *testing.T) {
@@ -100,6 +101,9 @@ func (s *DockerAPISuite) TestGetContainersWsAttachContainerNotFound(c *testing.T
 
 func (s *DockerAPISuite) TestPostContainersAttach(c *testing.T) {
 	testRequires(c, DaemonIsLinux)
+
+	ctx := testutil.GetContext(c)
+	apiClient := testEnv.APIClient()
 
 	expectSuccess := func(wc io.WriteCloser, br *bufio.Reader, stream string, tty bool) {
 		defer wc.Close()
@@ -132,7 +136,7 @@ func (s *DockerAPISuite) TestPostContainersAttach(c *testing.T) {
 
 		actual := make([]byte, 1)
 		_, err = readTimeout(br, actual, time.Second)
-		assert.Assert(c, err.Error() == "Timeout", "Read from %s is expected to timeout", stream)
+		assert.Error(c, err, "Timeout", "Read from %s is expected to timeout", stream)
 	}
 
 	// Create a container that only emits stdout.
@@ -140,46 +144,66 @@ func (s *DockerAPISuite) TestPostContainersAttach(c *testing.T) {
 	cid = strings.TrimSpace(cid)
 
 	// Attach to the container's stdout stream.
-	wc, br, err := requestHijack(http.MethodPost, "/containers/"+cid+"/attach?stream=1&stdin=1&stdout=1", nil, "text/plain", request.DaemonHost())
+	resp, err := apiClient.ContainerAttach(ctx, cid, client.ContainerAttachOptions{
+		Stream: true,
+		Stdin:  true,
+		Stdout: true,
+	})
 	assert.NilError(c, err)
-	// Check if the data from stdout can be received.
-	expectSuccess(wc, br, "stdout", false)
+	expectSuccess(resp.Conn, resp.Reader, "stdout", false)
 
 	// Attach to the container's stderr stream.
-	wc, br, err = requestHijack(http.MethodPost, "/containers/"+cid+"/attach?stream=1&stdin=1&stderr=1", nil, "text/plain", request.DaemonHost())
-	assert.NilError(c, err)
 	// Since the container only emits stdout, attaching to stderr should return nothing.
-	expectTimeout(wc, br, "stdout")
+	resp, err = apiClient.ContainerAttach(ctx, cid, client.ContainerAttachOptions{
+		Stream: true,
+		Stdin:  true,
+		Stderr: true,
+	})
+	assert.NilError(c, err)
+	expectTimeout(resp.Conn, resp.Reader, "stderr")
 
-	// Test the similar functions of the stderr stream.
+	// Create a container that only emits stderr.
 	cid = cli.DockerCmd(c, "run", "-di", "busybox", "/bin/sh", "-c", "cat >&2").Stdout()
 	cid = strings.TrimSpace(cid)
-	wc, br, err = requestHijack(http.MethodPost, "/containers/"+cid+"/attach?stream=1&stdin=1&stderr=1", nil, "text/plain", request.DaemonHost())
+
+	resp, err = apiClient.ContainerAttach(ctx, cid, client.ContainerAttachOptions{
+		Stream: true,
+		Stdin:  true,
+		Stderr: true,
+	})
 	assert.NilError(c, err)
-	expectSuccess(wc, br, "stderr", false)
-	wc, br, err = requestHijack(http.MethodPost, "/containers/"+cid+"/attach?stream=1&stdin=1&stdout=1", nil, "text/plain", request.DaemonHost())
+	expectSuccess(resp.Conn, resp.Reader, "stderr", false)
+
+	resp, err = apiClient.ContainerAttach(ctx, cid, client.ContainerAttachOptions{
+		Stream: true,
+		Stdin:  true,
+		Stdout: true,
+	})
 	assert.NilError(c, err)
-	expectTimeout(wc, br, "stderr")
+	expectTimeout(resp.Conn, resp.Reader, "stdout")
 
 	// Test with tty.
 	cid = cli.DockerCmd(c, "run", "-dit", "busybox", "/bin/sh", "-c", "cat >&2").Stdout()
 	cid = strings.TrimSpace(cid)
 	// Attach to stdout only.
-	wc, br, err = requestHijack(http.MethodPost, "/containers/"+cid+"/attach?stream=1&stdin=1&stdout=1", nil, "text/plain", request.DaemonHost())
+	resp, err = apiClient.ContainerAttach(ctx, cid, client.ContainerAttachOptions{
+		Stream: true,
+		Stdin:  true,
+		Stdout: true,
+	})
 	assert.NilError(c, err)
-	expectSuccess(wc, br, "stdout", true)
+	expectSuccess(resp.Conn, resp.Reader, "stdout", true)
 
 	// Attach without stdout stream.
-	wc, br, err = requestHijack(http.MethodPost, "/containers/"+cid+"/attach?stream=1&stdin=1&stderr=1", nil, "text/plain", request.DaemonHost())
+	resp, err = apiClient.ContainerAttach(ctx, cid, client.ContainerAttachOptions{
+		Stream: true,
+		Stdin:  true,
+		Stderr: true,
+	})
 	assert.NilError(c, err)
 	// Nothing should be received because both the stdout and stderr of the container will be
 	// sent to the client as stdout when tty is enabled.
-	expectTimeout(wc, br, "stdout")
-
-	// Test the client API
-	apiClient, err := client.New(client.FromEnv)
-	assert.NilError(c, err)
-	defer apiClient.Close()
+	expectTimeout(resp.Conn, resp.Reader, "stderr")
 
 	cid = cli.DockerCmd(c, "run", "-di", "busybox", "/bin/sh", "-c", "echo hello; cat").Stdout()
 	cid = strings.TrimSpace(cid)
@@ -193,7 +217,7 @@ func (s *DockerAPISuite) TestPostContainersAttach(c *testing.T) {
 		Logs:   false,
 	}
 
-	resp, err := apiClient.ContainerAttach(testutil.GetContext(c), cid, attachOpts)
+	resp, err = apiClient.ContainerAttach(ctx, cid, attachOpts)
 	assert.NilError(c, err)
 	mediaType, b := resp.MediaType()
 	assert.Check(c, b)
@@ -202,7 +226,7 @@ func (s *DockerAPISuite) TestPostContainersAttach(c *testing.T) {
 
 	// Make sure we do see "hello" if Logs is true
 	attachOpts.Logs = true
-	resp, err = apiClient.ContainerAttach(testutil.GetContext(c), cid, attachOpts)
+	resp, err = apiClient.ContainerAttach(ctx, cid, attachOpts)
 	assert.NilError(c, err)
 
 	defer resp.Conn.Close()
@@ -221,69 +245,6 @@ func (s *DockerAPISuite) TestPostContainersAttach(c *testing.T) {
 	assert.NilError(c, err)
 	assert.Equal(c, errBuf.String(), "")
 	assert.Equal(c, outBuf.String(), "hello\nsuccess")
-}
-
-// requestHijack create a http request to specified host with `Upgrade` header (with method
-// , contenttype, …), if receive a successful "101 Switching Protocols" response return
-// a `io.WriteCloser` and `bufio.Reader`
-func requestHijack(method, endpoint string, data io.Reader, ct, daemon string, modifiers ...func(*http.Request)) (io.WriteCloser, *bufio.Reader, error) {
-	hostURL, err := client.ParseHostURL(daemon)
-	if err != nil {
-		return nil, nil, errors.Wrap(err, "parse daemon host error")
-	}
-
-	req, err := http.NewRequest(method, endpoint, data)
-	if err != nil {
-		return nil, nil, errors.Wrap(err, "could not create new request")
-	}
-	req.URL.Scheme = "http"
-	req.URL.Host = hostURL.Host
-
-	if hostURL.Scheme == "unix" || hostURL.Scheme == "npipe" {
-		// Override host header for non-tcp connections.
-		req.Host = client.DummyHost
-	}
-
-	for _, opt := range modifiers {
-		opt(req)
-	}
-
-	if ct != "" {
-		req.Header.Set("Content-Type", ct)
-	}
-
-	// must have Upgrade header
-	// server api return 101 Switching Protocols
-	req.Header.Set("Upgrade", "tcp")
-
-	// new client
-	// FIXME use testutil/request newHTTPClient
-	transport := &http.Transport{}
-	err = sockets.ConfigureTransport(transport, hostURL.Scheme, hostURL.Host)
-	if err != nil {
-		return nil, nil, errors.Wrap(err, "configure Transport error")
-	}
-
-	c := http.Client{
-		Transport: transport,
-	}
-
-	resp, err := c.Do(req)
-	if err != nil {
-		return nil, nil, errors.Wrap(err, "client.Do")
-	}
-
-	if !bodyIsWritable(resp) {
-		return nil, nil, errors.New("response.Body not writable")
-	}
-
-	return resp.Body.(io.WriteCloser), bufio.NewReader(resp.Body), nil
-}
-
-// bodyIsWritable check Response.Body is writable
-func bodyIsWritable(r *http.Response) bool {
-	_, ok := r.Body.(io.Writer)
-	return ok
 }
 
 // readTimeout read from io.Reader with timeout
