@@ -587,7 +587,6 @@ RUN --mount=type=cache,sharing=locked,id=moby-build-aptlib,target=/var/lib/apt \
             libc6-dev \
             linux-libc-dev \
             libnftables-dev \
-            libseccomp-dev \
             libsystemd-dev \
             pkg-config
 ARG DOCKER_BUILDTAGS
