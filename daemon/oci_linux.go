@@ -210,6 +210,21 @@ func getUser(c *container.Container, username string) (specs.User, error) {
 	return usr, nil
 }
 
+func sameUserNS(pathA, pathB string) bool {
+	if pathA == pathB {
+		return true
+	}
+	fiA, err := os.Stat(pathA)
+	if err != nil {
+		return false
+	}
+	fiB, err := os.Stat(pathB)
+	if err != nil {
+		return false
+	}
+	return os.SameFile(fiA, fiB)
+}
+
 func setNamespace(s *specs.Spec, ns specs.LinuxNamespace) {
 	if s.Linux == nil {
 		s.Linux = &specs.Linux{}
@@ -241,14 +256,16 @@ func WithNamespaces(daemon *Daemon, c *container.Container) coci.SpecOpts {
 		}
 		var (
 			userNSContainer *container.Container
+			userNSPath      string
 			userNSFrom      string
 		)
 		setUserNS := func(nsType string, target *container.Container, pid int) error {
 			if !userNS {
 				return nil
 			}
+			targetPath := fmt.Sprintf("/proc/%d/ns/user", pid)
 			if userNSContainer != nil {
-				if userNSContainer.ID == target.ID {
+				if userNSContainer.ID == target.ID || sameUserNS(userNSPath, targetPath) {
 					return nil
 				}
 				return errdefs.InvalidParameter(fmt.Errorf(
@@ -257,10 +274,11 @@ func WithNamespaces(daemon *Daemon, c *container.Container) coci.SpecOpts {
 				))
 			}
 			userNSContainer = target
+			userNSPath = targetPath
 			userNSFrom = nsType
 			setNamespace(s, specs.LinuxNamespace{
 				Type: specs.UserNamespace,
-				Path: fmt.Sprintf("/proc/%d/ns/user", pid),
+				Path: targetPath,
 			})
 			return nil
 		}

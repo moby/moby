@@ -1,9 +1,11 @@
 package daemon
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -103,10 +105,29 @@ func TestWithUmask(t *testing.T) {
 
 func TestWithNamespaces(t *testing.T) {
 	const (
-		idA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-		idB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-		idC = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+		idA     = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		idB     = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+		idC     = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+		idSameA = "1111111111111111111111111111111111111111111111111111111111111111"
+		idSameB = "2222222222222222222222222222222222222222222222222222222222222222"
 	)
+
+	// Obtain two distinct real kernel thread IDs in the same user namespace
+	// so os.Stat/os.SameFile can be verified against real /proc/<id>/ns/user links.
+	selfPID := os.Getpid()
+	stopPeers := make(chan struct{})
+	t.Cleanup(func() { close(stopPeers) })
+	var peerTID int
+	for peerTID == 0 || peerTID == selfPID {
+		tidCh := make(chan int, 1)
+		go func() {
+			runtime.LockOSThread()
+			defer runtime.UnlockOSThread()
+			tidCh <- unix.Gettid()
+			<-stopPeers
+		}()
+		peerTID = <-tidCh
+	}
 
 	newDonor := func(id, name string, pid int) *container.Container {
 		return &container.Container{
@@ -120,9 +141,13 @@ func TestWithNamespaces(t *testing.T) {
 		}
 	}
 
-	donorA := newDonor(idA, "donor-a", 1001)
-	donorB := newDonor(idB, "donor-b", 1002)
-	donorC := newDonor(idC, "donor-c", 1003)
+	// Use fake PIDs above Linux PID_MAX_LIMIT (4194304) so /proc/<pid>/ns/user
+	// never collides with real host processes.
+	donorA := newDonor(idA, "donor-a", 99999001)
+	donorB := newDonor(idB, "donor-b", 99999002)
+	donorC := newDonor(idC, "donor-c", 99999003)
+	donorSameA := newDonor(idSameA, "donor-same-a", selfPID)
+	donorSameB := newDonor(idSameB, "donor-same-b", peerTID)
 
 	remappedIDs := user.IdentityMapping{
 		UIDMaps: []user.IDMap{{ID: 0, ParentID: 100000, Count: 65536}},
@@ -140,7 +165,7 @@ func TestWithNamespaces(t *testing.T) {
 			idMapping:         idMapping,
 			sysInfo:           &sysinfo.SysInfo{},
 		}
-		for _, donor := range []*container.Container{donorA, donorB, donorC} {
+		for _, donor := range []*container.Container{donorA, donorB, donorC, donorSameA, donorSameB} {
 			store.Add(donor.ID, donor)
 			assert.NilError(t, replica.Save(donor))
 			_, err := d.reserveName(donor.ID, donor.Name)
@@ -174,24 +199,24 @@ func TestWithNamespaces(t *testing.T) {
 			idMapping:      remappedIDs,
 			networkMode:    containertypes.NetworkMode("container:" + idA),
 			wantUserNS:     true,
-			wantUserNSPath: "/proc/1001/ns/user",
-			wantNetPath:    "/proc/1001/ns/net",
+			wantUserNSPath: "/proc/99999001/ns/user",
+			wantNetPath:    "/proc/99999001/ns/net",
 		},
 		{
 			name:           "userns remap with single ipc container",
 			idMapping:      remappedIDs,
 			ipcMode:        containertypes.IpcMode("container:" + idA),
 			wantUserNS:     true,
-			wantUserNSPath: "/proc/1001/ns/user",
-			wantIPCPath:    "/proc/1001/ns/ipc",
+			wantUserNSPath: "/proc/99999001/ns/user",
+			wantIPCPath:    "/proc/99999001/ns/ipc",
 		},
 		{
 			name:           "userns remap with single pid container",
 			idMapping:      remappedIDs,
 			pidMode:        containertypes.PidMode("container:" + idA),
 			wantUserNS:     true,
-			wantUserNSPath: "/proc/1001/ns/user",
-			wantPIDPath:    "/proc/1001/ns/pid",
+			wantUserNSPath: "/proc/99999001/ns/user",
+			wantPIDPath:    "/proc/99999001/ns/pid",
 		},
 		{
 			name:           "userns remap with multiple namespaces targeting same container by ID",
@@ -200,10 +225,10 @@ func TestWithNamespaces(t *testing.T) {
 			ipcMode:        containertypes.IpcMode("container:" + idA),
 			pidMode:        containertypes.PidMode("container:" + idA),
 			wantUserNS:     true,
-			wantUserNSPath: "/proc/1001/ns/user",
-			wantNetPath:    "/proc/1001/ns/net",
-			wantIPCPath:    "/proc/1001/ns/ipc",
-			wantPIDPath:    "/proc/1001/ns/pid",
+			wantUserNSPath: "/proc/99999001/ns/user",
+			wantNetPath:    "/proc/99999001/ns/net",
+			wantIPCPath:    "/proc/99999001/ns/ipc",
+			wantPIDPath:    "/proc/99999001/ns/pid",
 		},
 		{
 			name:           "userns remap with multiple namespaces targeting same container by name short ID and full ID",
@@ -212,10 +237,20 @@ func TestWithNamespaces(t *testing.T) {
 			ipcMode:        containertypes.IpcMode("container:" + idA[:12]),
 			pidMode:        containertypes.PidMode("container:" + idA),
 			wantUserNS:     true,
-			wantUserNSPath: "/proc/1001/ns/user",
-			wantNetPath:    "/proc/1001/ns/net",
-			wantIPCPath:    "/proc/1001/ns/ipc",
-			wantPIDPath:    "/proc/1001/ns/pid",
+			wantUserNSPath: "/proc/99999001/ns/user",
+			wantNetPath:    "/proc/99999001/ns/net",
+			wantIPCPath:    "/proc/99999001/ns/ipc",
+			wantPIDPath:    "/proc/99999001/ns/pid",
+		},
+		{
+			name:           "userns remap allows distinct containers sharing the same user namespace",
+			idMapping:      remappedIDs,
+			networkMode:    containertypes.NetworkMode("container:" + idSameA),
+			ipcMode:        containertypes.IpcMode("container:" + idSameB),
+			wantUserNS:     true,
+			wantUserNSPath: fmt.Sprintf("/proc/%d/ns/user", selfPID),
+			wantNetPath:    fmt.Sprintf("/proc/%d/ns/net", selfPID),
+			wantIPCPath:    fmt.Sprintf("/proc/%d/ns/ipc", peerTID),
 		},
 		{
 			name:        "userns remap conflict between net and ipc containers",
@@ -261,17 +296,17 @@ func TestWithNamespaces(t *testing.T) {
 			networkMode:     containertypes.NetworkMode("container:" + idA),
 			ipcMode:         containertypes.IpcMode("container:" + idB),
 			wantUserNS:      true,
-			wantUserNSPath:  "/proc/1002/ns/user",
-			wantIPCPath:     "/proc/1002/ns/ipc",
+			wantUserNSPath:  "/proc/99999002/ns/user",
+			wantIPCPath:     "/proc/99999002/ns/ipc",
 		},
 		{
 			name:        "no userns remap allows joining different containers",
 			networkMode: containertypes.NetworkMode("container:" + idA),
 			ipcMode:     containertypes.IpcMode("container:" + idB),
 			pidMode:     containertypes.PidMode("container:" + idC),
-			wantNetPath: "/proc/1001/ns/net",
-			wantIPCPath: "/proc/1002/ns/ipc",
-			wantPIDPath: "/proc/1003/ns/pid",
+			wantNetPath: "/proc/99999001/ns/net",
+			wantIPCPath: "/proc/99999002/ns/ipc",
+			wantPIDPath: "/proc/99999003/ns/pid",
 		},
 		{
 			name:        "userns host mode allows joining different containers under userns remap",
@@ -280,9 +315,9 @@ func TestWithNamespaces(t *testing.T) {
 			networkMode: containertypes.NetworkMode("container:" + idA),
 			ipcMode:     containertypes.IpcMode("container:" + idB),
 			pidMode:     containertypes.PidMode("container:" + idC),
-			wantNetPath: "/proc/1001/ns/net",
-			wantIPCPath: "/proc/1002/ns/ipc",
-			wantPIDPath: "/proc/1003/ns/pid",
+			wantNetPath: "/proc/99999001/ns/net",
+			wantIPCPath: "/proc/99999002/ns/ipc",
+			wantPIDPath: "/proc/99999003/ns/pid",
 		},
 	}
 
