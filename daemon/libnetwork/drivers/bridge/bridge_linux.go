@@ -1233,7 +1233,13 @@ func (d *driver) CreateEndpoint(ctx context.Context, nid, eid string, ifInfo dri
 		return fmt.Errorf("adding interface %s to bridge %s failed: %v", hostIfName, config.BridgeName, err)
 	}
 
-	if !d.config.EnableProxy {
+	// Without the userland proxy, br_netfilter DNATs packets from a container to
+	// its own published port, and bridges them back out of the bridge port they
+	// arrived on. That needs hairpin mode. When traffic between containers is
+	// routed via the host instead, those packets are sent to the container from
+	// the bridge device, so hairpin mode isn't needed (and it would reflect the
+	// container's own broadcast and multicast packets back to it).
+	if useBrNf, _, _ := n.brNetfilterMode(); !d.config.EnableProxy && useBrNf {
 		err = setHairpinMode(d.nlh, host, true)
 		if err != nil {
 			return err

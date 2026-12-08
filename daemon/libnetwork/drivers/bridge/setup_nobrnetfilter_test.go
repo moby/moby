@@ -154,6 +154,8 @@ func TestNoBrNetfilter(t *testing.T) {
 				pi, err := nlh.LinkGetProtinfo(l)
 				assert.NilError(t, err)
 				assert.Check(t, is.Equal(pi.Isolated, tc.expIsolated), "port %s", l.Attrs().Name)
+				// Hairpin mode is only needed with br_netfilter.
+				assert.Check(t, !pi.Hairpin, "port %s has hairpin mode", l.Attrs().Name)
 			}
 			assert.Check(t, is.Equal(nPorts, 1))
 
@@ -299,4 +301,66 @@ func TestBrNetfilterUsable(t *testing.T) {
 	assert.Check(t, brNetfilterUsableAt(enabled4, disabled6, true, true))
 	// The sysctl doesn't exist (for example, in a user namespace from kernel 7.4).
 	assert.Check(t, is.ErrorContains(brNetfilterUsableAt(enabled4, missing, true, true), "missing"))
+}
+
+// TestHairpinMode checks that bridge ports only get hairpin mode when the userland
+// proxy is disabled and the network uses br_netfilter.
+func TestHairpinMode(t *testing.T) {
+	testcases := []struct {
+		name       string
+		proxy      bool
+		brNfErr    error
+		expHairpin bool
+	}{
+		{name: "proxy", proxy: true},
+		{name: "no proxy, br_netfilter", expHairpin: true},
+		{name: "no proxy, no br_netfilter", brNfErr: errors.New("no br_netfilter")},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			defer netnsutils.SetupTestOSContext(t)()
+			useStubFirewaller(t)
+			origProbe := brNetfilterProbe
+			brNetfilterProbe = func(bool, bool) error { return tc.brNfErr }
+			defer func() { brNetfilterProbe = origProbe }()
+			assert.NilError(t, os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1"), 0o644))
+
+			d, err := newDriver(storeutils.NewTempStore(t), Configuration{
+				EnableIPTables: true,
+				EnableProxy:    tc.proxy,
+				ProxyPath:      "/dummy/path/to/proxy",
+			}, &drvregistry.PortMappers{})
+			assert.NilError(t, err)
+
+			const brName = "br-hairpin"
+			ipd4 := getIPv4Data(t)
+			err = d.CreateNetwork(t.Context(), "net1", map[string]any{
+				netlabel.GenericData: &networkConfiguration{
+					BridgeName: brName,
+					EnableIPv4: true,
+					EnableICC:  true,
+				},
+			}, nil, ipd4, nil)
+			assert.NilError(t, err)
+			te := newTestEndpoint(ipd4[0].Pool, 11)
+			assert.NilError(t, d.CreateEndpoint(t.Context(), "net1", "ep1", te.Interface(), nil))
+
+			nlh := ns.NlHandle()
+			br, err := nlh.LinkByName(brName)
+			assert.NilError(t, err)
+			links, err := nlh.LinkList()
+			assert.NilError(t, err)
+			var nPorts int
+			for _, l := range links {
+				if l.Attrs().MasterIndex != br.Attrs().Index {
+					continue
+				}
+				nPorts++
+				pi, err := nlh.LinkGetProtinfo(l)
+				assert.NilError(t, err)
+				assert.Check(t, is.Equal(pi.Hairpin, tc.expHairpin), "port %s", l.Attrs().Name)
+			}
+			assert.Check(t, is.Equal(nPorts, 1))
+		})
+	}
 }
