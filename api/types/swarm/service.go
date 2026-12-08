@@ -58,9 +58,9 @@ const (
 	UpdateStateCompleted UpdateState = "completed"
 	// UpdateStateRollbackStarted is the state with a rollback in progress.
 	UpdateStateRollbackStarted UpdateState = "rollback_started"
-	// UpdateStateRollbackPaused is the state with a rollback in progress.
+	// UpdateStateRollbackPaused is the state with a paused rollback.
 	UpdateStateRollbackPaused UpdateState = "rollback_paused"
-	// UpdateStateRollbackCompleted is the state with a rollback in progress.
+	// UpdateStateRollbackCompleted is the state with a completed rollback.
 	UpdateStateRollbackCompleted UpdateState = "rollback_completed"
 )
 
