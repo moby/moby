@@ -364,3 +364,48 @@ func TestHairpinMode(t *testing.T) {
 		})
 	}
 }
+
+func TestBrNetfilterActive(t *testing.T) {
+	dir := t.TempDir()
+	param := func(name, val string) string {
+		p := filepath.Join(dir, name)
+		assert.NilError(t, os.WriteFile(p, []byte(val), 0o644))
+		return p
+	}
+	on, off, missing := param("on", "1\n"), param("off", "0\n"), filepath.Join(dir, "missing")
+
+	assert.Check(t, !brNetfilterActiveAt(on, on, false, false))
+	assert.Check(t, brNetfilterActiveAt(on, off, true, true))
+	assert.Check(t, brNetfilterActiveAt(off, on, true, true))
+	assert.Check(t, !brNetfilterActiveAt(off, on, true, false))
+	assert.Check(t, !brNetfilterActiveAt(off, off, true, true))
+	assert.Check(t, !brNetfilterActiveAt(missing, missing, true, true))
+}
+
+func TestWarnIfBrNetfilterActive(t *testing.T) {
+	gw4 := netip.MustParseAddr("192.168.1.1")
+	testcases := []struct {
+		name    string
+		nc      noBrNfConfig
+		active  bool
+		expWarn bool
+	}{
+		{name: "not routed via host", active: true},
+		{name: "routed, br_netfilter inactive", nc: noBrNfConfig{gw4: gw4}},
+		{name: "routed, br_netfilter active", nc: noBrNfConfig{gw4: gw4}, active: true, expWarn: true},
+		{name: "isolated, br_netfilter active", nc: noBrNfConfig{isolatePorts: true}, active: true, expWarn: true},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			origCheck := brNetfilterActiveCheck
+			brNetfilterActiveCheck = func(bool, bool) bool { return tc.active }
+			defer func() { brNetfilterActiveCheck = origCheck }()
+
+			n := &bridgeNetwork{
+				config: &networkConfiguration{BridgeName: "br-test", EnableIPv4: true},
+				driver: &driver{config: Configuration{EnableIPTables: true}},
+			}
+			assert.Check(t, is.Equal(n.warnIfBrNetfilterActive(tc.nc), tc.expWarn))
+		})
+	}
+}
