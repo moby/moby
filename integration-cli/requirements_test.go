@@ -113,13 +113,6 @@ func UserNamespaceInKernel() bool {
 	return true
 }
 
-func IsPausable() bool {
-	if testEnv.DaemonInfo.OSType == "windows" {
-		return testEnv.DaemonInfo.Isolation.IsHyperV()
-	}
-	return true
-}
-
 // RegistryHosting returns whether the host can host a registry (v2) or not
 func RegistryHosting() bool {
 	// for now registry binary is built only if we're running inside

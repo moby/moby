@@ -17,8 +17,7 @@ import (
 )
 
 func TestPause(t *testing.T) {
-	skip.If(t, testEnv.DaemonInfo.OSType == "windows" && testEnv.DaemonInfo.Isolation == "process")
-	skip.If(t, testEnv.DaemonInfo.CgroupDriver == "none")
+	skip.If(t, !testEnv.IsPausable(), "daemon does not support pausing containers")
 
 	ctx := setupTest(t)
 	apiClient := testEnv.APIClient()

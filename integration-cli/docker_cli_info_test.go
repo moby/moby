@@ -10,6 +10,7 @@ import (
 	"github.com/moby/moby/v2/integration-cli/cli"
 	"gotest.tools/v3/assert"
 	is "gotest.tools/v3/assert/cmp"
+	"gotest.tools/v3/skip"
 )
 
 type DockerCLIInfoSuite struct {
@@ -82,7 +83,7 @@ func (s *DockerCLIInfoSuite) TestInfoDisplaysRunningContainers(c *testing.T) {
 }
 
 func (s *DockerCLIInfoSuite) TestInfoDisplaysPausedContainers(c *testing.T) {
-	testRequires(c, IsPausable)
+	skip.If(c, !testEnv.IsPausable(), "daemon does not support pausing containers")
 
 	existing := existingContainerStates(c)
 
