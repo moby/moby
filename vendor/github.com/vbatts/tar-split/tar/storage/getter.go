@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // FileGetter is the interface for getting a stream of a file payload,
@@ -34,6 +35,10 @@ type FileGetPutter interface {
 
 // NewPathFileGetter returns a FileGetter that is for files relative to path
 // relpath.
+//
+// Names that would resolve outside of relpath (e.g. "../etc/passwd") are
+// rejected with an error wrapping os.ErrInvalid. Leading path separators are
+// ignored, so "/a/b" resolves to relpath/a/b.
 func NewPathFileGetter(relpath string) FileGetter {
 	return &pathFileGetter{root: relpath}
 }
@@ -43,7 +48,13 @@ type pathFileGetter struct {
 }
 
 func (pfg pathFileGetter) Get(filename string) (io.ReadCloser, error) {
-	return os.Open(filepath.Join(pfg.root, filename))
+	// filepath.Join cleans, but does not keep ".." from escaping the root.
+	// filepath.IsLocal is a purely lexical check (no syscalls).
+	name := strings.TrimLeft(filepath.ToSlash(filename), "/")
+	if !filepath.IsLocal(name) && name != "" {
+		return nil, &os.PathError{Op: "open", Path: filename, Err: os.ErrInvalid}
+	}
+	return os.Open(filepath.Join(pfg.root, name))
 }
 
 type bufferFileGetPutter struct {
