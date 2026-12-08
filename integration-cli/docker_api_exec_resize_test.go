@@ -1,15 +1,13 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/moby/moby/client"
 	"github.com/moby/moby/v2/integration-cli/cli"
 	"github.com/moby/moby/v2/internal/testutil"
 	"github.com/moby/moby/v2/internal/testutil/request"
@@ -30,45 +28,37 @@ func (s *DockerAPISuite) TestExecResizeAPIHeightWidthNoInt(c *testing.T) {
 
 // Part of #14845
 func (s *DockerAPISuite) TestExecResizeImmediatelyAfterExecStart(c *testing.T) {
+	ctx := testutil.GetContext(c)
+	apiClient := testEnv.APIClient()
+
 	name := "exec_resize_test"
 	cli.DockerCmd(c, "run", "-d", "-i", "-t", "--name", name, "--restart", "always", "busybox", "/bin/sh")
 
 	testExecResize := func() error {
-		data := map[string]any{
-			"AttachStdin": true,
-			"Cmd":         []string{"/bin/sh"},
-		}
-		uri := fmt.Sprintf("/containers/%s/exec", name)
-		res, body, err := request.Post(testutil.GetContext(c), uri, request.JSONBody(data))
+		exec, err := apiClient.ExecCreate(ctx, name, client.ExecCreateOptions{
+			AttachStdin: true,
+			TTY:         true,
+			Cmd:         []string{"/bin/sh"},
+		})
 		if err != nil {
 			return err
 		}
-		if res.StatusCode != http.StatusCreated {
-			return errors.Errorf("POST %s is expected to return %d, got %d", uri, http.StatusCreated, res.StatusCode)
-		}
-
-		buf, err := request.ReadBody(body)
-		assert.NilError(c, err)
-
-		out := map[string]string{}
-		err = json.Unmarshal(buf, &out)
-		if err != nil {
-			return errors.Wrap(err, "ExecCreate returned invalid json")
-		}
-
-		execID := out["Id"]
-		if len(execID) < 1 {
+		if exec.ID == "" {
 			return errors.New("ExecCreate got invalid execID")
 		}
 
-		payload := bytes.NewBufferString(`{"Tty":true}`)
-		wc, _, err := requestHijack(http.MethodPost, fmt.Sprintf("/exec/%s/start", execID), payload, "application/json", request.DaemonHost())
+		resp, err := apiClient.ExecAttach(ctx, exec.ID, client.ExecAttachOptions{
+			TTY: true,
+		})
 		if err != nil {
 			return errors.Wrap(err, "failed to start the exec")
 		}
-		defer wc.Close()
+		defer resp.Close()
 
-		_, rc, err := request.Post(testutil.GetContext(c), fmt.Sprintf("/exec/%s/resize?h=24&w=80", execID), request.ContentType("text/plain"))
+		_, err = apiClient.ExecResize(ctx, exec.ID, client.ExecResizeOptions{
+			Height: 24,
+			Width:  80,
+		})
 		if err != nil {
 			// It's probably a panic of the daemon if io.ErrUnexpectedEOF is returned.
 			if errors.Is(err, io.ErrUnexpectedEOF) {
@@ -77,8 +67,6 @@ func (s *DockerAPISuite) TestExecResizeImmediatelyAfterExecStart(c *testing.T) {
 			// Other error happened, should be reported.
 			return errors.Wrap(err, "failed to exec resize immediately after start")
 		}
-
-		rc.Close()
 
 		return nil
 	}
