@@ -86,6 +86,29 @@ func brNetfilterUsableAt(param4, param6 string, ipv4, ipv6 bool) error {
 	return nil
 }
 
+// brNetfilterActive returns true if bridge-nf-call-iptables (for ipv4) or
+// bridge-nf-call-ip6tables (for ipv6) is enabled. Then, br_netfilter sends packets
+// bridged between containers through the IP stack's netfilter hooks.
+func brNetfilterActive(ipv4, ipv6 bool) bool {
+	return brNetfilterActiveAt("/proc/sys/net/bridge/bridge-nf-call-iptables",
+		"/proc/sys/net/bridge/bridge-nf-call-ip6tables", ipv4, ipv6)
+}
+
+func brNetfilterActiveAt(param4, param6 string, ipv4, ipv6 bool) bool {
+	for _, p := range []struct {
+		need bool
+		path string
+	}{{ipv4, param4}, {ipv6, param6}} {
+		if !p.need {
+			continue
+		}
+		if enabled, err := getKernelBoolParam(p.path); err == nil && enabled {
+			return true
+		}
+	}
+	return false
+}
+
 func loadBridgeNetFilterModule(fullPath string) error {
 	// br_netfilter implicitly loads bridge module upon modprobe
 	return modprobe.LoadModules(context.TODO(), func() error {

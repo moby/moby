@@ -167,7 +167,43 @@ func (n *bridgeNetwork) setupNoBrNetfilter(config *networkConfiguration, i *brid
 	n.Lock()
 	n.noBrNf = nc
 	n.Unlock()
+	n.warnIfBrNetfilterActive(nc)
 	return nil
+}
+
+// brNetfilterActiveCheck is used to check whether br_netfilter is active, it can
+// be replaced by tests.
+var brNetfilterActiveCheck = brNetfilterActive
+
+// warnIfBrNetfilterActive logs a warning if the network routes traffic between
+// its containers via the host, but br_netfilter is active.
+//
+// br_netfilter can become active after the daemon decided not to use it - for
+// example, if the daemon couldn't load the module, but something else loaded it
+// later. Then,
+// packets DNATed from one container to another on the same network are bridged
+// between them, rather than routed via the host. On a network with ICC disabled,
+// the bridge ports are isolated, so those packets are dropped. And, packets from
+// a container to its own published port need hairpin mode, which isn't set. So,
+// some traffic between containers on the network will be blocked, until the
+// daemon is restarted and finds that br_netfilter is usable.
+//
+// It returns true if it logged a warning.
+func (n *bridgeNetwork) warnIfBrNetfilterActive(nc noBrNfConfig) bool {
+	if !nc.isolatePorts && !nc.gw4.IsValid() && !nc.gw6.IsValid() {
+		return false
+	}
+	d := n.driver
+	if !brNetfilterActiveCheck(d.config.EnableIPTables && n.config.EnableIPv4, d.config.EnableIP6Tables && n.config.EnableIPv6) {
+		return false
+	}
+	l := log.G(context.TODO()).WithField("bridge", n.config.BridgeName)
+	if d.config.NoBrNetfilter {
+		l.Warn("DOCKER_BRIDGE_NO_BR_NETFILTER is set, but br_netfilter is enabled. Some traffic between containers on the network may be blocked. Disable net.bridge.bridge-nf-call-iptables and net.bridge.bridge-nf-call-ip6tables, or unset DOCKER_BRIDGE_NO_BR_NETFILTER")
+	} else {
+		l.Warn("br_netfilter was not usable when the daemon started, so this network routes traffic between containers via the host, but br_netfilter is now enabled. Some traffic between containers on the network may be blocked. Restart the daemon to use br_netfilter")
+	}
+	return true
 }
 
 // addOnLinkHost adds defGw to nc.onLinkHosts, if it's set and it's not the
@@ -193,6 +229,8 @@ func (n *bridgeNetwork) setupEndpointNoBrNetfilter(nlh nlwrap.Handle, host netli
 	n.Lock()
 	nc := n.noBrNf
 	n.Unlock()
+
+	n.warnIfBrNetfilterActive(nc)
 
 	if nc.isolatePorts {
 		if err := nlh.LinkSetIsolated(host, true); err != nil {
