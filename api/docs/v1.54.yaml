@@ -5330,6 +5330,14 @@ definitions:
         format: "dateTime"
       Spec:
         $ref: "#/definitions/ServiceSpec"
+      PreviousSpec:
+        description: |
+          The spec the service had before its most recent update.
+          This is the spec that is restored when rolling back the service
+          (see the `rollback` parameter of `POST /services/{id}/update`).
+
+          This field is omitted if the service has not been updated.
+        $ref: "#/definitions/ServiceSpec"
       Endpoint:
         type: "object"
         properties:
