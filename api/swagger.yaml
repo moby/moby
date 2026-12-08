@@ -21,10 +21,10 @@ produces:
 consumes:
   - "application/json"
   - "text/plain"
-basePath: "/v1.57"
+basePath: "/v1.58"
 info:
   title: "Docker Engine API"
-  version: "1.57"
+  version: "1.58"
   x-logo:
     url: "https://docs.docker.com/assets/images/logo-docker-main.png"
   description: |
@@ -58,7 +58,7 @@ info:
     is returned.
 
     If you omit the version-prefix, the current version of the API is used.
-    For example, calling `/info` is the same as calling `/v1.57/info`. Using the
+    For example, calling `/info` is the same as calling `/v1.58/info`. Using the
     API without a version-prefix is deprecated and will be removed in a future release.
 
     Engine releases in the near future should support this version of the API,
@@ -5711,6 +5711,41 @@ definitions:
           Additional human-readable status of this container (e.g. `Exit 0`)
         type: "string"
         example: "Up 4 days"
+      CurrentState:
+        type: "object"
+        description: |-
+          Summary of the container's current state.
+
+          Added in API v1.58.
+        x-nullable: true
+        properties:
+          Status:
+            description: |
+              String representation of the container state. Can be one of "created",
+              "running", "paused", "restarting", "removing", "exited", or "dead".
+            type: "string"
+            enum: ["created", "running", "paused", "restarting", "removing", "exited", "dead"]
+            example: "running"
+          OOMKilled:
+            description: |
+              Whether a process within this container has been killed because it ran
+              out of memory since the container was last started.
+            type: "boolean"
+            example: false
+          ExitCode:
+            description: "The last exit code of this container"
+            type: "integer"
+            example: 0
+          StartedAt:
+            description: "The time when this container was last started."
+            type: "string"
+            format: "date-time"
+            example: "2020-01-06T09:06:59.461876391Z"
+          FinishedAt:
+            description: "The time when this container last exited."
+            type: "string"
+            format: "date-time"
+            example: "2020-01-06T09:07:59.461876391Z"
       HostConfig:
         type: "object"
         description: |-

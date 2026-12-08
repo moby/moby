@@ -307,6 +307,13 @@ func (v *View) transform(ctr *Container) *Snapshot {
 			Mounts:  ctr.GetMountPoints(),
 			State:   ctr.State.State(),
 			Status:  ctr.State.String(),
+			CurrentState: &container.StateSummary{
+				Status:     ctr.State.State(),
+				OOMKilled:  ctr.State.OOMKilled,
+				ExitCode:   ctr.State.ExitCode,
+				StartedAt:  ctr.State.StartedAt,
+				FinishedAt: ctr.State.FinishedAt,
+			},
 			Health: &container.HealthSummary{
 				Status:        health,
 				FailingStreak: failingStreak,

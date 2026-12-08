@@ -7,9 +7,11 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 	containertypes "github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
+	"github.com/moby/moby/client/pkg/versions"
 	"github.com/moby/moby/v2/integration/internal/container"
 	"github.com/moby/moby/v2/internal/testutil"
 	"github.com/moby/moby/v2/internal/testutil/daemon"
+	"github.com/moby/moby/v2/internal/testutil/request"
 	"gotest.tools/v3/assert"
 	is "gotest.tools/v3/assert/cmp"
 	"gotest.tools/v3/skip"
@@ -288,6 +290,58 @@ func TestDiskUsage(t *testing.T) {
 						cmpopts.IgnoreFields(containertypes.Summary{}, "Status"),
 					)
 				})
+			}
+		})
+	}
+}
+
+// TestDiskUsageCurrentState verifies that container summaries returned by
+// GET /system/df only include the CurrentState field for API v1.58 and up,
+// both in the legacy "Containers" response and in "ContainerUsage.Items".
+func TestDiskUsageCurrentState(t *testing.T) {
+	ctx := setupTest(t)
+
+	apiClient := request.NewAPIClient(t)
+	id := container.Create(ctx, t, apiClient)
+	defer container.Remove(ctx, t, apiClient, id, client.ContainerRemoveOptions{Force: true})
+
+	for _, tc := range []struct {
+		apiVersion    string
+		expectCurrent bool
+	}{
+		// API < v1.52 uses the legacy response format, which also includes
+		// container summaries.
+		{apiVersion: "1.51", expectCurrent: false},
+		{apiVersion: "1.57", expectCurrent: false},
+		{apiVersion: "1.58", expectCurrent: true},
+	} {
+		t.Run("v"+tc.apiVersion, func(t *testing.T) {
+			if tc.expectCurrent {
+				skip.If(t, versions.LessThan(testEnv.DaemonAPIVersion(), tc.apiVersion),
+					"requires API version "+tc.apiVersion+" or newer")
+			}
+
+			apiClient := request.NewAPIClient(t, client.WithAPIVersion(tc.apiVersion))
+			du, err := apiClient.DiskUsage(ctx, client.DiskUsageOptions{
+				Containers: true,
+				Verbose:    true,
+			})
+			assert.NilError(t, err)
+
+			var found *containertypes.Summary
+			for i := range du.Containers.Items {
+				if du.Containers.Items[i].ID == id {
+					found = &du.Containers.Items[i]
+					break
+				}
+			}
+			assert.Assert(t, found != nil, "container %s not found in disk usage", id)
+
+			if tc.expectCurrent {
+				assert.Assert(t, found.CurrentState != nil)
+				assert.Equal(t, found.CurrentState.Status, containertypes.StateCreated)
+			} else {
+				assert.Check(t, found.CurrentState == nil)
 			}
 		})
 	}

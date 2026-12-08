@@ -3,6 +3,7 @@ package container
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 // ContainerState is a string representation of the container's current state.
@@ -37,4 +38,14 @@ func ValidateContainerState(s ContainerState) error {
 	default:
 		return errInvalidParameter{error: fmt.Errorf("invalid value for state (%s): must be one of %s", s, strings.Join(validStates, ", "))}
 	}
+}
+
+// StateSummary stores a summary of the container's current state.
+// It is part of [Summary] and returned by "GET /containers/json".
+type StateSummary struct {
+	Status     ContainerState `json:"Status"`
+	OOMKilled  bool           `json:"OOMKilled"`
+	ExitCode   int            `json:"ExitCode"`
+	StartedAt  time.Time      `json:"StartedAt"`
+	FinishedAt time.Time      `json:"FinishedAt"`
 }
