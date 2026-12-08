@@ -488,3 +488,33 @@ func TestHairpinMode(t *testing.T) {
 		})
 	}
 }
+
+func TestWarnIfBrNetfilterActive(t *testing.T) {
+	gw4 := netip.MustParseAddr("192.168.1.1")
+	testcases := []struct {
+		name    string
+		nc      noBrNfConfig
+		active  bool
+		expWarn bool
+	}{
+		{name: "not routed via host", active: true},
+		{name: "routed, br_netfilter inactive", nc: noBrNfConfig{gw4: gw4}},
+		{name: "routed, br_netfilter active", nc: noBrNfConfig{gw4: gw4}, active: true, expWarn: true},
+		{name: "isolated, br_netfilter active", nc: noBrNfConfig{isolatePorts: true}, active: true, expWarn: true},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			origCheck := brNetfilterActiveCheck
+			brNetfilterActiveCheck = func(bool, bool) bool { return tc.active }
+			defer func() { brNetfilterActiveCheck = origCheck }()
+
+			n := &bridgeNetwork{
+				config: &networkConfiguration{BridgeName: "br-test", EnableIPv4: true},
+				driver: &driver{config: Configuration{EnableIPTables: true}},
+			}
+			assert.Check(t, is.Equal(n.warnIfBrNetfilterActive(tc.nc), tc.expWarn))
+			// The warning is repeated (for each endpoint).
+			assert.Check(t, is.Equal(n.warnIfBrNetfilterActive(tc.nc), tc.expWarn))
+		})
+	}
+}
