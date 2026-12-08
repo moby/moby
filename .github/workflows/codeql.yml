@@ -35,7 +35,7 @@ on:
     - cron: '0 9 * * 4'
 
 env:
-  GO_VERSION: "1.27.4"
+  GO_VERSION: "1.27.5"
 
 jobs:
   codeql:

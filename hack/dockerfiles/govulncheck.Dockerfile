@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-ARG GO_VERSION=1.27.4
+ARG GO_VERSION=1.27.5
 
 # GOVULNCHECK_VERSION sets the version of govulncheck to install.
 # renovate: datasource=github-tags depName=golang/vuln
