@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-ARG GO_VERSION=1.27.4
+ARG GO_VERSION=1.27.5
 ARG BASE_DEBIAN_DISTRO=trixie
 ARG PROTOC_VERSION=3.11.4
 
