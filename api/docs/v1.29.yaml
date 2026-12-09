@@ -612,8 +612,15 @@ definitions:
             description: "The logging configuration for this container"
             properties:
               Type:
+                description: |-
+                  Name of the logging driver used for the container or "none"
+                  if logging is disabled.
+
+                  The logging drivers that are available depend on the platform
+                  and on how the daemon was built.
                 type: "string"
                 enum:
+                  - "local"
                   - "json-file"
                   - "syslog"
                   - "journald"
@@ -624,9 +631,14 @@ definitions:
                   - "etwlogs"
                   - "none"
               Config:
+                description: |-
+                  Driver-specific configuration options for the logging driver.
                 type: "object"
                 additionalProperties:
                   type: "string"
+                example:
+                  "max-file": "5"
+                  "max-size": "10m"
           NetworkMode:
             type: "string"
             description: "Network mode to use for this container. Supported standard values are: `bridge`, `host`, `none`, and `container:<name|id>`. Any other value is taken
