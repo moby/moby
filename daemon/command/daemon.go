@@ -32,6 +32,7 @@ import (
 	"github.com/moby/moby/v2/daemon/internal/builder-next/exporter"
 	"github.com/moby/moby/v2/daemon/internal/containerd/server/supervisor"
 	"github.com/moby/moby/v2/daemon/internal/otelutil"
+	otlpbackend "github.com/moby/moby/v2/daemon/internal/otlp/backend"
 	"github.com/moby/moby/v2/daemon/internal/rootless"
 	"github.com/moby/moby/v2/daemon/listeners"
 	dopts "github.com/moby/moby/v2/daemon/pkg/opts"
@@ -63,6 +64,7 @@ import (
 	"github.com/spf13/pflag"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
+	"google.golang.org/grpc"
 	"tags.cncf.io/container-device-interface/pkg/cdi"
 )
 
@@ -334,6 +336,11 @@ func (cli *daemonCLI) start(ctx context.Context) (retErr error) {
 		return fmt.Errorf("error initializing buildkit: %w", err)
 	}
 
+	// Attach the otlp backend to buildkit so the buildx client
+	// can access the service.
+	otlp := otlpbackend.NewBackend(d.ExtensionHost())
+	b.otlp = otlp
+
 	if runtime.GOOS == "windows" {
 		if enabled, ok := d.Features()["buildkit"]; ok && enabled {
 			log.G(ctx).Warn("Buildkit feature is enabled in the daemon.json configuration file. Support for BuildKit on Windows is experimental, and enabling this feature may not work. Use at your own risk!")
@@ -355,6 +362,7 @@ func (cli *daemonCLI) start(ctx context.Context) (retErr error) {
 	})
 	gs := newGRPCServer(ctx)
 	b.backend.RegisterGRPC(gs)
+	otlp.RegisterGRPC(gs)
 	// Publish extension gRPC services on the API socket.
 	extProxy, err := d.ExposeExtensionServices(gs)
 	if err != nil {
@@ -539,6 +547,23 @@ type builderOptions struct {
 	backend        *buildbackend.Backend
 	buildkit       *buildkit.Builder
 	sessionManager *session.Manager
+	otlp           *otlpbackend.Backend
+}
+
+func (b builderOptions) Routers() []router.Router {
+	if b.buildkit != nil {
+		return []router.Router{
+			grpcrouter.NewRouter(b), //nolint:staticcheck // Deprecated endpoint kept for backward compatibility
+		}
+	}
+	return nil
+}
+
+func (b builderOptions) RegisterGRPC(gs *grpc.Server) {
+	b.buildkit.RegisterGRPC(gs)
+	if b.otlp != nil {
+		b.otlp.RegisterGRPC(gs)
+	}
 }
 
 func (cli *daemonCLI) reloadConfig() {
@@ -859,10 +884,7 @@ func buildRouters(opts routerOptions) []router.Router {
 		network.NewRouter(opts.daemon, opts.cluster),
 		debugrouter.NewRouter(),
 	}
-
-	if opts.builder.backend != nil {
-		routers = append(routers, grpcrouter.NewRouter(opts.builder.backend)) //nolint:staticcheck // Deprecated endpoint kept for backward compatibility
-	}
+	routers = append(routers, opts.builder.Routers()...)
 
 	if opts.daemon.HasExperimental() {
 		for _, r := range routers {
