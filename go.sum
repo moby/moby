@@ -726,8 +726,8 @@ go.opentelemetry.io/contrib/instrumentation/net/http/httptrace/otelhttptrace v0.
 go.opentelemetry.io/contrib/instrumentation/net/http/httptrace/otelhttptrace v0.73.0/go.mod h1:rWO2x939u9NGXnXiC4+z1E9KSIQLSp3ddPXHzwj38kk=
 go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0 h1:WE8m2HQ/GJ4YrD6Czhz2SD8mk+pw3MDW6auqxuWZKb0=
 go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0/go.mod h1:2YNorYTbKlfeMUPprpE1dtb9A2xcxD52UebsYJRVY1w=
-go.opentelemetry.io/contrib/processors/baggagecopy v0.17.0 h1:ReIcidxGZxFw8VqLY3Wx0ya+/C4TkNxrnAQMU+/QRPk=
-go.opentelemetry.io/contrib/processors/baggagecopy v0.17.0/go.mod h1:qp9s3Qcop76zKTEGbaxIa9mgXxLUOOMZYfzfkJz5Qyo=
+go.opentelemetry.io/contrib/processors/baggagecopy v0.17.1 h1:zFjmdAUSfN1UvqYaQNoL5vnOFKw0pXIkcdtDXBSFJok=
+go.opentelemetry.io/contrib/processors/baggagecopy v0.17.1/go.mod h1:qTaopQ/E3+ooNwaTiZbcshYjsURPvwLRynLoIEoEFcg=
 go.opentelemetry.io/otel v1.48.0 h1:+B+p9J2Mt8jNFzbQddQzBt5dcwIzjYZVeRE1pPaTI6Y=
 go.opentelemetry.io/otel v1.48.0/go.mod h1:eZOWPvdtyhR+5xJ4z53+JXD94Kb6ulSVbRYF5s3Ez9s=
 go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc v1.48.0 h1:CKd9RVqqmcLGld85lD3Din44N924BVhSqfChCRhT0N0=
