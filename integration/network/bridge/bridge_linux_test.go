@@ -20,7 +20,7 @@ import (
 	"github.com/moby/moby/v2/daemon/libnetwork/drivers/bridge"
 	"github.com/moby/moby/v2/daemon/libnetwork/netlabel"
 	"github.com/moby/moby/v2/daemon/libnetwork/nlwrap"
-	ctr "github.com/moby/moby/v2/integration/internal/container"
+	testContainer "github.com/moby/moby/v2/integration/internal/container"
 	"github.com/moby/moby/v2/integration/internal/network"
 	"github.com/moby/moby/v2/integration/internal/testutils/networking"
 	n "github.com/moby/moby/v2/integration/network"
@@ -47,11 +47,11 @@ func TestCreateWithMultiNetworks(t *testing.T) {
 
 	attachCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	res := ctr.RunAttach(attachCtx, t, apiClient,
-		ctr.WithCmd("ip", "-o", "-4", "addr", "show"),
-		ctr.WithNetworkMode("testnet1"),
-		ctr.WithEndpointSettings("testnet1", &networktypes.EndpointSettings{}),
-		ctr.WithEndpointSettings("testnet2", &networktypes.EndpointSettings{}))
+	res := testContainer.RunAttach(attachCtx, t, apiClient,
+		testContainer.WithCmd("ip", "-o", "-4", "addr", "show"),
+		testContainer.WithNetworkMode("testnet1"),
+		testContainer.WithEndpointSettings("testnet1", &networktypes.EndpointSettings{}),
+		testContainer.WithEndpointSettings("testnet2", &networktypes.EndpointSettings{}))
 
 	assert.Equal(t, res.ExitCode, 0)
 	assert.Equal(t, res.Stderr.String(), "")
@@ -320,7 +320,7 @@ func TestIPRangeAt64BitLimit(t *testing.T) {
 			)
 			defer network.RemoveNoError(ctx, t, c, netName)
 
-			id := ctr.Create(ctx, t, c, ctr.WithNetworkMode(netName))
+			id := testContainer.Create(ctx, t, c, testContainer.WithNetworkMode(netName))
 			defer c.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true})
 			_, err := c.ContainerStart(ctx, id, client.ContainerStartOptions{})
 			assert.NilError(t, err)
@@ -491,17 +491,17 @@ func TestPointToPoint(t *testing.T) {
 			defer network.RemoveNoError(ctx, t, apiClient, netName)
 
 			const ctrName = "ctr1"
-			id := ctr.Run(ctx, t, apiClient,
-				ctr.WithNetworkMode(netName),
-				ctr.WithName(ctrName),
+			id := testContainer.Run(ctx, t, apiClient,
+				testContainer.WithNetworkMode(netName),
+				testContainer.WithName(ctrName),
 			)
 			defer apiClient.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true})
 
 			attachCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
-			res := ctr.RunAttach(attachCtx, t, apiClient,
-				ctr.WithCmd([]string{"ping", "-c1", "-W3", ctrName}...),
-				ctr.WithNetworkMode(netName),
+			res := testContainer.RunAttach(attachCtx, t, apiClient,
+				testContainer.WithCmd([]string{"ping", "-c1", "-W3", ctrName}...),
+				testContainer.WithNetworkMode(netName),
 			)
 			defer apiClient.ContainerRemove(ctx, res.ContainerID, client.ContainerRemoveOptions{Force: true})
 			assert.Check(t, is.Equal(res.ExitCode, 0))
@@ -543,9 +543,9 @@ func TestIsolated(t *testing.T) {
 	assert.Check(t, is.Equal(len(addrs), 0))
 
 	const ctrName = "ctr1"
-	id := ctr.Run(ctx, t, apiClient,
-		ctr.WithNetworkMode(netName),
-		ctr.WithName(ctrName),
+	id := testContainer.Run(ctx, t, apiClient,
+		testContainer.WithNetworkMode(netName),
+		testContainer.WithName(ctrName),
 	)
 	defer apiClient.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true})
 
@@ -553,9 +553,9 @@ func TestIsolated(t *testing.T) {
 		t.Helper()
 		attachCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		res := ctr.RunAttach(attachCtx, t, apiClient,
-			ctr.WithCmd([]string{"ping", "-c1", "-W3", ipv, "ctr1"}...),
-			ctr.WithNetworkMode(netName),
+		res := testContainer.RunAttach(attachCtx, t, apiClient,
+			testContainer.WithCmd([]string{"ping", "-c1", "-W3", ipv, "ctr1"}...),
+			testContainer.WithNetworkMode(netName),
 		)
 		defer apiClient.ContainerRemove(ctx, res.ContainerID, client.ContainerRemoveOptions{Force: true})
 		if ipv == "-6" && networking.FirewalldRunning() {
@@ -580,16 +580,16 @@ func TestEndpointWithCustomIfname(t *testing.T) {
 	ctx := setupTest(t)
 	apiClient := testEnv.APIClient()
 
-	ctrID := ctr.Run(ctx, t, apiClient,
-		ctr.WithCmd("ip", "-o", "link", "show", "foobar"),
-		ctr.WithEndpointSettings("bridge", &networktypes.EndpointSettings{
+	ctrID := testContainer.Run(ctx, t, apiClient,
+		testContainer.WithCmd("ip", "-o", "link", "show", "foobar"),
+		testContainer.WithEndpointSettings("bridge", &networktypes.EndpointSettings{
 			DriverOpts: map[string]string{
 				netlabel.Ifname: "foobar",
 			},
 		}))
-	defer ctr.Remove(ctx, t, apiClient, ctrID, client.ContainerRemoveOptions{Force: true})
+	defer testContainer.Remove(ctx, t, apiClient, ctrID, client.ContainerRemoveOptions{Force: true})
 
-	out, err := ctr.Output(ctx, apiClient, ctrID)
+	out, err := testContainer.Output(ctx, apiClient, ctrID)
 	assert.NilError(t, err)
 	assert.Assert(t, strings.Contains(out.Stdout, ": foobar@if"), "expected ': foobar@if' in 'ip link show':\n%s", out.Stdout)
 }
@@ -604,18 +604,18 @@ func TestPublishedPortAlreadyInUse(t *testing.T) {
 	apiClient := testEnv.APIClient()
 	mappedPort := networktypes.MustParsePort("80/tcp")
 
-	ctr1 := ctr.Run(ctx, t, apiClient,
-		ctr.WithCmd("top"),
-		ctr.WithExposedPorts("80/tcp"),
-		ctr.WithPortMap(networktypes.PortMap{mappedPort: {{HostPort: "8000"}}}))
-	defer ctr.Remove(ctx, t, apiClient, ctr1, client.ContainerRemoveOptions{Force: true})
+	ctr1 := testContainer.Run(ctx, t, apiClient,
+		testContainer.WithCmd("top"),
+		testContainer.WithExposedPorts("80/tcp"),
+		testContainer.WithPortMap(networktypes.PortMap{mappedPort: {{HostPort: "8000"}}}))
+	defer testContainer.Remove(ctx, t, apiClient, ctr1, client.ContainerRemoveOptions{Force: true})
 
-	ctr2 := ctr.Create(ctx, t, apiClient,
-		ctr.WithCmd("top"),
-		ctr.WithRestartPolicy(containertypes.RestartPolicyAlways),
-		ctr.WithExposedPorts("80/tcp"),
-		ctr.WithPortMap(networktypes.PortMap{mappedPort: {{HostPort: "8000"}}}))
-	defer ctr.Remove(ctx, t, apiClient, ctr2, client.ContainerRemoveOptions{Force: true})
+	ctr2 := testContainer.Create(ctx, t, apiClient,
+		testContainer.WithCmd("top"),
+		testContainer.WithRestartPolicy(containertypes.RestartPolicyAlways),
+		testContainer.WithExposedPorts("80/tcp"),
+		testContainer.WithPortMap(networktypes.PortMap{mappedPort: {{HostPort: "8000"}}}))
+	defer testContainer.Remove(ctx, t, apiClient, ctr2, client.ContainerRemoveOptions{Force: true})
 
 	_, err := apiClient.ContainerStart(ctx, ctr2, client.ContainerStartOptions{})
 	assert.Assert(t, is.ErrorContains(err, "failed to set up container networking"))
@@ -672,14 +672,14 @@ func TestAllPortMappingsAreReturned(t *testing.T) {
 		network.WithIPv6())
 	defer network.RemoveNoError(ctx, t, apiClient, nwV6)
 
-	ctrID := ctr.Run(ctx, t, apiClient,
-		ctr.WithExposedPorts("80/tcp", "81/tcp"),
-		ctr.WithPortMap(networktypes.PortMap{networktypes.MustParsePort("80/tcp"): {{HostPort: "8000"}}}),
-		ctr.WithEndpointSettings("testnetv4", &networktypes.EndpointSettings{}),
-		ctr.WithEndpointSettings("testnetv6", &networktypes.EndpointSettings{}))
-	defer ctr.Remove(ctx, t, apiClient, ctrID, client.ContainerRemoveOptions{Force: true})
+	ctrID := testContainer.Run(ctx, t, apiClient,
+		testContainer.WithExposedPorts("80/tcp", "81/tcp"),
+		testContainer.WithPortMap(networktypes.PortMap{networktypes.MustParsePort("80/tcp"): {{HostPort: "8000"}}}),
+		testContainer.WithEndpointSettings("testnetv4", &networktypes.EndpointSettings{}),
+		testContainer.WithEndpointSettings("testnetv6", &networktypes.EndpointSettings{}))
+	defer testContainer.Remove(ctx, t, apiClient, ctrID, client.ContainerRemoveOptions{Force: true})
 
-	inspect := ctr.Inspect(ctx, t, apiClient, ctrID)
+	inspect := testContainer.Inspect(ctx, t, apiClient, ctrID)
 	assert.DeepEqual(t, inspect.NetworkSettings.Ports, networktypes.PortMap{
 		networktypes.MustParsePort("80/tcp"): []networktypes.PortBinding{
 			{HostIP: netip.IPv4Unspecified(), HostPort: "8000"},
@@ -711,12 +711,12 @@ func TestFirewalldReloadNoZombies(t *testing.T) {
 		}
 	}()
 
-	cid := ctr.Run(ctx, t, c,
-		ctr.WithExposedPorts("80/tcp", "81/tcp"),
-		ctr.WithPortMap(networktypes.PortMap{networktypes.MustParsePort("80/tcp"): {{HostPort: "8000"}}}))
+	cid := testContainer.Run(ctx, t, c,
+		testContainer.WithExposedPorts("80/tcp", "81/tcp"),
+		testContainer.WithPortMap(networktypes.PortMap{networktypes.MustParsePort("80/tcp"): {{HostPort: "8000"}}}))
 	defer func() {
 		if !removed {
-			ctr.Remove(ctx, t, c, cid, client.ContainerRemoveOptions{Force: true})
+			testContainer.Remove(ctx, t, c, cid, client.ContainerRemoveOptions{Force: true})
 		}
 	}()
 
@@ -731,7 +731,7 @@ func TestFirewalldReloadNoZombies(t *testing.T) {
 		"With container: expected rules for %s in: %s", bridgeName, resBeforeDel.Combined())
 
 	// Delete the container and its network.
-	ctr.Remove(ctx, t, c, cid, client.ContainerRemoveOptions{Force: true})
+	testContainer.Remove(ctx, t, c, cid, client.ContainerRemoveOptions{Force: true})
 	network.RemoveNoError(ctx, t, c, nw)
 	removed = true
 
@@ -813,8 +813,8 @@ func TestFirewalldBridgeInOtherZone(t *testing.T) {
 			res = icmd.RunCommand("firewall-cmd", "--get-zone-of-interface="+bridgeName)
 			assert.Check(t, is.Equal(strings.TrimSpace(res.Stdout()), zone))
 
-			cid := ctr.Run(ctx, t, c, ctr.WithNetworkMode(nw))
-			defer ctr.Remove(ctx, t, c, cid, client.ContainerRemoveOptions{Force: true})
+			cid := testContainer.Run(ctx, t, c, testContainer.WithNetworkMode(nw))
+			defer testContainer.Remove(ctx, t, c, cid, client.ContainerRemoveOptions{Force: true})
 		})
 	}
 }
@@ -839,14 +839,14 @@ func TestLegacyLink(t *testing.T) {
 
 	// Run an http server.
 	const svrName = "svr"
-	cid := ctr.Run(ctx, t, c,
-		ctr.WithExposedPorts("80/tcp"),
-		ctr.WithName(svrName),
-		ctr.WithCmd("httpd", "-f"),
+	cid := testContainer.Run(ctx, t, c,
+		testContainer.WithExposedPorts("80/tcp"),
+		testContainer.WithName(svrName),
+		testContainer.WithCmd("httpd", "-f"),
 	)
 
-	defer ctr.Remove(ctx, t, c, cid, client.ContainerRemoveOptions{Force: true})
-	insp := ctr.Inspect(ctx, t, c, cid)
+	defer testContainer.Remove(ctx, t, c, cid, client.ContainerRemoveOptions{Force: true})
+	insp := testContainer.Inspect(ctx, t, c, cid)
 	svrAddr := insp.NetworkSettings.Networks["bridge"].IPAddress
 
 	const svrAlias = "thealias"
@@ -884,9 +884,9 @@ func TestLegacyLink(t *testing.T) {
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := testutil.StartSpan(ctx, t)
-			res := ctr.RunAttach(ctx, t, c,
-				ctr.WithLinks(tc.links...),
-				ctr.WithCmd("wget", "-T3", "http://"+tc.host),
+			res := testContainer.RunAttach(ctx, t, c,
+				testContainer.WithLinks(tc.links...),
+				testContainer.WithCmd("wget", "-T3", "http://"+tc.host),
 			)
 			assert.Check(t, is.Contains(res.Stderr.String(), tc.expect))
 		})
@@ -915,24 +915,24 @@ func TestRemoveLegacyLink(t *testing.T) {
 
 	// Run an http server.
 	const svrName = "svr"
-	svrId := ctr.Run(ctx, t, c,
-		ctr.WithExposedPorts("80/tcp"),
-		ctr.WithName(svrName),
-		ctr.WithCmd("httpd", "-f"),
+	svrId := testContainer.Run(ctx, t, c,
+		testContainer.WithExposedPorts("80/tcp"),
+		testContainer.WithName(svrName),
+		testContainer.WithCmd("httpd", "-f"),
 	)
-	defer ctr.Remove(ctx, t, c, svrId, client.ContainerRemoveOptions{Force: true})
+	defer testContainer.Remove(ctx, t, c, svrId, client.ContainerRemoveOptions{Force: true})
 
 	// Run a container linked to the http server.
 	const svrAlias = "thealias"
 	const clientName = "client"
-	clientId := ctr.Run(ctx, t, c,
-		ctr.WithName(clientName),
-		ctr.WithLinks(svrName+":"+svrAlias),
+	clientId := testContainer.Run(ctx, t, c,
+		testContainer.WithName(clientName),
+		testContainer.WithLinks(svrName+":"+svrAlias),
 	)
-	defer ctr.Remove(ctx, t, c, clientId, client.ContainerRemoveOptions{Force: true})
+	defer testContainer.Remove(ctx, t, c, clientId, client.ContainerRemoveOptions{Force: true})
 
 	// Check the link works.
-	res := ctr.ExecT(ctx, t, c, clientId, []string{"wget", "-T3", "http://" + svrName})
+	res := testContainer.ExecT(ctx, t, c, clientId, []string{"wget", "-T3", "http://" + svrName})
 	assert.Check(t, is.Contains(res.Stderr(), "404 Not Found"))
 
 	// Remove the link ("docker rm --link client/thealias").
@@ -940,18 +940,18 @@ func TestRemoveLegacyLink(t *testing.T) {
 	assert.Check(t, err)
 
 	// Check both containers are still running.
-	inspSvr := ctr.Inspect(ctx, t, c, svrId)
+	inspSvr := testContainer.Inspect(ctx, t, c, svrId)
 	assert.Check(t, is.Equal(inspSvr.State.Running, true))
-	inspClient := ctr.Inspect(ctx, t, c, clientId)
+	inspClient := testContainer.Inspect(ctx, t, c, clientId)
 	assert.Check(t, is.Equal(inspClient.State.Running, true))
 
 	// Check the link's alias doesn't work.
-	res = ctr.ExecT(ctx, t, c, clientId, []string{"wget", "-T3", "http://" + svrName})
+	res = testContainer.ExecT(ctx, t, c, clientId, []string{"wget", "-T3", "http://" + svrName})
 	assert.Check(t, is.Contains(res.Stderr(), "bad address"))
 
 	// Check the icc=false rules now block access by address.
 	svrAddr := inspSvr.NetworkSettings.Networks["bridge"].IPAddress
-	res = ctr.ExecT(ctx, t, c, clientId, []string{"wget", "-T3", "http://" + svrAddr.String()})
+	res = testContainer.ExecT(ctx, t, c, clientId, []string{"wget", "-T3", "http://" + svrAddr.String()})
 	assert.Check(t, is.Contains(res.Stderr(), "download timed out"))
 }
 
@@ -969,27 +969,27 @@ func TestPortMappingRestore(t *testing.T) {
 	c := d.NewClientT(t)
 
 	const svrName = "svr"
-	cid := ctr.Run(ctx, t, c,
-		ctr.WithExposedPorts("80/tcp"),
+	cid := testContainer.Run(ctx, t, c,
+		testContainer.WithExposedPorts("80/tcp"),
 		// TODO(robmry): this test supplies an empty list of PortBindings.
 		// https://github.com/moby/moby/issues/51727 will break it.
-		ctr.WithPortMap(networktypes.PortMap{networktypes.MustParsePort("80/tcp"): {}}),
-		ctr.WithName(svrName),
-		ctr.WithRestartPolicy(containertypes.RestartPolicyUnlessStopped),
-		ctr.WithCmd("httpd", "-f"),
+		testContainer.WithPortMap(networktypes.PortMap{networktypes.MustParsePort("80/tcp"): {}}),
+		testContainer.WithName(svrName),
+		testContainer.WithRestartPolicy(containertypes.RestartPolicyUnlessStopped),
+		testContainer.WithCmd("httpd", "-f"),
 	)
-	defer func() { ctr.Remove(ctx, t, c, cid, client.ContainerRemoveOptions{Force: true}) }()
+	defer func() { testContainer.Remove(ctx, t, c, cid, client.ContainerRemoveOptions{Force: true}) }()
 
 	check := func() {
 		t.Helper()
-		insp := ctr.Inspect(ctx, t, c, cid)
+		insp := testContainer.Inspect(ctx, t, c, cid)
 		assert.Check(t, is.Equal(insp.State.Running, true))
 		if assert.Check(t, is.Contains(insp.NetworkSettings.Ports, networktypes.MustParsePort("80/tcp"))) &&
 			assert.Check(t, is.Len(insp.NetworkSettings.Ports[networktypes.MustParsePort("80/tcp")], 2)) {
 			hostPort := insp.NetworkSettings.Ports[networktypes.MustParsePort("80/tcp")][0].HostPort
-			res := ctr.RunAttach(ctx, t, c,
-				ctr.WithExtraHost("thehost:host-gateway"),
-				ctr.WithCmd("wget", "-T3", "http://"+net.JoinHostPort("thehost", hostPort)),
+			res := testContainer.RunAttach(ctx, t, c,
+				testContainer.WithExtraHost("thehost:host-gateway"),
+				testContainer.WithCmd("wget", "-T3", "http://"+net.JoinHostPort("thehost", hostPort)),
 			)
 			// 404 means the http request worked, but the http server had nothing to serve.
 			assert.Check(t, is.Contains(res.Stderr.String(), "404 Not Found"))
@@ -1248,9 +1248,9 @@ func TestEmptyPortBindingsBC(t *testing.T) {
 		assert.NilError(t, err)
 
 		// Create a container with an empty list of port bindings for container port 80/tcp.
-		config := ctr.NewTestConfig(ctr.WithCmd("top"),
-			ctr.WithExposedPorts("80/tcp"),
-			ctr.WithPortMap(networktypes.PortMap{networktypes.MustParsePort("80/tcp"): pbs}))
+		config := testContainer.NewTestConfig(testContainer.WithCmd("top"),
+			testContainer.WithExposedPorts("80/tcp"),
+			testContainer.WithPortMap(networktypes.PortMap{networktypes.MustParsePort("80/tcp"): pbs}))
 		c, err := apiClient.ContainerCreate(ctx, client.ContainerCreateOptions{
 			Config:           config.Config,
 			HostConfig:       config.HostConfig,
@@ -1332,9 +1332,9 @@ func TestPortBindingBackfillingForOlderContainers(t *testing.T) {
 	// an empty list.
 	c := d.NewClientT(t)
 
-	cid := ctr.Create(ctx, t, c,
-		ctr.WithExposedPorts("80/tcp"),
-		ctr.WithPortMap(networktypes.PortMap{networktypes.MustParsePort("80/tcp"): {}}))
+	cid := testContainer.Create(ctx, t, c,
+		testContainer.WithExposedPorts("80/tcp"),
+		testContainer.WithPortMap(networktypes.PortMap{networktypes.MustParsePort("80/tcp"): {}}))
 	defer c.ContainerRemove(ctx, cid, client.ContainerRemoveOptions{Force: true})
 
 	// Stop the daemon to safely tamper with the on-disk state.
@@ -1349,7 +1349,7 @@ func TestPortBindingBackfillingForOlderContainers(t *testing.T) {
 	// Restart the daemon — it should backfill the empty port binding slice.
 	d.StartWithBusybox(ctx, t)
 
-	inspect := ctr.Inspect(ctx, t, c, cid)
+	inspect := testContainer.Inspect(ctx, t, c, cid)
 
 	expMappings := networktypes.PortMap{networktypes.MustParsePort("80/tcp"): {
 		{}, // An empty PortBinding is backfilled
@@ -1436,7 +1436,7 @@ func TestBridgeIPAMStatus(t *testing.T) {
 
 		func() {
 			// From IPRange pool: both counters should be changed by 1
-			id := ctr.Run(ctx, t, c, ctr.WithNetworkMode(netName))
+			id := testContainer.Run(ctx, t, c, testContainer.WithNetworkMode(netName))
 			defer c.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true})
 
 			checkSubnets(netName, map[netip.Prefix]networktypes.SubnetStatus{
@@ -1451,10 +1451,10 @@ func TestBridgeIPAMStatus(t *testing.T) {
 			})
 
 			// Out of IPRange pools: subnet counter should be changed by 1
-			id = ctr.Run(ctx, t, c,
-				ctr.WithNetworkMode(netName),
-				ctr.WithIPv4(netName, prefIPv4OutOfRange),
-				ctr.WithIPv6(netName, prefIPv6OutOfRange),
+			id = testContainer.Run(ctx, t, c,
+				testContainer.WithNetworkMode(netName),
+				testContainer.WithIPv4(netName, prefIPv4OutOfRange),
+				testContainer.WithIPv6(netName, prefIPv6OutOfRange),
 			)
 			defer c.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true})
 
@@ -1534,15 +1534,15 @@ func TestJoinError(t *testing.T) {
 	network.CreateNoError(ctx, t, c, extNet)
 	defer network.RemoveNoError(ctx, t, c, extNet)
 
-	cid := ctr.Run(ctx, t, c,
-		ctr.WithNetworkMode(intNet),
-		ctr.WithPrivileged(true),
+	cid := testContainer.Run(ctx, t, c,
+		testContainer.WithNetworkMode(intNet),
+		testContainer.WithPrivileged(true),
 	)
 	defer c.ContainerRemove(ctx, cid, client.ContainerRemoveOptions{Force: true})
 
 	// Add a default route to the container, so that connecting extNet will fail to
 	// set up its own default route.
-	res := ctr.ExecT(ctx, t, c, cid, []string{"ip", "route", "add", "default", "via", gwAddr})
+	res := testContainer.ExecT(ctx, t, c, cid, []string{"ip", "route", "add", "default", "via", gwAddr})
 	assert.Equal(t, res.ExitCode, 0)
 
 	// Expect an error when connecting extNet.
@@ -1552,7 +1552,7 @@ func TestJoinError(t *testing.T) {
 	assert.Check(t, is.ErrorContains(err, "failed to set gateway: file exists"))
 
 	// Only intNet should show up in container inspect.
-	ctrInsp := ctr.Inspect(ctx, t, c, cid)
+	ctrInsp := testContainer.Inspect(ctx, t, c, cid)
 	assert.Check(t, is.Len(ctrInsp.NetworkSettings.Networks, 1))
 	assert.Check(t, is.Contains(ctrInsp.NetworkSettings.Networks, intNet))
 
@@ -1562,13 +1562,13 @@ func TestJoinError(t *testing.T) {
 	assert.Check(t, is.Len(extNetInsp.Network.Containers, 0))
 
 	// The container should have an eth0, but no eth1.
-	res = ctr.ExecT(ctx, t, c, cid, []string{"ip", "link", "show", "eth0"})
+	res = testContainer.ExecT(ctx, t, c, cid, []string{"ip", "link", "show", "eth0"})
 	assert.Check(t, is.Equal(res.ExitCode, 0), "container should have an eth0")
-	res = ctr.ExecT(ctx, t, c, cid, []string{"ip", "link", "show", "eth1"})
+	res = testContainer.ExecT(ctx, t, c, cid, []string{"ip", "link", "show", "eth1"})
 	assert.Check(t, is.Contains(res.Stderr(), "can't find device"), "container should not have an eth1")
 
 	// Remove the dodgy route.
-	res = ctr.ExecT(ctx, t, c, cid, []string{"ip", "route", "del", "default", "via", gwAddr})
+	res = testContainer.ExecT(ctx, t, c, cid, []string{"ip", "route", "del", "default", "via", gwAddr})
 	assert.Equal(t, res.ExitCode, 0)
 
 	// Check network connect now succeeds.
@@ -1576,16 +1576,16 @@ func TestJoinError(t *testing.T) {
 		Container: cid,
 	})
 	assert.Check(t, err)
-	ctrInsp = ctr.Inspect(ctx, t, c, cid)
+	ctrInsp = testContainer.Inspect(ctx, t, c, cid)
 	assert.Check(t, is.Len(ctrInsp.NetworkSettings.Networks, 2))
 	assert.Check(t, is.Contains(ctrInsp.NetworkSettings.Networks, intNet))
 	assert.Check(t, is.Contains(ctrInsp.NetworkSettings.Networks, extNet))
 	extNetInsp, err = c.NetworkInspect(ctx, extNet, client.NetworkInspectOptions{})
 	assert.Check(t, err)
 	assert.Check(t, is.Len(extNetInsp.Network.Containers, 1))
-	res = ctr.ExecT(ctx, t, c, cid, []string{"ip", "link", "show", "eth0"})
+	res = testContainer.ExecT(ctx, t, c, cid, []string{"ip", "link", "show", "eth0"})
 	assert.Check(t, is.Equal(res.ExitCode, 0), "container should have an eth0")
-	res = ctr.ExecT(ctx, t, c, cid, []string{"ip", "link", "show", "eth1"})
+	res = testContainer.ExecT(ctx, t, c, cid, []string{"ip", "link", "show", "eth1"})
 	assert.Check(t, is.Equal(res.ExitCode, 0), "container should have an eth1")
 }
 
@@ -1606,13 +1606,13 @@ func TestEndpointCreateErrorRollback(t *testing.T) {
 	defer network.RemoveNoError(ctx, t, c, netName)
 
 	// Hold the static address, so that connecting another container to it fails.
-	holderID := ctr.Run(ctx, t, c,
-		ctr.WithNetworkMode(netName),
-		ctr.WithIPv4(netName, staticIP),
+	holderID := testContainer.Run(ctx, t, c,
+		testContainer.WithNetworkMode(netName),
+		testContainer.WithIPv4(netName, staticIP),
 	)
 	defer c.ContainerRemove(ctx, holderID, client.ContainerRemoveOptions{Force: true})
 
-	cid := ctr.Run(ctx, t, c)
+	cid := testContainer.Run(ctx, t, c)
 	defer c.ContainerRemove(ctx, cid, client.ContainerRemoveOptions{Force: true})
 
 	_, err := c.NetworkConnect(ctx, netName, client.NetworkConnectOptions{
@@ -1626,14 +1626,14 @@ func TestEndpointCreateErrorRollback(t *testing.T) {
 	assert.Check(t, is.ErrorContains(err, "Address already in use"))
 
 	// Only the default bridge network should show up in container inspect.
-	ctrInsp := ctr.Inspect(ctx, t, c, cid)
+	ctrInsp := testContainer.Inspect(ctx, t, c, cid)
 	assert.Check(t, is.Len(ctrInsp.NetworkSettings.Networks, 1))
 	assert.Check(t, is.Contains(ctrInsp.NetworkSettings.Networks, "bridge"))
 
 	// Restarting would fail if the failed network config had been kept.
 	_, err = c.ContainerRestart(ctx, cid, client.ContainerRestartOptions{})
 	assert.NilError(t, err)
-	ctrInsp = ctr.Inspect(ctx, t, c, cid)
+	ctrInsp = testContainer.Inspect(ctx, t, c, cid)
 	assert.Check(t, is.Equal(ctrInsp.State.Running, true))
 	assert.Check(t, is.Len(ctrInsp.NetworkSettings.Networks, 1))
 }
