@@ -9,6 +9,7 @@ import (
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
+	testContainer "github.com/moby/moby/v2/integration/internal/container"
 	systemutil "github.com/moby/moby/v2/integration/internal/system"
 	"github.com/moby/moby/v2/internal/testutil"
 	"github.com/moby/moby/v2/internal/testutil/daemon"
@@ -84,6 +85,30 @@ func TestAttachRejectsInvalidDetachKeys(t *testing.T) {
 	})
 	assert.Check(t, is.ErrorType(err, cerrdefs.IsInvalidArgument))
 	assert.Check(t, is.ErrorContains(err, "Invalid detach keys"))
+}
+
+// TestAttachPausedContainer verifies that the daemon refuses to attach to a
+// paused container, and reports a conflict with an explanatory message.
+//
+// The CLI has its own client-side guard for this with a different message, so
+// the equivalent integration-cli test never exercised the daemon's check.
+func TestAttachPausedContainer(t *testing.T) {
+	skip.If(t, !testEnv.IsPausable(), "daemon does not support pausing containers")
+
+	ctx := setupTest(t)
+	apiClient := testEnv.APIClient()
+
+	cID := testContainer.Run(ctx, t, apiClient)
+
+	_, err := apiClient.ContainerPause(ctx, cID, client.ContainerPauseOptions{})
+	assert.NilError(t, err)
+
+	_, err = apiClient.ContainerAttach(ctx, cID, client.ContainerAttachOptions{
+		Stdout: true,
+		Stderr: true,
+	})
+	assert.Check(t, is.ErrorType(err, cerrdefs.IsConflict))
+	assert.Check(t, is.ErrorContains(err, "is paused, unpause the container before attach"))
 }
 
 // Regression test for #37182
