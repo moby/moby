@@ -3286,6 +3286,9 @@ definitions:
               - "updating"
               - "paused"
               - "completed"
+              - "rollback_started"
+              - "rollback_paused"
+              - "rollback_completed"
           StartedAt:
             type: "string"
             format: "dateTime"
