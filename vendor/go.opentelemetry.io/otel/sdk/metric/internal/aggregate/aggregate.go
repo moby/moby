@@ -18,6 +18,12 @@ var now = time.Now
 // Measure receives measurements to be aggregated.
 type Measure[N int64 | float64] func(context.Context, N, attribute.Set)
 
+// BoundMeasure receives measurements for a bound attribute set.
+type BoundMeasure[N int64 | float64] func(context.Context, N)
+
+// Binder binds an attribute set to a BoundMeasure.
+type Binder[N int64 | float64] func(attribute.Set) BoundMeasure[N]
+
 // ComputeAggregation stores the aggregate of measurements into dest and
 // returns the number of aggregate data-points output.
 type ComputeAggregation func(dest *metricdata.Aggregation) int
@@ -68,6 +74,20 @@ func (b Builder[N]) filter(f fltrMeasure[N]) Measure[N] {
 	}
 	return func(ctx context.Context, n N, a attribute.Set) {
 		f(ctx, n, newLazyFilteredAttributes(a, nil))
+	}
+}
+
+type fltrBind[N int64 | float64] func(lazy lazyFilteredAttributes) BoundMeasure[N]
+
+func (b Builder[N]) bind(f fltrBind[N]) Binder[N] {
+	if b.Filter != nil {
+		fltr := b.Filter // Copy to make it immutable after assignment.
+		return func(a attribute.Set) BoundMeasure[N] {
+			return f(newLazyFilteredAttributes(a, fltr))
+		}
+	}
+	return func(a attribute.Set) BoundMeasure[N] {
+		return f(newLazyFilteredAttributes(a, nil))
 	}
 }
 
@@ -142,12 +162,20 @@ func (b Builder[N]) ExponentialBucketHistogram(
 	maxSize, maxScale int32,
 	noMinMax, noSum bool,
 ) (Measure[N], ComputeAggregation) {
-	h := newExponentialHistogram[N](maxSize, maxScale, noMinMax, noSum, b.AggregationLimit, b.resFunc())
 	switch b.Temporality {
 	case metricdata.DeltaTemporality:
-		return b.filter(h.measure), h.delta
+		h := newDeltaExpoHistogram[N](maxSize, maxScale, noMinMax, noSum, b.AggregationLimit, b.resFunc())
+		return b.filter(h.measure), h.collect
 	default:
-		return b.filter(h.measure), h.cumulative
+		measure, collect := newCumulativeExpoHistogram[N](
+			maxSize,
+			maxScale,
+			noMinMax,
+			noSum,
+			b.AggregationLimit,
+			b.resFunc(),
+		)
+		return b.filter(measure), collect
 	}
 }
 
