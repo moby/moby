@@ -9,12 +9,14 @@ package otlpconfig
 
 import (
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"path"
 	"strings"
 	"time"
+	"unicode"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/backoff"
@@ -22,6 +24,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/encoding/gzip"
 
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp/internal/retry"
 	"go.opentelemetry.io/otel/internal/global"
@@ -59,6 +62,7 @@ type (
 		MaxResponseSize int64
 		Timeout         time.Duration
 		URLPath         string
+		URLRawPath      string
 
 		// gRPC configurations
 		GRPCCredentials credentials.TransportCredentials
@@ -102,7 +106,6 @@ func NewHTTPConfig(opts ...HTTPOption) Config {
 	for _, opt := range opts {
 		cfg = opt.ApplyHTTPOption(cfg)
 	}
-	cfg.Traces.URLPath = cleanPath(cfg.Traces.URLPath, DefaultTracesPath)
 	return cfg
 }
 
@@ -297,15 +300,16 @@ func WithEndpointURL(v string) GenericOption {
 	return newGenericOption(func(cfg Config) Config {
 		u, err := url.Parse(v)
 		if err != nil {
-			global.Error(err, "otlptrace: parse endpoint url", "url", v)
+			global.Error(errors.New("invalid URL"), "otlptrace: parse endpoint url")
 			return cfg
 		}
 
 		cfg.Traces.Endpoint = u.Host
 		cfg.Traces.URLPath = u.Path
+		cfg.Traces.URLRawPath = u.RawPath
 		if cfg.Traces.URLPath == "" {
-			// For HTTP exporters, a URL without a path targets the root path. Set it explicitly so the default signal
-			// path is not appended by cleanPath. (URLPath is ignored by gRPC exporters.)
+			// For HTTP exporters, a URL without a path targets the root path.
+			// URLPath is ignored by gRPC exporters.
 			cfg.Traces.URLPath = "/"
 		}
 		cfg.Traces.Insecure = u.Scheme != "https"
@@ -324,7 +328,11 @@ func WithCompression(compression Compression) GenericOption {
 
 // WithURLPath configures the URL path the exporter sends requests to.
 func WithURLPath(urlPath string) GenericOption {
-	return newGenericOption(func(cfg Config) Config {
+	return newSplitOption(func(cfg Config) Config {
+		cfg.Traces.URLPath = cleanPath(urlPath, DefaultTracesPath)
+		cfg.Traces.URLRawPath = ""
+		return cfg
+	}, func(cfg Config) Config {
 		cfg.Traces.URLPath = urlPath
 		return cfg
 	})
@@ -371,9 +379,46 @@ func WithSecure() GenericOption {
 // WithHeaders configures headers sent with every export request.
 func WithHeaders(headers map[string]string) GenericOption {
 	return newGenericOption(func(cfg Config) Config {
-		cfg.Traces.Headers = headers
+		cfg.Traces.Headers = validHeaders(headers)
 		return cfg
 	})
+}
+
+// validHeaders returns headers without entries whose keys are invalid for this
+// exporter. Each dropped entry is reported without its key, which may have
+// been entered by mistake as a credential.
+func validHeaders(headers map[string]string) map[string]string {
+	if headers == nil {
+		return nil
+	}
+	valid := make(map[string]string, len(headers))
+	for k, v := range headers {
+		if !isValidHeaderKey(k) {
+			otel.Handle(errors.New("invalid header key"))
+			continue
+		}
+		valid[k] = v
+	}
+	return valid
+}
+
+func isValidHeaderKey(key string) bool {
+	if key == "" {
+		return false
+	}
+	for _, c := range key {
+		if !isTokenChar(c) {
+			return false
+		}
+	}
+	return true
+}
+
+func isTokenChar(c rune) bool {
+	return c <= unicode.MaxASCII && (unicode.IsLetter(c) ||
+		unicode.IsDigit(c) ||
+		c == '!' || c == '#' || c == '$' || c == '%' || c == '&' || c == '\'' || c == '*' ||
+		c == '+' || c == '-' || c == '.' || c == '^' || c == '_' || c == '`' || c == '|' || c == '~')
 }
 
 // WithTimeout configures the max waiting time for the backend to process

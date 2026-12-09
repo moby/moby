@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	metricpb "go.opentelemetry.io/proto/otlp/metrics/v1"
+	metricpb "go.opentelemetry.io/proto/slim/otlp/metrics/v1"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -25,8 +25,8 @@ import (
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp/internal/x"
 	"go.opentelemetry.io/otel/internal/global"
 	"go.opentelemetry.io/otel/metric"
-	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
-	"go.opentelemetry.io/otel/semconv/v1.43.0/otelconv"
+	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
+	"go.opentelemetry.io/otel/semconv/v1.45.0/otelconv"
 )
 
 const (
@@ -152,7 +152,7 @@ func NewInstrumentation(id int64, endpoint string) (*Instrumentation, error) {
 	}
 	i.exportedMetric = exportedMetric.Inst()
 
-	opDuration, e := otelconv.NewSDKExporterOperationDuration(m)
+	opDuration, e := otelconv.NewSDKExporterOperationDuration(m, metric.WithExplicitBucketBoundaries())
 	if e != nil {
 		e = fmt.Errorf("failed to create operation duration metric: %w", e)
 		err = errors.Join(err, e)
@@ -174,7 +174,7 @@ func BaseAttrs(id int64, endpoint string) []attribute.KeyValue {
 	host, port, err := parseEndpoint(endpoint)
 	if err != nil || (host == "" && port < 0) {
 		if err != nil {
-			global.Debug("failed to parse endpoint", "endpoint", endpoint, "error", err)
+			global.Debug("failed to parse endpoint")
 		}
 		return []attribute.KeyValue{
 			semconv.OTelComponentName(ComponentName(id)),

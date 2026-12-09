@@ -29,7 +29,7 @@ func ResourceMetrics(rm *metricdata.ResourceMetrics) (*mpb.ResourceMetrics, erro
 			Attributes: AttrIter(rm.Resource.Iter()),
 		},
 		ScopeMetrics: sms,
-		SchemaUrl:    rm.Resource.SchemaURL(),
+		SchemaUrl:    validUTF8(rm.Resource.SchemaURL()),
 	}, err
 }
 
@@ -47,12 +47,12 @@ func ScopeMetrics(sms []metricdata.ScopeMetrics) ([]*mpb.ScopeMetrics, error) {
 
 		out = append(out, &mpb.ScopeMetrics{
 			Scope: &cpb.InstrumentationScope{
-				Name:       sm.Scope.Name,
-				Version:    sm.Scope.Version,
+				Name:       validUTF8(sm.Scope.Name),
+				Version:    validUTF8(sm.Scope.Version),
 				Attributes: AttrIter(sm.Scope.Attributes.Iter()),
 			},
 			Metrics:   ms,
-			SchemaUrl: sm.Scope.SchemaURL,
+			SchemaUrl: validUTF8(sm.Scope.SchemaURL),
 		})
 	}
 	return out, errs.errOrNil()
@@ -79,9 +79,9 @@ func Metrics(ms []metricdata.Metrics) ([]*mpb.Metric, error) {
 func metric(m metricdata.Metrics) (*mpb.Metric, error) {
 	var err error
 	out := &mpb.Metric{
-		Name:        m.Name,
-		Description: m.Description,
-		Unit:        m.Unit,
+		Name:        validUTF8(m.Name),
+		Description: validUTF8(m.Description),
+		Unit:        validUTF8(m.Unit),
 	}
 	switch a := m.Data.(type) {
 	case metricdata.Gauge[int64]:

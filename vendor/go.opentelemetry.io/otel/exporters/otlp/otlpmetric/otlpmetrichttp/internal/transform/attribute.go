@@ -7,7 +7,7 @@
 package transform
 
 import (
-	cpb "go.opentelemetry.io/proto/otlp/common/v1"
+	cpb "go.opentelemetry.io/proto/slim/otlp/common/v1"
 
 	"go.opentelemetry.io/otel/attribute"
 )
@@ -41,7 +41,7 @@ func KeyValues(attrs []attribute.KeyValue) []*cpb.KeyValue {
 
 // KeyValue transforms an attribute KeyValue into an OTLP key-value.
 func KeyValue(kv attribute.KeyValue) *cpb.KeyValue {
-	return &cpb.KeyValue{Key: string(kv.Key), Value: Value(kv.Value)}
+	return &cpb.KeyValue{Key: validUTF8(string(kv.Key)), Value: Value(kv.Value)}
 }
 
 // Value transforms an attribute Value into an OTLP AnyValue.
@@ -79,9 +79,7 @@ func Value(v attribute.Value) *cpb.AnyValue {
 			},
 		}
 	case attribute.STRING:
-		av.Value = &cpb.AnyValue_StringValue{
-			StringValue: v.AsString(),
-		}
+		setString(av, v.AsString())
 	case attribute.BYTESLICE:
 		av.Value = &cpb.AnyValue_BytesValue{
 			BytesValue: v.AsByteSlice(),
@@ -151,12 +149,10 @@ func float64SliceValues(vals []float64) []*cpb.AnyValue {
 
 func stringSliceValues(vals []string) []*cpb.AnyValue {
 	converted := make([]*cpb.AnyValue, len(vals))
+	backing := make([]cpb.AnyValue, len(vals))
 	for i, v := range vals {
-		converted[i] = &cpb.AnyValue{
-			Value: &cpb.AnyValue_StringValue{
-				StringValue: v,
-			},
-		}
+		setString(&backing[i], v)
+		converted[i] = &backing[i]
 	}
 	return converted
 }

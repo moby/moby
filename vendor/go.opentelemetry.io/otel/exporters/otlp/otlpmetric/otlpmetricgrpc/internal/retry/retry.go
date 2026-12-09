@@ -14,7 +14,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/cenkalti/backoff/v5"
+	"github.com/cenkalti/backoff/v7"
+
+	"go.opentelemetry.io/otel/internal/global"
 )
 
 // DefaultConfig is the recommended default configuration.
@@ -92,6 +94,8 @@ func (c Config) RequestFunc(evaluate EvaluateFunc) RequestFunc {
 				return err
 			}
 
+			global.Debug("retryable error", "error", err)
+
 			// Check if context is canceled before attempting to wait and retry.
 			if ctx.Err() != nil {
 				return fmt.Errorf("%w: %w", context.Cause(ctx), err)
@@ -106,7 +110,8 @@ func (c Config) RequestFunc(evaluate EvaluateFunc) RequestFunc {
 			delay := max(throttle, bOff)
 
 			elapsed := time.Since(startTime)
-			if maxElapsedTime != 0 && elapsed+throttle > maxElapsedTime {
+			// Compare with the remaining budget to avoid overflowing elapsed+delay.
+			if maxElapsedTime != 0 && delay > maxElapsedTime-elapsed {
 				return fmt.Errorf("max retry time would elapse: %w", err)
 			}
 

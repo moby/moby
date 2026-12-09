@@ -296,6 +296,9 @@ func (fn loggerProviderOptionFunc) apply(c providerConfig) providerConfig {
 // represents the entity producing telemetry and is associated with all Loggers
 // the LoggerProvider will create.
 //
+// Resource res is merged onto [resource.Environment] according to
+// [resource.Merge], where res takes precedence.
+//
 // By default, if this Option is not used, the default Resource from the
 // go.opentelemetry.io/otel/sdk/resource package will be used.
 func WithResource(res *resource.Resource) LoggerProviderOption {
@@ -310,6 +313,7 @@ func WithResource(res *resource.Resource) LoggerProviderOption {
 }
 
 // WithProcessor associates a Processor with a LoggerProvider.
+// If processor is nil, this option has no effect.
 //
 // By default, if this option is not used, the LoggerProvider will perform no
 // operations; no data will be exported without a processor.
@@ -322,7 +326,9 @@ func WithResource(res *resource.Resource) LoggerProviderOption {
 // synchronously export log records.
 func WithProcessor(processor Processor) LoggerProviderOption {
 	return loggerProviderOptionFunc(func(cfg providerConfig) providerConfig {
-		cfg.processors = append(cfg.processors, processor)
+		if processor != nil {
+			cfg.processors = append(cfg.processors, processor)
+		}
 		return cfg
 	})
 }

@@ -9,6 +9,7 @@ package oconf
 
 import (
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -22,6 +23,8 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/encoding/gzip"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc/internal/grpcendpoint"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc/internal/retry"
 	"go.opentelemetry.io/otel/internal/global"
 	"go.opentelemetry.io/otel/sdk/metric"
@@ -61,6 +64,7 @@ type (
 		MaxRequestSize int
 		Timeout        time.Duration
 		URLPath        string
+		URLRawPath     string
 
 		TemporalitySelector metric.TemporalitySelector
 		AggregationSelector metric.AggregationSelector
@@ -108,7 +112,6 @@ func NewHTTPConfig(opts ...HTTPOption) Config {
 	for _, opt := range opts {
 		cfg = opt.ApplyHTTPOption(cfg)
 	}
-	cfg.Metrics.URLPath = cleanPath(cfg.Metrics.URLPath, DefaultMetricsPath)
 	return cfg
 }
 
@@ -301,24 +304,38 @@ func WithEndpoint(endpoint string) GenericOption {
 // WithEndpointURL configures the metrics scheme, host, port, and path; the
 // provided value should resemble "https://example.com:4318/v1/metrics".
 func WithEndpointURL(v string) GenericOption {
-	return newGenericOption(func(cfg Config) Config {
-		u, err := url.Parse(v)
-		if err != nil {
-			global.Error(err, "otlpmetric: parse endpoint url", "url", v)
-			return cfg
-		}
+	u, err := url.Parse(v)
+	if err != nil {
+		global.Error(errors.New("invalid URL"), "otlpmetric: parse endpoint url")
+		return newGenericOption(func(cfg Config) Config { return cfg })
+	}
 
+	httpFn := func(cfg Config) Config {
 		cfg.Metrics.Endpoint = u.Host
 		cfg.Metrics.URLPath = u.Path
+		cfg.Metrics.URLRawPath = u.RawPath
 		if cfg.Metrics.URLPath == "" {
-			// For HTTP exporters, a URL without a path targets the root path. Set it explicitly so the default signal
-			// path is not appended by cleanPath. (URLPath is ignored by gRPC exporters.)
+			// For HTTP exporters, a URL without a path targets the root path.
+			// URLPath is ignored by gRPC exporters.
 			cfg.Metrics.URLPath = "/"
 		}
 		cfg.Metrics.Insecure = u.Scheme != "https"
 
 		return cfg
-	})
+	}
+	grpcFn := func(cfg Config) Config {
+		cfg.Metrics.Endpoint = grpcendpoint.Target(u)
+		cfg.Metrics.URLPath = u.Path
+		cfg.Metrics.URLRawPath = u.RawPath
+		if cfg.Metrics.URLPath == "" {
+			cfg.Metrics.URLPath = "/"
+		}
+		if insecureTransport, ok := grpcendpoint.Insecure(u); ok {
+			cfg.Metrics.Insecure = insecureTransport
+		}
+		return cfg
+	}
+	return newSplitOption(httpFn, grpcFn)
 }
 
 // WithCompression configures the compression used for exports.
@@ -331,7 +348,11 @@ func WithCompression(compression Compression) GenericOption {
 
 // WithURLPath configures the URL path the exporter sends requests to.
 func WithURLPath(urlPath string) GenericOption {
-	return newGenericOption(func(cfg Config) Config {
+	return newSplitOption(func(cfg Config) Config {
+		cfg.Metrics.URLPath = cleanPath(urlPath, DefaultMetricsPath)
+		cfg.Metrics.URLRawPath = ""
+		return cfg
+	}, func(cfg Config) Config {
 		cfg.Metrics.URLPath = urlPath
 		return cfg
 	})
@@ -378,9 +399,42 @@ func WithSecure() GenericOption {
 // WithHeaders configures headers sent with every export request.
 func WithHeaders(headers map[string]string) GenericOption {
 	return newGenericOption(func(cfg Config) Config {
-		cfg.Metrics.Headers = headers
+		cfg.Metrics.Headers = validHeaders(headers)
 		return cfg
 	})
+}
+
+// validHeaders returns headers without entries whose keys are invalid for this
+// exporter. Each dropped entry is reported without its key, which may have
+// been entered by mistake as a credential.
+func validHeaders(headers map[string]string) map[string]string {
+	if headers == nil {
+		return nil
+	}
+	valid := make(map[string]string, len(headers))
+	for k, v := range headers {
+		if !isValidHeaderKey(k) {
+			otel.Handle(errors.New("invalid header key"))
+			continue
+		}
+		valid[k] = v
+	}
+	return valid
+}
+
+func isValidHeaderKey(key string) bool {
+	if key == "" {
+		return false
+	}
+	// gRPC lowercases ASCII metadata keys and only accepts [0-9a-z-_.] in them.
+	// Validate the original key: Unicode lowercasing can map a non-ASCII
+	// character to an accepted ASCII one.
+	for _, c := range key {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' && c != '_' && c != '.' {
+			return false
+		}
+	}
+	return true
 }
 
 // WithTimeout configures the max waiting time for the backend to process

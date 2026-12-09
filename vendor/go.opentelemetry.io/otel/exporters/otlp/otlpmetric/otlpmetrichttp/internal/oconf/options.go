@@ -9,19 +9,16 @@ package oconf
 
 import (
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"path"
 	"strings"
 	"time"
+	"unicode"
 
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/backoff"
-	"google.golang.org/grpc/credentials"
-	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/encoding/gzip"
-
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp/internal/retry"
 	"go.opentelemetry.io/otel/internal/global"
 	"go.opentelemetry.io/otel/sdk/metric"
@@ -65,12 +62,10 @@ type (
 		MaxResponseSize int64
 		Timeout         time.Duration
 		URLPath         string
+		URLRawPath      string
 
 		TemporalitySelector metric.TemporalitySelector
 		AggregationSelector metric.AggregationSelector
-
-		// gRPC configurations
-		GRPCCredentials credentials.TransportCredentials
 
 		// HTTP configurations
 		Proxy      HTTPTransportProxyFunc
@@ -83,12 +78,6 @@ type (
 		Metrics SignalConfig
 
 		RetryConfig retry.Config
-
-		// gRPC configurations
-		ReconnectionPeriod time.Duration
-		ServiceConfig      string
-		DialOptions        []grpc.DialOption
-		GRPCConn           *grpc.ClientConn
 	}
 )
 
@@ -113,7 +102,6 @@ func NewHTTPConfig(opts ...HTTPOption) Config {
 	for _, opt := range opts {
 		cfg = opt.ApplyHTTPOption(cfg)
 	}
-	cfg.Metrics.URLPath = cleanPath(cfg.Metrics.URLPath, DefaultMetricsPath)
 	return cfg
 }
 
@@ -128,61 +116,6 @@ func cleanPath(urlPath, defaultPath string) string {
 		tmp = "/" + tmp
 	}
 	return tmp
-}
-
-// NewGRPCConfig returns a new Config with all settings applied from opts and
-// any unset setting using the default gRPC config values.
-func NewGRPCConfig(opts ...GRPCOption) Config {
-	cfg := Config{
-		Metrics: SignalConfig{
-			Endpoint:       fmt.Sprintf("%s:%d", DefaultCollectorHost, DefaultCollectorGRPCPort),
-			URLPath:        DefaultMetricsPath,
-			Compression:    NoCompression,
-			MaxRequestSize: DefaultMaxRequestSize,
-			Timeout:        DefaultTimeout,
-
-			TemporalitySelector: metric.DefaultTemporalitySelector,
-			AggregationSelector: metric.DefaultAggregationSelector,
-		},
-		RetryConfig: retry.DefaultConfig,
-	}
-	cfg = ApplyGRPCEnvConfigs(cfg)
-	for _, opt := range opts {
-		cfg = opt.ApplyGRPCOption(cfg)
-	}
-
-	// dialOptsPrefix holds the internally computed defaults. It is prepended
-	// to cfg.DialOptions so that a raw grpc.DialOption supplied via WithDialOption
-	// always takes precedence: grpc.DialOption values are opaque closures, so this code has no way to
-	// detect a conflicting user-supplied option and defer to it instead.
-	var dialOptsPrefix []grpc.DialOption
-	if cfg.ServiceConfig != "" {
-		dialOptsPrefix = append(dialOptsPrefix, grpc.WithDefaultServiceConfig(cfg.ServiceConfig))
-	}
-	// Prioritize GRPCCredentials over Insecure (passing both is an error).
-	if cfg.Metrics.GRPCCredentials != nil { //nolint:gocritic // if-else is clearer than switch
-		dialOptsPrefix = append(dialOptsPrefix, grpc.WithTransportCredentials(cfg.Metrics.GRPCCredentials))
-	} else if cfg.Metrics.Insecure {
-		dialOptsPrefix = append(dialOptsPrefix, grpc.WithTransportCredentials(insecure.NewCredentials()))
-	} else {
-		// Default to using the host's root CA.
-		creds := credentials.NewTLS(nil)
-		cfg.Metrics.GRPCCredentials = creds
-		dialOptsPrefix = append(dialOptsPrefix, grpc.WithTransportCredentials(creds))
-	}
-	if cfg.Metrics.Compression == GzipCompression {
-		dialOptsPrefix = append(dialOptsPrefix, grpc.WithDefaultCallOptions(grpc.UseCompressor(gzip.Name)))
-	}
-	if cfg.ReconnectionPeriod != 0 {
-		p := grpc.ConnectParams{
-			Backoff:           backoff.DefaultConfig,
-			MinConnectTimeout: cfg.ReconnectionPeriod,
-		}
-		dialOptsPrefix = append(dialOptsPrefix, grpc.WithConnectParams(p))
-	}
-	cfg.DialOptions = append(dialOptsPrefix, cfg.DialOptions...)
-
-	return cfg
 }
 
 type (
@@ -309,15 +242,16 @@ func WithEndpointURL(v string) GenericOption {
 	return newGenericOption(func(cfg Config) Config {
 		u, err := url.Parse(v)
 		if err != nil {
-			global.Error(err, "otlpmetric: parse endpoint url", "url", v)
+			global.Error(errors.New("invalid URL"), "otlpmetric: parse endpoint url")
 			return cfg
 		}
 
 		cfg.Metrics.Endpoint = u.Host
 		cfg.Metrics.URLPath = u.Path
+		cfg.Metrics.URLRawPath = u.RawPath
 		if cfg.Metrics.URLPath == "" {
-			// For HTTP exporters, a URL without a path targets the root path. Set it explicitly so the default signal
-			// path is not appended by cleanPath. (URLPath is ignored by gRPC exporters.)
+			// For HTTP exporters, a URL without a path targets the root path.
+			// URLPath is ignored by gRPC exporters.
 			cfg.Metrics.URLPath = "/"
 		}
 		cfg.Metrics.Insecure = u.Scheme != "https"
@@ -336,7 +270,11 @@ func WithCompression(compression Compression) GenericOption {
 
 // WithURLPath configures the URL path the exporter sends requests to.
 func WithURLPath(urlPath string) GenericOption {
-	return newGenericOption(func(cfg Config) Config {
+	return newSplitOption(func(cfg Config) Config {
+		cfg.Metrics.URLPath = cleanPath(urlPath, DefaultMetricsPath)
+		cfg.Metrics.URLRawPath = ""
+		return cfg
+	}, func(cfg Config) Config {
 		cfg.Metrics.URLPath = urlPath
 		return cfg
 	})
@@ -353,11 +291,8 @@ func WithRetry(rc retry.Config) GenericOption {
 // WithTLSClientConfig configures the TLS configuration used by the
 // exporter's client.
 func WithTLSClientConfig(tlsCfg *tls.Config) GenericOption {
-	return newSplitOption(func(cfg Config) Config {
+	return newGenericOption(func(cfg Config) Config {
 		cfg.Metrics.TLSCfg = tlsCfg.Clone()
-		return cfg
-	}, func(cfg Config) Config {
-		cfg.Metrics.GRPCCredentials = credentials.NewTLS(tlsCfg)
 		return cfg
 	})
 }
@@ -383,9 +318,46 @@ func WithSecure() GenericOption {
 // WithHeaders configures headers sent with every export request.
 func WithHeaders(headers map[string]string) GenericOption {
 	return newGenericOption(func(cfg Config) Config {
-		cfg.Metrics.Headers = headers
+		cfg.Metrics.Headers = validHeaders(headers)
 		return cfg
 	})
+}
+
+// validHeaders returns headers without entries whose keys are invalid for this
+// exporter. Each dropped entry is reported without its key, which may have
+// been entered by mistake as a credential.
+func validHeaders(headers map[string]string) map[string]string {
+	if headers == nil {
+		return nil
+	}
+	valid := make(map[string]string, len(headers))
+	for k, v := range headers {
+		if !isValidHeaderKey(k) {
+			otel.Handle(errors.New("invalid header key"))
+			continue
+		}
+		valid[k] = v
+	}
+	return valid
+}
+
+func isValidHeaderKey(key string) bool {
+	if key == "" {
+		return false
+	}
+	for _, c := range key {
+		if !isTokenChar(c) {
+			return false
+		}
+	}
+	return true
+}
+
+func isTokenChar(c rune) bool {
+	return c <= unicode.MaxASCII && (unicode.IsLetter(c) ||
+		unicode.IsDigit(c) ||
+		c == '!' || c == '#' || c == '$' || c == '%' || c == '&' || c == '\'' || c == '*' ||
+		c == '+' || c == '-' || c == '.' || c == '^' || c == '_' || c == '`' || c == '|' || c == '~')
 }
 
 // WithTimeout configures the max waiting time for the backend to process
