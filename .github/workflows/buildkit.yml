@@ -83,6 +83,13 @@ jobs:
           - integration
     steps:
       -
+        name: Free Disk Space
+        run: |
+          set -euxo pipefail
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/local/.ghcup
+          df -h /
+      -
         name: Prepare
         run: |
           disabledFeatures="cache_backend_azblob,cache_backend_s3"
