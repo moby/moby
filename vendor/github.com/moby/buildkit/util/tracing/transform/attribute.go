@@ -26,7 +26,7 @@ func Attributes(attrs []*commonpb.KeyValue) []attribute.KeyValue {
 }
 
 func toValue(v *commonpb.AnyValue) attribute.Value {
-	switch vv := v.Value.(type) {
+	switch vv := v.GetValue().(type) {
 	case *commonpb.AnyValue_BoolValue:
 		return attribute.BoolValue(vv.BoolValue)
 	case *commonpb.AnyValue_IntValue:
@@ -36,7 +36,7 @@ func toValue(v *commonpb.AnyValue) attribute.Value {
 	case *commonpb.AnyValue_StringValue:
 		return attribute.StringValue(vv.StringValue)
 	case *commonpb.AnyValue_ArrayValue:
-		return arrayValues(vv.ArrayValue.Values)
+		return arrayValues(vv.ArrayValue.GetValues())
 	default:
 		return attribute.StringValue("INVALID")
 	}

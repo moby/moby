@@ -188,8 +188,13 @@ func (dw *RootDiskWriter) HandleChange(kind ChangeKind, p string, fi os.FileInfo
 		}
 	default:
 		isRegularFile = true
-		file, err := destRoot.OpenFile(newPath, os.O_CREATE|os.O_WRONLY, fi.Mode().Perm())
+		file, err := destRoot.OpenFile(newPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fi.Mode().Perm())
 		if err != nil {
+			if errors.Is(err, os.ErrExist) {
+				// newPath already exists, possibly as a symlink. Retry with a
+				// fresh staging name instead of following it.
+				return dw.HandleChange(kind, p, fi, nil)
+			}
 			return errors.Wrapf(err, "failed to create %s", newPath)
 		}
 		if dw.opt.SyncDataCb != nil {
