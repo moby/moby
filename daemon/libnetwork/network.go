@@ -1059,7 +1059,9 @@ func (n *Network) delete(force bool, rmLBEndpoint bool) error {
 	// reconstitute a load-balancer endpoint after removing it.
 
 	// Mark the network for deletion
+	n.mu.Lock()
 	n.inDelete = true
+	n.mu.Unlock()
 	if err = c.storeNetwork(context.TODO(), n); err != nil {
 		return fmt.Errorf("error marking network %s (%s) for deletion: %v", n.Name(), n.ID(), err)
 	}
@@ -1634,26 +1636,34 @@ func (n *Network) ipamRelease() {
 	n.ipamReleaseVersion(6, ipam)
 }
 
-func (n *Network) ipamReleaseVersion(ipVer int, ipam ipamapi.Ipam) {
-	var infoList *[]*IpamInfo
-
+// takeIPAMInfo returns the network's IpamInfo for ipVer and clears it.
+func (n *Network) takeIPAMInfo(ipVer int) []*IpamInfo {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	var l []*IpamInfo
 	switch ipVer {
 	case 4:
-		infoList = &n.ipamV4Info
+		l, n.ipamV4Info = n.ipamV4Info, nil
 	case 6:
-		infoList = &n.ipamV6Info
-	default:
+		l, n.ipamV6Info = n.ipamV6Info, nil
+	}
+	return l
+}
+
+func (n *Network) ipamReleaseVersion(ipVer int, ipam ipamapi.Ipam) {
+	if ipVer != 4 && ipVer != 6 {
 		log.G(context.TODO()).Warnf("incorrect ip version passed to ipam release: %d", ipVer)
 		return
 	}
 
-	if len(*infoList) == 0 {
+	infoList := n.takeIPAMInfo(ipVer)
+	if len(infoList) == 0 {
 		return
 	}
 
 	log.G(context.TODO()).Debugf("releasing IPv%d pools from network %s (%s)", ipVer, n.Name(), n.ID())
 
-	for _, d := range *infoList {
+	for _, d := range infoList {
 		if d.Gateway != nil {
 			// FIXME(robmry) - if an IPAM driver returned a gateway in Meta[netlabel.Gateway], and
 			// no user config overrode that address, it wasn't explicitly allocated so it shouldn't
@@ -1675,11 +1685,12 @@ func (n *Network) ipamReleaseVersion(ipVer int, ipam ipamapi.Ipam) {
 			log.G(context.TODO()).Warnf("Failed to release address pool %s on delete of network %s (%s): %v", d.PoolID, n.Name(), n.ID(), err)
 		}
 	}
-
-	*infoList = nil
 }
 
 func (n *Network) getIPInfo(ipVer int) []*IpamInfo {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
 	var info []*IpamInfo
 	switch ipVer {
 	case 4:
@@ -1690,13 +1701,14 @@ func (n *Network) getIPInfo(ipVer int) []*IpamInfo {
 		return nil
 	}
 	l := make([]*IpamInfo, 0, len(info))
-	n.mu.Lock()
 	l = append(l, info...)
-	n.mu.Unlock()
 	return l
 }
 
 func (n *Network) getIPData(ipVer int) []driverapi.IPAMData {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
 	var info []*IpamInfo
 	switch ipVer {
 	case 4:
@@ -1707,11 +1719,9 @@ func (n *Network) getIPData(ipVer int) []driverapi.IPAMData {
 		return nil
 	}
 	l := make([]driverapi.IPAMData, 0, len(info))
-	n.mu.Lock()
 	for _, d := range info {
 		l = append(l, d.IPAMData)
 	}
-	n.mu.Unlock()
 	return l
 }
 
@@ -1762,6 +1772,12 @@ func (n *Network) Scope() string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return n.scope
+}
+
+func (n *Network) isInDelete() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.inDelete
 }
 
 func (n *Network) IpamConfig() (ipamType string, ipamOptions map[string]string, ipamV4Config []*IpamConf, ipamV6Config []*IpamConf) {

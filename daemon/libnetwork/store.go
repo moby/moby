@@ -113,7 +113,7 @@ retry:
 
 func (c *Controller) networkCleanup() {
 	for _, n := range c.getNetworksFromStore(context.TODO()) {
-		if n.inDelete {
+		if n.isInDelete() {
 			log.G(context.TODO()).Infof("Removing stale network %s (%s)", n.Name(), n.ID())
 			if err := n.delete(true, true); err != nil {
 				log.G(context.TODO()).Debugf("Error while removing stale network: %v", err)

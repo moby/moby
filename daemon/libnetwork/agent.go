@@ -538,7 +538,10 @@ func (n *Network) Services() map[string]ServiceInfo {
 	// and return the tuple {ep ID, value}. value is a string that coveys
 	// relevant info about the endpoint.
 	if d, ok := d.(driverapi.TableWatcher); ok {
-		for _, table := range n.driverTables {
+		n.mu.Lock()
+		driverTables := slices.Clone(n.driverTables)
+		n.mu.Unlock()
+		for _, table := range driverTables {
 			if table.objType != driverapi.EndpointObject {
 				continue
 			}
@@ -590,7 +593,7 @@ func (n *Network) HasServiceAttachments() bool {
 // clusterAgent returns the cluster agent if the network is a swarm-scoped,
 // multi-host network.
 func (n *Network) clusterAgent() (agent *nwAgent, ok bool) {
-	if n.scope != scope.Swarm || !n.driverIsMultihost() {
+	if n.Scope() != scope.Swarm || !n.driverIsMultihost() {
 		return nil, false
 	}
 	a := n.controller.getAgent()
@@ -816,7 +819,10 @@ func disableServiceInNetworkDB(a *nwAgent, n *Network, ep *Endpoint) {
 }
 
 func (n *Network) addDriverWatches() {
-	if len(n.driverTables) == 0 {
+	n.mu.Lock()
+	driverTables := slices.Clone(n.driverTables)
+	n.mu.Unlock()
+	if len(driverTables) == 0 {
 		return
 	}
 	agent, ok := n.clusterAgent()
@@ -825,7 +831,7 @@ func (n *Network) addDriverWatches() {
 	}
 
 	c := n.controller
-	for _, table := range n.driverTables {
+	for _, table := range driverTables {
 		ch, cancel := agent.networkDB.Watch(table.name, n.ID())
 		agent.mu.Lock()
 		agent.driverCancelFuncs[n.ID()] = append(agent.driverCancelFuncs[n.ID()], cancel)
