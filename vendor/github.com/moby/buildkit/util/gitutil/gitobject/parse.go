@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"hash"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -98,7 +99,13 @@ func Parse(raw []byte) (*GitObject, error) {
 			}
 			continue
 		}
-		if isTag && (l == "-----BEGIN PGP SIGNATURE-----" || l == "-----BEGIN SSH SIGNATURE-----") {
+		if isTag && isSignatureStart(l) {
+			// Like git, only the last signature marker starts the signature.
+			// Anything before it, including earlier signature blocks, is
+			// part of the message and of the signed data.
+			messageLines = append(messageLines, sigLines...)
+			signedDataLines = append(signedDataLines, sigLines...)
+			sigLines = nil
 			messageDone = true
 		}
 		if messageDone {
@@ -136,6 +143,21 @@ func Parse(raw []byte) (*GitObject, error) {
 	}
 
 	return obj, nil
+}
+
+// signatureMarkers are the line prefixes git uses to find the start of a tag
+// signature (gpg-interface.c).
+var signatureMarkers = []string{
+	"-----BEGIN PGP SIGNATURE-----",
+	"-----BEGIN PGP MESSAGE-----",
+	"-----BEGIN SIGNED MESSAGE-----",
+	"-----BEGIN SSH SIGNATURE-----",
+}
+
+func isSignatureStart(l string) bool {
+	return slices.ContainsFunc(signatureMarkers, func(m string) bool {
+		return strings.HasPrefix(l, m)
+	})
 }
 
 func (obj *GitObject) Checksum(hashFunc func() hash.Hash) ([]byte, error) {

@@ -1124,6 +1124,19 @@ func (lbf *llbBridgeForwarder) Return(ctx context.Context, in *pb.ReturnRequest)
 	if in.Result == nil {
 		return nil, stack.Enable(status.Error(codes.InvalidArgument, "result is required"))
 	}
+	// Reject nil map values before any ref is cloned.
+	if res, ok := in.Result.Result.(*pb.Result_Refs); ok {
+		for k, ref := range res.Refs.GetRefs() {
+			if ref == nil {
+				return nil, stack.Enable(status.Errorf(codes.InvalidArgument, "invalid nil ref %q", k))
+			}
+		}
+	}
+	for k, pbAtts := range in.Result.Attestations {
+		if pbAtts == nil {
+			return nil, stack.Enable(status.Errorf(codes.InvalidArgument, "invalid nil attestations %q", k))
+		}
+	}
 	r := &frontend.Result{
 		Metadata: in.Result.Metadata,
 	}
