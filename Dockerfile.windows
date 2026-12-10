@@ -164,13 +164,16 @@ SHELL ["powershell", "-Command", "$ErrorActionPreference = 'Stop'; $ProgressPref
 ARG GO_VERSION=1.27.5
 
 # GOTESTSUM_VERSION is the version of gotest.tools/gotestsum to install.
+# renovate: datasource=github-tags depName=gotestyourself/gotestsum
 ARG GOTESTSUM_VERSION=v1.13.0
 
 # GOWINRES_VERSION is the version of go-winres to install.
+# renovate: datasource=github-tags depName=tc-hib/go-winres
 ARG GOWINRES_VERSION=v0.3.3
 
 # CONTAINERD_VERSION is the version of containerd to use for CI.
-ARG CONTAINERD_VERSION=v2.4.2
+# renovate: datasource=github-tags depName=containerd/containerd
+ARG CONTAINERD_VERSION=v2.4.3
 
 # Environment variable notes:
 #  - GO_VERSION must be consistent with 'Dockerfile' used by Linux.

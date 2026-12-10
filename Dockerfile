@@ -128,6 +128,7 @@ FROM delve-${DELVE_SUPPORTED} AS delve
 
 FROM base AS gowinres
 # GOWINRES_VERSION defines go-winres tool version
+# renovate: datasource=github-tags depName=tc-hib/go-winres
 ARG GOWINRES_VERSION=v0.3.1
 ADD https://github.com/tc-hib/go-winres.git?ref=${GOWINRES_VERSION}&keep-git-dir=1 /go/src/github.com/tc-hib/go-winres
 RUN --mount=type=cache,target=/root/.cache/go-build \
@@ -143,7 +144,8 @@ WORKDIR /usr/src/containerd
 # It is used to build containerd binaries, and used for the integration tests.
 # The distributed docker .deb and .rpm packages depend on a separate (containerd.io)
 # package, which may be a different version than specified here.
-ARG CONTAINERD_VERSION=v2.4.2
+# renovate: datasource=github-tags depName=containerd/containerd
+ARG CONTAINERD_VERSION=v2.4.3
 ADD https://github.com/containerd/containerd.git?ref=${CONTAINERD_VERSION}&keep-git-dir=1 .
 
 FROM base AS containerd-build
@@ -216,6 +218,8 @@ COPY --from=runhcs-build /build/ /build/
 FROM containerd-${TARGETOS} AS containerd
 
 FROM base AS golangci_lint
+# GOLANGCI_LINT_VERSION specifies the version of golangci-lint to install.
+# renovate: datasource=github-tags depName=golangci/golangci-lint
 ARG GOLANGCI_LINT_VERSION=v2.14.0
 ADD https://github.com/golangci/golangci-lint.git?ref=${GOLANGCI_LINT_VERSION}&keep-git-dir=1 /go/src/github.com/golangci/golangci-lint
 RUN --mount=type=cache,target=/root/.cache/go-build \
@@ -226,6 +230,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 
 FROM base AS gotestsum
 # GOTESTSUM_VERSION is the version of gotest.tools/gotestsum to install.
+# renovate: datasource=github-tags depName=gotestyourself/gotestsum
 ARG GOTESTSUM_VERSION=v1.13.0
 ADD https://github.com/gotestyourself/gotestsum.git?ref=${GOTESTSUM_VERSION}&keep-git-dir=1 /go/src/gotest.tools/gotestsum
 RUN --mount=type=cache,target=/root/.cache/go-build \
@@ -326,6 +331,7 @@ FROM base AS tini-src
 WORKDIR /usr/src/tini
 # TINI_VERSION specifies the version of tini (docker-init) to build. This
 # binary is used when starting containers with the `--init` option.
+# renovate: datasource=github-tags depName=krallin/tini
 ARG TINI_VERSION=v0.19.0
 ADD https://github.com/krallin/tini.git?ref=${TINI_VERSION}&keep-git-dir=1 .
 
