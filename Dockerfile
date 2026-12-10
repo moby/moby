@@ -220,7 +220,7 @@ FROM containerd-${TARGETOS} AS containerd
 FROM base AS golangci_lint
 # GOLANGCI_LINT_VERSION specifies the version of golangci-lint to install.
 # renovate: datasource=github-tags depName=golangci/golangci-lint
-ARG GOLANGCI_LINT_VERSION=v2.15.0
+ARG GOLANGCI_LINT_VERSION=v2.16.0
 ADD https://github.com/golangci/golangci-lint.git?ref=${GOLANGCI_LINT_VERSION}&keep-git-dir=1 /go/src/github.com/golangci/golangci-lint
 RUN --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=cache,target=/go/pkg/mod \
