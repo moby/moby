@@ -18,6 +18,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -60,6 +62,25 @@ func toLong(path string) (string, error) {
 	}
 	b = b[:n]
 	return windows.UTF16ToString(b), nil
+}
+
+// scopedLinkTarget strips the volume from absolute drive-letter targets,
+// including extended-length paths, so the walker resolves them from root.
+// Other volume-qualified targets return an error.
+func scopedLinkTarget(target string) (string, error) {
+	target = filepath.FromSlash(target)
+	vol := filepath.VolumeName(target)
+	if vol == "" {
+		return target, nil
+	}
+
+	drive := strings.TrimPrefix(vol, longPathPrefix)
+	rest := target[len(vol):]
+	if len(drive) != 2 || !isDriveOrRoot(drive) ||
+		len(rest) == 0 || !os.IsPathSeparator(rest[0]) {
+		return "", errors.New("unsupported scoped link target " + target)
+	}
+	return rest, nil
 }
 
 func evalSymlinks(path string) (string, error) {
@@ -147,7 +168,11 @@ func walkSymlinks(path string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if fi.Mode()&os.ModeSymlink == 0 {
+		link, err := isLink(b.String()+p, fi)
+		if err != nil {
+			return "", err
+		}
+		if !link {
 			b.WriteString(p)
 			if path != "" || (b.Len() == 2 && len(p) == 2 && p[1] == ':') {
 				b.WriteRune(filepath.Separator)
@@ -194,4 +219,75 @@ func isAbs(path string) bool {
 		return true
 	}
 	return false
+}
+
+// reparseTagNameSurrogate is the reparse tag bit tested by
+// IsReparseTagNameSurrogate. Such reparse points, including symbolic links
+// and junctions, redirect to another named entity.
+const reparseTagNameSurrogate = 0x20000000
+
+// isLink reports whether fi, as returned by os.Lstat(path), describes a symbolic
+// link, a junction, or another name-surrogate reparse point. Go 1.23 and later
+// no longer report junctions as [os.ModeSymlink] (they are [os.ModeIrregular]),
+// but the host still follows their targets, so they must be resolved here too.
+func isLink(path string, fi os.FileInfo) (bool, error) {
+	if fi.Mode()&os.ModeSymlink != 0 {
+		return true, nil
+	}
+	attrs, ok := fi.Sys().(*syscall.Win32FileAttributeData)
+	if !ok || attrs.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+		return false, nil
+	}
+
+	// Unlike os.Lstat, CreateFile does not add an extended-length prefix on
+	// systems without process-wide long-path support. Normalize first because
+	// extended-length paths must be absolute and do not interpret dot elements.
+	openPath := filepath.FromSlash(path)
+	if !strings.HasPrefix(openPath, longPathPrefix) &&
+		!strings.HasPrefix(openPath, `\\.\`) &&
+		!strings.HasPrefix(openPath, `\??\`) {
+		fullPath, err := windows.FullPath(openPath)
+		if err != nil {
+			return false, &os.PathError{Op: "GetFullPathName", Path: path, Err: err}
+		}
+		// Match os.Lstat's threshold, including room for an 8.3 filename.
+		if len(fullPath) >= 248 {
+			if strings.HasPrefix(fullPath, `\\`) {
+				openPath = longPathPrefix + `UNC\` + fullPath[2:]
+			} else {
+				openPath = longPathPrefix + fullPath
+			}
+		}
+	}
+	name, err := windows.UTF16PtrFromString(openPath)
+	if err != nil {
+		return false, err
+	}
+	h, err := windows.CreateFile(
+		name,
+		0,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil,
+		windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT,
+		0,
+	)
+	if err != nil {
+		return false, &os.PathError{Op: "CreateFile", Path: path, Err: err}
+	}
+	defer func() { _ = windows.CloseHandle(h) }()
+
+	var info struct { // FILE_ATTRIBUTE_TAG_INFO
+		FileAttributes uint32
+		ReparseTag     uint32
+	}
+	if err := windows.GetFileInformationByHandleEx(
+		h,
+		windows.FileAttributeTagInfo,
+		(*byte)(unsafe.Pointer(&info)),
+		uint32(unsafe.Sizeof(info)),
+	); err != nil {
+		return false, &os.PathError{Op: "GetFileInformationByHandleEx", Path: path, Err: err}
+	}
+	return info.ReparseTag&reparseTagNameSurrogate != 0, nil
 }
