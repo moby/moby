@@ -37,7 +37,9 @@ func Validate(op *pb.Op) error {
 		for _, m := range op.Exec.Mounts {
 			if m.Dest == pb.RootMount {
 				isRoot = true
-				break
+			}
+			if m.Input < 0 && m.Input != int64(pb.Empty) {
+				return errors.Errorf("invalid exec op mount input index %d", m.Input)
 			}
 		}
 		if !isRoot {
@@ -53,6 +55,11 @@ func Validate(op *pb.Op) error {
 	case *pb.Op_Build:
 		if op.Build == nil {
 			return errors.New("invalid nil build op")
+		}
+		for k, inp := range op.Build.Inputs {
+			if inp == nil {
+				return errors.Errorf("invalid build op with nil input %q", k)
+			}
 		}
 	case *pb.Op_Merge:
 		if op.Merge == nil {

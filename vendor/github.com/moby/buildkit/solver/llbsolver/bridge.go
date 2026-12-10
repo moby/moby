@@ -86,13 +86,8 @@ func (b *llbBridge) loadResult(ctx context.Context, def *pb.Definition, cacheImp
 	}
 	var polEngine *sourcepolicy.Engine
 	if srcPol != nil || len(pol) > 0 {
-		for _, p := range pol {
-			if p == nil {
-				return nil, errors.Errorf("invalid nil policy")
-			}
-			if err := validateSourcePolicy(p); err != nil {
-				return nil, err
-			}
+		if err := validateSourcePolicies(pol); err != nil {
+			return nil, err
 		}
 		if srcPol != nil {
 			pol = append([]*spb.Policy{srcPol}, pol...)
@@ -249,6 +244,9 @@ func (b *llbBridge) ResolveSourceMetadata(ctx context.Context, op *pb.SourceOp, 
 }
 
 func (b *llbBridge) resolveSourceMetadata(ctx context.Context, op *pb.SourceOp, opt sourceresolver.Opt, withPolicy bool) (resp *sourceresolver.MetaResponse, err error) {
+	if err := validateSourcePolicies(opt.SourcePolicies); err != nil {
+		return nil, err
+	}
 	w, err := b.resolveWorker()
 	if err != nil {
 		return nil, err
