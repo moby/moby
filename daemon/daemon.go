@@ -46,7 +46,6 @@ import (
 	"github.com/pkg/errors"
 	bolt "go.etcd.io/bbolt"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
-	"go.opentelemetry.io/otel"
 	"golang.org/x/sync/semaphore"
 	"google.golang.org/grpc"
 	"resenje.org/singleflight"
@@ -146,6 +145,8 @@ type Daemon struct {
 	cluster           Cluster
 	genericResources  []swarm.GenericResource
 	ReferenceStore    refstore.Store
+
+	tracerProvider *tracerProvider
 
 	machineMemory uint64
 
@@ -986,6 +987,10 @@ func NewDaemon(ctx context.Context, config *config.Config, pluginStore *plugin.S
 		return nil, err
 	}
 
+	// Build the tracer provider. This requires the extension host to already
+	// be initialized.
+	d.tracerProvider = d.newTracerProvider(ctx)
+
 	if err := d.setGenericResources(&cfgStore.Config); err != nil {
 		return nil, err
 	}
@@ -1047,7 +1052,7 @@ func NewDaemon(ctx context.Context, config *config.Config, pluginStore *plugin.S
 	const connTimeout = 60 * time.Second
 
 	gopts := []grpc.DialOption{
-		grpc.WithStatsHandler(tracing.ClientStatsHandler(otelgrpc.WithTracerProvider(otel.GetTracerProvider()))),
+		grpc.WithStatsHandler(tracing.ClientStatsHandler(otelgrpc.WithTracerProvider(d.tracerProvider))),
 		grpc.WithUnaryInterceptor(grpcerrors.UnaryClientInterceptor),
 		grpc.WithStreamInterceptor(grpcerrors.StreamClientInterceptor),
 	}
@@ -1553,6 +1558,16 @@ func (daemon *Daemon) shutdownTimeout(cfg *config.Config) int {
 // Shutdown stops the daemon.
 func (daemon *Daemon) Shutdown(ctx context.Context) error {
 	daemon.shutdown = true
+
+	// Shutdown the tracer provider first since attempting
+	// to use these after extensions are shutdown will result
+	// in exporter errors.
+	if daemon.tracerProvider != nil {
+		if err := daemon.tracerProvider.Shutdown(ctx); err != nil {
+			log.G(ctx).WithError(err).Error("failed to shut down tracer provider")
+		}
+	}
+
 	// Extensions are daemon-scoped regardless of whether they are built-in or
 	// executable, so shut them down before the live-restore early return.
 	if daemon.extensionHost != nil {

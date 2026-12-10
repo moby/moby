@@ -31,7 +31,6 @@ import (
 	buildkit "github.com/moby/moby/v2/daemon/internal/builder-next"
 	"github.com/moby/moby/v2/daemon/internal/builder-next/exporter"
 	"github.com/moby/moby/v2/daemon/internal/containerd/server/supervisor"
-	"github.com/moby/moby/v2/daemon/internal/otelutil"
 	"github.com/moby/moby/v2/daemon/internal/rootless"
 	"github.com/moby/moby/v2/daemon/listeners"
 	dopts "github.com/moby/moby/v2/daemon/pkg/opts"
@@ -272,8 +271,6 @@ func (cli *daemonCLI) start(ctx context.Context) (retErr error) {
 	// Initialize the trace recorder for buildkit.
 	detect.Recorder = detect.NewTraceRecorder()
 
-	tp, otelShutdown := otelutil.NewTracerProvider(ctx, true)
-	otel.SetTracerProvider(tp)
 	log.G(ctx).Logger.AddHook(logotel.NewLogrusHook())
 
 	pluginStore := plugin.NewStore()
@@ -303,6 +300,7 @@ func (cli *daemonCLI) start(ctx context.Context) (retErr error) {
 	if err != nil {
 		return errors.Wrap(err, "failed to start daemon")
 	}
+	otel.SetTracerProvider(d.TracerProvider())
 
 	d.StoreHosts(hosts)
 
@@ -424,13 +422,6 @@ func (cli *daemonCLI) start(ctx context.Context) (retErr error) {
 	// Stop notification processing and background processes, then wait for
 	// containerd to stop.
 	shutdownContainerd()
-
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer shutdownCancel()
-
-	if err := otelShutdown(shutdownCtx); err != nil {
-		log.G(ctx).WithError(err).Error("failed to shutdown OTEL tracing")
-	}
 
 	if err, ok := <-errAPI; ok {
 		return errors.Wrap(err, "shutting down due to ServeAPI error")
