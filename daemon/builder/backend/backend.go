@@ -39,7 +39,12 @@ type Backend struct {
 
 // NewBackend creates a new build backend from components
 func NewBackend(components ImageComponent, builder Builder, buildkit *buildkit.Builder, es *daemonevents.Events) (*Backend, error) {
-	return &Backend{imageComponent: components, builder: builder, buildkit: buildkit, eventsService: es}, nil
+	return &Backend{
+		imageComponent: components,
+		builder:        builder,
+		buildkit:       buildkit,
+		eventsService:  es,
+	}, nil
 }
 
 // RegisterGRPC registers buildkit controller to the grpc server.

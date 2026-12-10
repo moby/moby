@@ -13,7 +13,6 @@ import (
 	ctdmetadata "github.com/containerd/containerd/v2/core/metadata"
 	"github.com/containerd/containerd/v2/core/snapshots"
 	"github.com/containerd/containerd/v2/plugins/content/local"
-	"github.com/containerd/log"
 	"github.com/containerd/platforms"
 	"github.com/docker/go-units"
 	"github.com/moby/buildkit/cache"
@@ -39,8 +38,6 @@ import (
 	"github.com/moby/buildkit/util/archutil"
 	"github.com/moby/buildkit/util/entitlements"
 	"github.com/moby/buildkit/util/network/netproviders"
-	"github.com/moby/buildkit/util/tracing"
-	"github.com/moby/buildkit/util/tracing/detect"
 	"github.com/moby/buildkit/worker"
 	"github.com/moby/buildkit/worker/containerd"
 	"github.com/moby/buildkit/worker/label"
@@ -57,7 +54,6 @@ import (
 	"github.com/moby/moby/v2/daemon/server/buildbackend"
 	"github.com/pkg/errors"
 	bolt "go.etcd.io/bbolt"
-	"go.opentelemetry.io/otel/sdk/trace"
 	"google.golang.org/grpc"
 )
 
@@ -66,20 +62,6 @@ func newController(ctx context.Context, rt http.RoundTripper, opt Opt) (*control
 		return newSnapshotterController(ctx, rt, opt)
 	}
 	return newGraphDriverController(ctx, rt, opt)
-}
-
-func getTraceExporter(ctx context.Context) trace.SpanExporter {
-	tc := make(tracing.MultiSpanExporter, 0, 2)
-	if detect.Recorder != nil {
-		tc = append(tc, detect.Recorder)
-	}
-
-	if exp, err := detect.NewSpanExporter(ctx); err != nil {
-		log.G(ctx).WithError(err).Error("Failed to detect trace exporter for buildkit controller")
-	} else if !detect.IsNoneSpanExporter(exp) {
-		tc = append(tc, exp)
-	}
-	return tc
 }
 
 func newSnapshotterController(ctx context.Context, rt http.RoundTripper, opt Opt) (_ *control.Controller, retErr error) {
@@ -242,7 +224,6 @@ func newSnapshotterController(ctx context.Context, rt http.RoundTripper, opt Opt
 		HistoryConfig:  historyConf,
 		LeaseManager:   wo.LeaseManager,
 		ContentStore:   wo.ContentStore,
-		TraceCollector: getTraceExporter(ctx),
 		GarbageCollect: w.GarbageCollect,
 	})
 }
@@ -524,7 +505,6 @@ func newGraphDriverController(ctx context.Context, rt http.RoundTripper, opt Opt
 		ContentStore:   store,
 		HistoryDB:      historyDB,
 		HistoryConfig:  historyConf,
-		TraceCollector: getTraceExporter(ctx),
 		GarbageCollect: w.GarbageCollect,
 	})
 }
