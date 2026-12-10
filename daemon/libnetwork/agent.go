@@ -590,7 +590,7 @@ func (n *Network) HasServiceAttachments() bool {
 // clusterAgent returns the cluster agent if the network is a swarm-scoped,
 // multi-host network.
 func (n *Network) clusterAgent() (agent *nwAgent, ok bool) {
-	if n.scope != scope.Swarm || !n.driverIsMultihost() {
+	if n.Scope() != scope.Swarm || !n.driverIsMultihost() {
 		return nil, false
 	}
 	a := n.controller.getAgent()
