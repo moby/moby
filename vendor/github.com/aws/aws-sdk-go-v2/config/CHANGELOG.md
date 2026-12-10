@@ -1,3 +1,63 @@
+# v1.33.27 (2026-12-07)
+
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v1.33.26 (2026-12-02)
+
+* **Bug Fix**: Fix a panic when a shared config or credentials file value is a single quote character.
+
+# v1.33.25 (2026-12-01.2)
+
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v1.33.24 (2026-12-01)
+
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v1.33.23 (2026-11-27)
+
+* **Dependency Update**: Update smithy-go to v1.28.11
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v1.33.22 (2026-11-25)
+
+* **Dependency Update**: Update to smithy-go v1.28.10.
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v1.33.21 (2026-11-19)
+
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v1.33.20 (2026-11-18)
+
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v1.33.19 (2026-11-16)
+
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v1.33.18 (2026-11-10)
+
+* **Dependency Update**: Update to smithy-go v1.28.9.
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v1.33.17 (2026-11-09)
+
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v1.33.16 (2026-11-06)
+
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v1.33.15 (2026-11-05)
+
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v1.33.14 (2026-11-04)
+
+* **Dependency Update**: Update to smithy-go v1.28.8.
+* **Dependency Update**: Updated to the latest SDK module versions
+
 # v1.33.13 (2026-10-30)
 
 * **Dependency Update**: Updated to the latest SDK module versions

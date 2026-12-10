@@ -4,6 +4,7 @@ package types
 
 import (
 	"fmt"
+	"github.com/aws/aws-sdk-go-v2/service/sts/schemas"
 	smithy "github.com/aws/smithy-go"
 )
 
@@ -33,6 +34,27 @@ func (e *ExpiredTokenException) ErrorCode() string {
 	return *e.ErrorCodeOverride
 }
 func (e *ExpiredTokenException) ErrorFault() smithy.ErrorFault { return smithy.FaultClient }
+func (v *ExpiredTokenException) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.ExpiredTokenException)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *ExpiredTokenException) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.Message != nil {
+		s.WriteString(schemas.ExpiredTokenException_message, *v.Message)
+	}
+}
+func (v *ExpiredTokenException) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.ExpiredTokenException, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.ExpiredTokenException_message:
+			v.Message = new(string)
+			return d.ReadString(schemas.ExpiredTokenException_message, v.Message)
+		}
+		return nil
+	})
+}
 
 // The trade-in token provided in the request has expired and can no longer be
 // exchanged for credentials. Request a new token and retry the operation.
@@ -60,6 +82,27 @@ func (e *ExpiredTradeInTokenException) ErrorCode() string {
 	return *e.ErrorCodeOverride
 }
 func (e *ExpiredTradeInTokenException) ErrorFault() smithy.ErrorFault { return smithy.FaultClient }
+func (v *ExpiredTradeInTokenException) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.ExpiredTradeInTokenException)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *ExpiredTradeInTokenException) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.Message != nil {
+		s.WriteString(schemas.ExpiredTradeInTokenException_message, *v.Message)
+	}
+}
+func (v *ExpiredTradeInTokenException) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.ExpiredTradeInTokenException, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.ExpiredTradeInTokenException_message:
+			v.Message = new(string)
+			return d.ReadString(schemas.ExpiredTradeInTokenException_message, v.Message)
+		}
+		return nil
+	})
+}
 
 // The request could not be fulfilled because the identity provider (IDP) that was
 // asked to verify the incoming identity token could not be reached. This is often
@@ -90,6 +133,27 @@ func (e *IDPCommunicationErrorException) ErrorCode() string {
 	return *e.ErrorCodeOverride
 }
 func (e *IDPCommunicationErrorException) ErrorFault() smithy.ErrorFault { return smithy.FaultClient }
+func (v *IDPCommunicationErrorException) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.IDPCommunicationErrorException)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *IDPCommunicationErrorException) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.Message != nil {
+		s.WriteString(schemas.IDPCommunicationErrorException_message, *v.Message)
+	}
+}
+func (v *IDPCommunicationErrorException) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.IDPCommunicationErrorException, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.IDPCommunicationErrorException_message:
+			v.Message = new(string)
+			return d.ReadString(schemas.IDPCommunicationErrorException_message, v.Message)
+		}
+		return nil
+	})
+}
 
 // The identity provider (IdP) reported that authentication failed. This might be
 // because the claim is invalid.
@@ -120,6 +184,143 @@ func (e *IDPRejectedClaimException) ErrorCode() string {
 	return *e.ErrorCodeOverride
 }
 func (e *IDPRejectedClaimException) ErrorFault() smithy.ErrorFault { return smithy.FaultClient }
+func (v *IDPRejectedClaimException) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.IDPRejectedClaimException)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *IDPRejectedClaimException) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.Message != nil {
+		s.WriteString(schemas.IDPRejectedClaimException_message, *v.Message)
+	}
+}
+func (v *IDPRejectedClaimException) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.IDPRejectedClaimException, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.IDPRejectedClaimException_message:
+			v.Message = new(string)
+			return d.ReadString(schemas.IDPRejectedClaimException_message, v.Message)
+		}
+		return nil
+	})
+}
+
+// The request was rejected because the requested DurationSeconds is greater than
+// the remaining lifetime of the calling session. GetScopedCredentials cannot
+// extend a session beyond its original expiration. Request a duration that is less
+// than or equal to the calling session's remaining lifetime, or omit
+// DurationSeconds to inherit it.
+type InsufficientSessionLifetimeException struct {
+	Message *string
+
+	ErrorCodeOverride *string
+
+	noSmithyDocumentSerde
+}
+
+func (e *InsufficientSessionLifetimeException) Error() string {
+	return fmt.Sprintf("%s: %s", e.ErrorCode(), e.ErrorMessage())
+}
+func (e *InsufficientSessionLifetimeException) ErrorMessage() string {
+	if e.Message == nil {
+		return ""
+	}
+	return *e.Message
+}
+func (e *InsufficientSessionLifetimeException) ErrorCode() string {
+	if e == nil || e.ErrorCodeOverride == nil {
+		return "InsufficientSessionLifetime"
+	}
+	return *e.ErrorCodeOverride
+}
+func (e *InsufficientSessionLifetimeException) ErrorFault() smithy.ErrorFault {
+	return smithy.FaultClient
+}
+func (v *InsufficientSessionLifetimeException) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.InsufficientSessionLifetimeException)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *InsufficientSessionLifetimeException) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.Message != nil {
+		s.WriteString(schemas.InsufficientSessionLifetimeException_message, *v.Message)
+	}
+}
+func (v *InsufficientSessionLifetimeException) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.InsufficientSessionLifetimeException, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.InsufficientSessionLifetimeException_message:
+			v.Message = new(string)
+			return d.ReadString(schemas.InsufficientSessionLifetimeException_message, v.Message)
+		}
+		return nil
+	})
+}
+
+// Amazon Web Services STS can't use the attestation document in the request. The
+// reason member says why. Correct the attestation document and then retry the
+// request.
+type InvalidAttestationDocumentException struct {
+	Message *string
+
+	ErrorCodeOverride *string
+
+	Reason InvalidAttestationDocumentReason
+
+	noSmithyDocumentSerde
+}
+
+func (e *InvalidAttestationDocumentException) Error() string {
+	return fmt.Sprintf("%s: %s", e.ErrorCode(), e.ErrorMessage())
+}
+func (e *InvalidAttestationDocumentException) ErrorMessage() string {
+	if e.Message == nil {
+		return ""
+	}
+	return *e.Message
+}
+func (e *InvalidAttestationDocumentException) ErrorCode() string {
+	if e == nil || e.ErrorCodeOverride == nil {
+		return "InvalidAttestationDocument"
+	}
+	return *e.ErrorCodeOverride
+}
+func (e *InvalidAttestationDocumentException) ErrorFault() smithy.ErrorFault {
+	return smithy.FaultClient
+}
+func (v *InvalidAttestationDocumentException) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.InvalidAttestationDocumentException)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *InvalidAttestationDocumentException) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.Message != nil {
+		s.WriteString(schemas.InvalidAttestationDocumentException_message, *v.Message)
+	}
+	if v.Reason != "" {
+		s.WriteString(schemas.InvalidAttestationDocumentException_reason, string(v.Reason))
+	}
+}
+func (v *InvalidAttestationDocumentException) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.InvalidAttestationDocumentException, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.InvalidAttestationDocumentException_message:
+			v.Message = new(string)
+			return d.ReadString(schemas.InvalidAttestationDocumentException_message, v.Message)
+		case schemas.InvalidAttestationDocumentException_reason:
+			var ev string
+			if err := d.ReadString(schemas.InvalidAttestationDocumentException_reason, &ev); err != nil {
+				return err
+			}
+			v.Reason = InvalidAttestationDocumentReason(ev)
+			return nil
+		}
+		return nil
+	})
+}
 
 // The error returned if the message passed to DecodeAuthorizationMessage was
 // invalid. This can happen if the token contains invalid characters, such as line
@@ -150,6 +351,77 @@ func (e *InvalidAuthorizationMessageException) ErrorCode() string {
 func (e *InvalidAuthorizationMessageException) ErrorFault() smithy.ErrorFault {
 	return smithy.FaultClient
 }
+func (v *InvalidAuthorizationMessageException) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.InvalidAuthorizationMessageException)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *InvalidAuthorizationMessageException) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.Message != nil {
+		s.WriteString(schemas.InvalidAuthorizationMessageException_message, *v.Message)
+	}
+}
+func (v *InvalidAuthorizationMessageException) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.InvalidAuthorizationMessageException, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.InvalidAuthorizationMessageException_message:
+			v.Message = new(string)
+			return d.ReadString(schemas.InvalidAuthorizationMessageException_message, v.Message)
+		}
+		return nil
+	})
+}
+
+// The request was rejected because the context assertion that was provided is
+// invalid. This can happen if the context assertion supplied in the
+// ProvidedContexts parameter is malformed, has expired, or does not match a
+// trusted context provider.
+type InvalidContextAssertionException struct {
+	Message *string
+
+	ErrorCodeOverride *string
+
+	noSmithyDocumentSerde
+}
+
+func (e *InvalidContextAssertionException) Error() string {
+	return fmt.Sprintf("%s: %s", e.ErrorCode(), e.ErrorMessage())
+}
+func (e *InvalidContextAssertionException) ErrorMessage() string {
+	if e.Message == nil {
+		return ""
+	}
+	return *e.Message
+}
+func (e *InvalidContextAssertionException) ErrorCode() string {
+	if e == nil || e.ErrorCodeOverride == nil {
+		return "InvalidContextAssertion"
+	}
+	return *e.ErrorCodeOverride
+}
+func (e *InvalidContextAssertionException) ErrorFault() smithy.ErrorFault { return smithy.FaultClient }
+func (v *InvalidContextAssertionException) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.InvalidContextAssertionException)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *InvalidContextAssertionException) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.Message != nil {
+		s.WriteString(schemas.InvalidContextAssertionException_message, *v.Message)
+	}
+}
+func (v *InvalidContextAssertionException) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.InvalidContextAssertionException, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.InvalidContextAssertionException_message:
+			v.Message = new(string)
+			return d.ReadString(schemas.InvalidContextAssertionException_message, v.Message)
+		}
+		return nil
+	})
+}
 
 // The web identity token that was passed could not be validated by Amazon Web
 // Services. Get a new identity token from the identity provider and then retry the
@@ -178,6 +450,143 @@ func (e *InvalidIdentityTokenException) ErrorCode() string {
 	return *e.ErrorCodeOverride
 }
 func (e *InvalidIdentityTokenException) ErrorFault() smithy.ErrorFault { return smithy.FaultClient }
+func (v *InvalidIdentityTokenException) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.InvalidIdentityTokenException)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *InvalidIdentityTokenException) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.Message != nil {
+		s.WriteString(schemas.InvalidIdentityTokenException_message, *v.Message)
+	}
+}
+func (v *InvalidIdentityTokenException) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.InvalidIdentityTokenException, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.InvalidIdentityTokenException_message:
+			v.Message = new(string)
+			return d.ReadString(schemas.InvalidIdentityTokenException_message, v.Message)
+		}
+		return nil
+	})
+}
+
+// The request was rejected because the session used to call GetScopedCredentials
+// is not a valid session. The calling session's credentials could not be validated
+// or resolved.
+type InvalidSubjectCredentialsException struct {
+	Message *string
+
+	ErrorCodeOverride *string
+
+	noSmithyDocumentSerde
+}
+
+func (e *InvalidSubjectCredentialsException) Error() string {
+	return fmt.Sprintf("%s: %s", e.ErrorCode(), e.ErrorMessage())
+}
+func (e *InvalidSubjectCredentialsException) ErrorMessage() string {
+	if e.Message == nil {
+		return ""
+	}
+	return *e.Message
+}
+func (e *InvalidSubjectCredentialsException) ErrorCode() string {
+	if e == nil || e.ErrorCodeOverride == nil {
+		return "InvalidSubjectCredentials"
+	}
+	return *e.ErrorCodeOverride
+}
+func (e *InvalidSubjectCredentialsException) ErrorFault() smithy.ErrorFault {
+	return smithy.FaultClient
+}
+func (v *InvalidSubjectCredentialsException) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.InvalidSubjectCredentialsException)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *InvalidSubjectCredentialsException) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.Message != nil {
+		s.WriteString(schemas.InvalidSubjectCredentialsException_message, *v.Message)
+	}
+}
+func (v *InvalidSubjectCredentialsException) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.InvalidSubjectCredentialsException, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.InvalidSubjectCredentialsException_message:
+			v.Message = new(string)
+			return d.ReadString(schemas.InvalidSubjectCredentialsException_message, v.Message)
+		}
+		return nil
+	})
+}
+
+// Amazon Web Services STS can't issue a workload identity context because the
+// workload identity template or workload identity provider has a configuration
+// that Amazon Web Services STS can't use, or that doesn't work with the values in
+// the request. The reason member says why. Ask the administrator of the resource
+// to correct it, and then retry the request.
+type InvalidWorkloadIdentityConfigurationException struct {
+	Message *string
+
+	ErrorCodeOverride *string
+
+	Reason InvalidWorkloadIdentityConfigurationReason
+
+	noSmithyDocumentSerde
+}
+
+func (e *InvalidWorkloadIdentityConfigurationException) Error() string {
+	return fmt.Sprintf("%s: %s", e.ErrorCode(), e.ErrorMessage())
+}
+func (e *InvalidWorkloadIdentityConfigurationException) ErrorMessage() string {
+	if e.Message == nil {
+		return ""
+	}
+	return *e.Message
+}
+func (e *InvalidWorkloadIdentityConfigurationException) ErrorCode() string {
+	if e == nil || e.ErrorCodeOverride == nil {
+		return "InvalidWorkloadIdentityConfiguration"
+	}
+	return *e.ErrorCodeOverride
+}
+func (e *InvalidWorkloadIdentityConfigurationException) ErrorFault() smithy.ErrorFault {
+	return smithy.FaultClient
+}
+func (v *InvalidWorkloadIdentityConfigurationException) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.InvalidWorkloadIdentityConfigurationException)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *InvalidWorkloadIdentityConfigurationException) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.Message != nil {
+		s.WriteString(schemas.InvalidWorkloadIdentityConfigurationException_message, *v.Message)
+	}
+	if v.Reason != "" {
+		s.WriteString(schemas.InvalidWorkloadIdentityConfigurationException_reason, string(v.Reason))
+	}
+}
+func (v *InvalidWorkloadIdentityConfigurationException) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.InvalidWorkloadIdentityConfigurationException, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.InvalidWorkloadIdentityConfigurationException_message:
+			v.Message = new(string)
+			return d.ReadString(schemas.InvalidWorkloadIdentityConfigurationException_message, v.Message)
+		case schemas.InvalidWorkloadIdentityConfigurationException_reason:
+			var ev string
+			if err := d.ReadString(schemas.InvalidWorkloadIdentityConfigurationException_reason, &ev); err != nil {
+				return err
+			}
+			v.Reason = InvalidWorkloadIdentityConfigurationReason(ev)
+			return nil
+		}
+		return nil
+	})
+}
 
 // The requested token payload size exceeds the maximum allowed size. Reduce the
 // number of request tags included in the GetWebIdentityToken API call to reduce
@@ -206,6 +615,79 @@ func (e *JWTPayloadSizeExceededException) ErrorCode() string {
 	return *e.ErrorCodeOverride
 }
 func (e *JWTPayloadSizeExceededException) ErrorFault() smithy.ErrorFault { return smithy.FaultClient }
+func (v *JWTPayloadSizeExceededException) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.JWTPayloadSizeExceededException)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *JWTPayloadSizeExceededException) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.Message != nil {
+		s.WriteString(schemas.JWTPayloadSizeExceededException_message, *v.Message)
+	}
+}
+func (v *JWTPayloadSizeExceededException) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.JWTPayloadSizeExceededException, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.JWTPayloadSizeExceededException_message:
+			v.Message = new(string)
+			return d.ReadString(schemas.JWTPayloadSizeExceededException_message, v.Message)
+		}
+		return nil
+	})
+}
+
+// The certificate signing request (CSR) isn't valid. The CSR is blank, isn't a
+// valid PEM-encoded PKCS #10 request, has a signature that doesn't verify, or uses
+// a key type or key size that the signer doesn't support. Correct the CSR and then
+// retry the request.
+type MalformedCertificateSigningRequestException struct {
+	Message *string
+
+	ErrorCodeOverride *string
+
+	noSmithyDocumentSerde
+}
+
+func (e *MalformedCertificateSigningRequestException) Error() string {
+	return fmt.Sprintf("%s: %s", e.ErrorCode(), e.ErrorMessage())
+}
+func (e *MalformedCertificateSigningRequestException) ErrorMessage() string {
+	if e.Message == nil {
+		return ""
+	}
+	return *e.Message
+}
+func (e *MalformedCertificateSigningRequestException) ErrorCode() string {
+	if e == nil || e.ErrorCodeOverride == nil {
+		return "MalformedCertificateSigningRequestException"
+	}
+	return *e.ErrorCodeOverride
+}
+func (e *MalformedCertificateSigningRequestException) ErrorFault() smithy.ErrorFault {
+	return smithy.FaultClient
+}
+func (v *MalformedCertificateSigningRequestException) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.MalformedCertificateSigningRequestException)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *MalformedCertificateSigningRequestException) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.Message != nil {
+		s.WriteString(schemas.MalformedCertificateSigningRequestException_message, *v.Message)
+	}
+}
+func (v *MalformedCertificateSigningRequestException) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.MalformedCertificateSigningRequestException, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.MalformedCertificateSigningRequestException_message:
+			v.Message = new(string)
+			return d.ReadString(schemas.MalformedCertificateSigningRequestException_message, v.Message)
+		}
+		return nil
+	})
+}
 
 // The request was rejected because the policy document was malformed. The error
 // message describes the specific error.
@@ -233,6 +715,27 @@ func (e *MalformedPolicyDocumentException) ErrorCode() string {
 	return *e.ErrorCodeOverride
 }
 func (e *MalformedPolicyDocumentException) ErrorFault() smithy.ErrorFault { return smithy.FaultClient }
+func (v *MalformedPolicyDocumentException) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.MalformedPolicyDocumentException)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *MalformedPolicyDocumentException) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.Message != nil {
+		s.WriteString(schemas.MalformedPolicyDocumentException_message, *v.Message)
+	}
+}
+func (v *MalformedPolicyDocumentException) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.MalformedPolicyDocumentException, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.MalformedPolicyDocumentException_message:
+			v.Message = new(string)
+			return d.ReadString(schemas.MalformedPolicyDocumentException_message, v.Message)
+		}
+		return nil
+	})
+}
 
 // The outbound web identity federation feature is not enabled for this account.
 // To use this feature, you must first enable it through the Amazon Web Services
@@ -263,16 +766,37 @@ func (e *OutboundWebIdentityFederationDisabledException) ErrorCode() string {
 func (e *OutboundWebIdentityFederationDisabledException) ErrorFault() smithy.ErrorFault {
 	return smithy.FaultClient
 }
+func (v *OutboundWebIdentityFederationDisabledException) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.OutboundWebIdentityFederationDisabledException)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
 
-// The request was rejected because the total packed size of the session policies
-// and session tags combined was too large. An Amazon Web Services conversion
-// compresses the session policy document, session policy ARNs, and session tags
-// into a packed binary format that has a separate limit. The error message
-// indicates by percentage how close the policies and tags are to the upper size
-// limit. For more information, see [Passing Session Tags in STS]in the IAM User Guide.
+func (v *OutboundWebIdentityFederationDisabledException) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.Message != nil {
+		s.WriteString(schemas.OutboundWebIdentityFederationDisabledException_message, *v.Message)
+	}
+}
+func (v *OutboundWebIdentityFederationDisabledException) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.OutboundWebIdentityFederationDisabledException, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.OutboundWebIdentityFederationDisabledException_message:
+			v.Message = new(string)
+			return d.ReadString(schemas.OutboundWebIdentityFederationDisabledException_message, v.Message)
+		}
+		return nil
+	})
+}
+
+// The request was rejected because the session token exceeded the maximum allowed
+// size. The error message reports the session token size and the maximum allowed
+// size, both in bytes. Session policies and session tags add to the session token
+// size. For more information, see [Passing Session Tags in STS]in the IAM User Guide.
 //
-// You could receive this error even though you meet other defined session policy
-// and session tag limits. For more information, see [IAM and STS Entity Character Limits]in the IAM User Guide.
+// You might receive this error even though you meet the individual session policy
+// and session tag limits. Monitor SessionTokenUtilization to track how close the
+// session token is to the maximum allowed size. For more information, see [IAM and STS Entity Character Limits]in the
+// IAM User Guide.
 //
 // [Passing Session Tags in STS]: https://docs.aws.amazon.com/IAM/latest/UserGuide/id_session-tags.html
 // [IAM and STS Entity Character Limits]: https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_iam-quotas.html#reference_iam-limits-entity-length
@@ -300,6 +824,89 @@ func (e *PackedPolicyTooLargeException) ErrorCode() string {
 	return *e.ErrorCodeOverride
 }
 func (e *PackedPolicyTooLargeException) ErrorFault() smithy.ErrorFault { return smithy.FaultClient }
+func (v *PackedPolicyTooLargeException) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.PackedPolicyTooLargeException)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *PackedPolicyTooLargeException) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.Message != nil {
+		s.WriteString(schemas.PackedPolicyTooLargeException_message, *v.Message)
+	}
+}
+func (v *PackedPolicyTooLargeException) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.PackedPolicyTooLargeException, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.PackedPolicyTooLargeException_message:
+			v.Message = new(string)
+			return d.ReadString(schemas.PackedPolicyTooLargeException_message, v.Message)
+		}
+		return nil
+	})
+}
+
+// The workload identity provider has a signer of the requested type, but no
+// signer in the Amazon Web Services Region that you sent the request to can sign
+// it right now. This can happen for the following reasons:
+//
+//   - The signer isn't active yet. A newly added signer doesn't start signing
+//     until its scheduled start time. Retry the request after that time.
+//
+//   - The certificate authority (CA) that the signer uses for GetCertificate can't
+//     issue certificates in this Region, for example because you disabled the CA, it
+//     expired, or it doesn't exist in this Region. Make sure that the signing CA is
+//     active and properly configured, or ask your administrator to check its status.
+//
+//   - The account that owns the workload identity provider for GetCertificate
+//     isn't active. For example, the account is suspended or closed.
+type RegionalSignerUnavailableException struct {
+	Message *string
+
+	ErrorCodeOverride *string
+
+	noSmithyDocumentSerde
+}
+
+func (e *RegionalSignerUnavailableException) Error() string {
+	return fmt.Sprintf("%s: %s", e.ErrorCode(), e.ErrorMessage())
+}
+func (e *RegionalSignerUnavailableException) ErrorMessage() string {
+	if e.Message == nil {
+		return ""
+	}
+	return *e.Message
+}
+func (e *RegionalSignerUnavailableException) ErrorCode() string {
+	if e == nil || e.ErrorCodeOverride == nil {
+		return "RegionalSignerUnavailableException"
+	}
+	return *e.ErrorCodeOverride
+}
+func (e *RegionalSignerUnavailableException) ErrorFault() smithy.ErrorFault {
+	return smithy.FaultClient
+}
+func (v *RegionalSignerUnavailableException) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.RegionalSignerUnavailableException)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *RegionalSignerUnavailableException) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.Message != nil {
+		s.WriteString(schemas.RegionalSignerUnavailableException_message, *v.Message)
+	}
+}
+func (v *RegionalSignerUnavailableException) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.RegionalSignerUnavailableException, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.RegionalSignerUnavailableException_message:
+			v.Message = new(string)
+			return d.ReadString(schemas.RegionalSignerUnavailableException_message, v.Message)
+		}
+		return nil
+	})
+}
 
 // STS is not activated in the requested region for the account that is being
 // asked to generate credentials. The account administrator must use the IAM
@@ -331,6 +938,91 @@ func (e *RegionDisabledException) ErrorCode() string {
 	return *e.ErrorCodeOverride
 }
 func (e *RegionDisabledException) ErrorFault() smithy.ErrorFault { return smithy.FaultClient }
+func (v *RegionDisabledException) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.RegionDisabledException)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *RegionDisabledException) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.Message != nil {
+		s.WriteString(schemas.RegionDisabledException_message, *v.Message)
+	}
+}
+func (v *RegionDisabledException) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.RegionDisabledException, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.RegionDisabledException_message:
+			v.Message = new(string)
+			return d.ReadString(schemas.RegionDisabledException_message, v.Message)
+		}
+		return nil
+	})
+}
+
+// The specified resource doesn't exist, or you don't have access to it. Verify
+// that the resource identifier is correct and that you have permission to access
+// the resource.
+type ResourceNotFoundException struct {
+	Message *string
+
+	ErrorCodeOverride *string
+
+	ResourceId   *string
+	ResourceType *string
+
+	noSmithyDocumentSerde
+}
+
+func (e *ResourceNotFoundException) Error() string {
+	return fmt.Sprintf("%s: %s", e.ErrorCode(), e.ErrorMessage())
+}
+func (e *ResourceNotFoundException) ErrorMessage() string {
+	if e.Message == nil {
+		return ""
+	}
+	return *e.Message
+}
+func (e *ResourceNotFoundException) ErrorCode() string {
+	if e == nil || e.ErrorCodeOverride == nil {
+		return "ResourceNotFoundException"
+	}
+	return *e.ErrorCodeOverride
+}
+func (e *ResourceNotFoundException) ErrorFault() smithy.ErrorFault { return smithy.FaultClient }
+func (v *ResourceNotFoundException) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.ResourceNotFoundException)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *ResourceNotFoundException) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.ResourceId != nil {
+		s.WriteString(schemas.ResourceNotFoundException_ResourceId, *v.ResourceId)
+	}
+	if v.ResourceType != nil {
+		s.WriteString(schemas.ResourceNotFoundException_ResourceType, *v.ResourceType)
+	}
+	if v.Message != nil {
+		s.WriteString(schemas.ResourceNotFoundException_message, *v.Message)
+	}
+}
+func (v *ResourceNotFoundException) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.ResourceNotFoundException, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.ResourceNotFoundException_ResourceId:
+			v.ResourceId = new(string)
+			return d.ReadString(schemas.ResourceNotFoundException_ResourceId, v.ResourceId)
+		case schemas.ResourceNotFoundException_ResourceType:
+			v.ResourceType = new(string)
+			return d.ReadString(schemas.ResourceNotFoundException_ResourceType, v.ResourceType)
+		case schemas.ResourceNotFoundException_message:
+			v.Message = new(string)
+			return d.ReadString(schemas.ResourceNotFoundException_message, v.Message)
+		}
+		return nil
+	})
+}
 
 // The requested token duration would extend the session beyond its original
 // expiration time. You cannot use this operation to extend the lifetime of a
@@ -360,4 +1052,76 @@ func (e *SessionDurationEscalationException) ErrorCode() string {
 }
 func (e *SessionDurationEscalationException) ErrorFault() smithy.ErrorFault {
 	return smithy.FaultClient
+}
+func (v *SessionDurationEscalationException) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.SessionDurationEscalationException)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *SessionDurationEscalationException) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.Message != nil {
+		s.WriteString(schemas.SessionDurationEscalationException_message, *v.Message)
+	}
+}
+func (v *SessionDurationEscalationException) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.SessionDurationEscalationException, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.SessionDurationEscalationException_message:
+			v.Message = new(string)
+			return d.ReadString(schemas.SessionDurationEscalationException_message, v.Message)
+		}
+		return nil
+	})
+}
+
+// The workload identity provider for the calling session doesn't have a signer
+// for the type of credential that you requested. To call GetCertificate , the
+// provider must have an X.509 signer. To call GetWebIdentityToken with a TokenType
+// of JWT_SVID , the provider must have a JWT signer. Add a signer of that type to
+// the provider, or ask your administrator to add one, and then retry the request.
+type SignerNotConfiguredException struct {
+	Message *string
+
+	ErrorCodeOverride *string
+
+	noSmithyDocumentSerde
+}
+
+func (e *SignerNotConfiguredException) Error() string {
+	return fmt.Sprintf("%s: %s", e.ErrorCode(), e.ErrorMessage())
+}
+func (e *SignerNotConfiguredException) ErrorMessage() string {
+	if e.Message == nil {
+		return ""
+	}
+	return *e.Message
+}
+func (e *SignerNotConfiguredException) ErrorCode() string {
+	if e == nil || e.ErrorCodeOverride == nil {
+		return "SignerNotConfiguredException"
+	}
+	return *e.ErrorCodeOverride
+}
+func (e *SignerNotConfiguredException) ErrorFault() smithy.ErrorFault { return smithy.FaultClient }
+func (v *SignerNotConfiguredException) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.SignerNotConfiguredException)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *SignerNotConfiguredException) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.Message != nil {
+		s.WriteString(schemas.SignerNotConfiguredException_message, *v.Message)
+	}
+}
+func (v *SignerNotConfiguredException) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.SignerNotConfiguredException, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.SignerNotConfiguredException_message:
+			v.Message = new(string)
+			return d.ReadString(schemas.SignerNotConfiguredException_message, v.Message)
+		}
+		return nil
+	})
 }
