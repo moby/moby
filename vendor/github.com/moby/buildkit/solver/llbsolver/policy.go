@@ -349,6 +349,18 @@ func fromPBHTTPChecksumAlgo(in gatewaypb.ChecksumRequest_ChecksumAlgo) sourceres
 	}
 }
 
+func validateSourcePolicies(pols []*spb.Policy) error {
+	for _, p := range pols {
+		if p == nil {
+			return errors.Errorf("invalid nil policy")
+		}
+		if err := validateSourcePolicy(p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func validateSourcePolicy(pol *spb.Policy) error {
 	for _, r := range pol.Rules {
 		if r == nil {
