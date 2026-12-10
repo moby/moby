@@ -85,5 +85,6 @@ func isBracketed(s string) bool {
 }
 
 func hasAffixes(s, left, right string) bool {
-	return strings.HasPrefix(s, left) && strings.HasSuffix(s, right)
+	return len(s) >= len(left)+len(right) &&
+		strings.HasPrefix(s, left) && strings.HasSuffix(s, right)
 }

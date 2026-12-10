@@ -4,7 +4,9 @@ package sts
 
 import (
 	"context"
+	"github.com/aws/aws-sdk-go-v2/service/sts/schemas"
 	"github.com/aws/aws-sdk-go-v2/service/sts/types"
+	smithy "github.com/aws/smithy-go"
 	"github.com/aws/smithy-go/middleware"
 )
 
@@ -78,13 +80,6 @@ import (
 // 128 characters and the values can’t exceed 256 characters. For these and
 // additional limits, see [IAM and STS Character Limits]in the IAM User Guide.
 //
-// An Amazon Web Services conversion compresses the passed inline session policy,
-// managed policy ARNs, and session tags into a packed binary format that has a
-// separate limit. Your request can fail for this limit even if your plaintext
-// meets the other requirements. The PackedPolicySize response element indicates
-// by percentage how close the policies and tags for your request are to the upper
-// size limit.
-//
 // You can pass a session tag with the same key as a tag that is attached to the
 // role. When you do, the session tag overrides the role tag with the same key.
 //
@@ -156,6 +151,17 @@ type AssumeRoleWithWebIdentityInput struct {
 
 	// The Amazon Resource Name (ARN) of the role that the caller is assuming.
 	//
+	// Your identity provider can limit which roles you can assume, by including the
+	// https://aws.amazon.com/roles claim in the identity token. When the token carries
+	// that claim, the claim's list of role ARNs must include the value of this
+	// parameter. Otherwise, STS returns InvalidIdentityToken . When the token does not
+	// carry the claim, only the role's trust policy limits which roles you can assume.
+	//
+	// When the claim authorizes the role, STS sets the [sts:RoleAuthorizedByIdp]sts:RoleAuthorizedByIdp
+	// condition key to true for the request. A role trust policy or a resource
+	// control policy can require that value. Requiring it means you can assume the
+	// role only when your provider named the role in the token.
+	//
 	// Additional considerations apply to Amazon Cognito identity pools that assume [cross-account IAM roles].
 	// The trust policies of these roles must accept the cognito-identity.amazonaws.com
 	// service principal and must contain the cognito-identity.amazonaws.com:aud
@@ -165,31 +171,11 @@ type AssumeRoleWithWebIdentityInput struct {
 	// For more information, see [Trust policies for IAM roles in Basic (Classic) authentication]in the Amazon Cognito Developer Guide.
 	//
 	// [cross-account IAM roles]: https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies-cross-account-resource-access.html
+	// [sts:RoleAuthorizedByIdp]: https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html#condition-keys-sts
 	// [Trust policies for IAM roles in Basic (Classic) authentication]: https://docs.aws.amazon.com/cognito/latest/developerguide/iam-roles.html#trust-policies
 	//
 	// This member is required.
 	RoleArn *string
-
-	// An identifier for the assumed role session. Typically, you pass the name or
-	// identifier that is associated with the user who is using your application. That
-	// way, the temporary security credentials that your application will use are
-	// associated with that user. This session name is included as part of the ARN and
-	// assumed role ID in the AssumedRoleUser response element.
-	//
-	// For security purposes, administrators can view this field in [CloudTrail logs] to help identify
-	// who performed an action in Amazon Web Services. Your administrator might require
-	// that you specify your user name as the session name when you assume the role.
-	// For more information, see [sts:RoleSessionName]sts:RoleSessionName .
-	//
-	// The regex used to validate this parameter is a string of characters consisting
-	// of upper- and lower-case alphanumeric characters with no spaces. You can also
-	// include underscores or any of the following characters: =,.@-
-	//
-	// [CloudTrail logs]: https://docs.aws.amazon.com/IAM/latest/UserGuide/cloudtrail-integration.html#cloudtrail-integration_signin-tempcreds
-	// [sts:RoleSessionName]: https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html#ck_rolesessionname
-	//
-	// This member is required.
-	RoleSessionName *string
 
 	// The OAuth 2.0 access token or OpenID Connect ID token that is provided by the
 	// identity provider. Your application must get this token by authenticating the
@@ -211,6 +197,18 @@ type AssumeRoleWithWebIdentityInput struct {
 	// value for your role, see [View the Maximum Session Duration Setting for a Role]in the IAM User Guide.
 	//
 	// By default, the value is set to 3600 seconds.
+	//
+	// Your identity provider can limit the session instead, by including the
+	// https://aws.amazon.com/session_duration claim in the identity token. When the
+	// token carries that claim, STS uses the lower of the claim and the duration the
+	// request asks for, so the session_duration claim can shorten a session but never
+	// lengthen one. Because this operation defaults to one hour, a claim above 3600
+	// has no effect on a request that omits the DurationSeconds parameter.
+	//
+	// The session_duration claim must be a whole number of seconds from 900 seconds
+	// (15 minutes) to 43200 seconds (12 hours), supplied either as a JSON number or as
+	// a numeric string. STS returns InvalidIdentityToken when the claim falls outside
+	// that range or is not a whole number.
 	//
 	// The DurationSeconds parameter is separate from the duration of a console
 	// session that you might request using the returned credentials. The request to
@@ -247,13 +245,6 @@ type AssumeRoleWithWebIdentityInput struct {
 	//
 	// For more information about role session permissions, see [Session policies].
 	//
-	// An Amazon Web Services conversion compresses the passed inline session policy,
-	// managed policy ARNs, and session tags into a packed binary format that has a
-	// separate limit. Your request can fail for this limit even if your plaintext
-	// meets the other requirements. The PackedPolicySize response element indicates
-	// by percentage how close the policies and tags for your request are to the upper
-	// size limit.
-	//
 	// [Session Policies]: https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies.html#policies_session
 	// [Session policies]: https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies.html#policies_session
 	Policy *string
@@ -266,13 +257,6 @@ type AssumeRoleWithWebIdentityInput struct {
 	// However, the plaintext that you use for both inline and managed session policies
 	// can't exceed 2,048 characters. For more information about ARNs, see [Amazon Resource Names (ARNs) and Amazon Web Services Service Namespaces]in the
 	// Amazon Web Services General Reference.
-	//
-	// An Amazon Web Services conversion compresses the passed inline session policy,
-	// managed policy ARNs, and session tags into a packed binary format that has a
-	// separate limit. Your request can fail for this limit even if your plaintext
-	// meets the other requirements. The PackedPolicySize response element indicates
-	// by percentage how close the policies and tags for your request are to the upper
-	// size limit.
 	//
 	// Passing policies to this operation returns new temporary credentials. The
 	// resulting session's permissions are the intersection of the role's
@@ -296,7 +280,71 @@ type AssumeRoleWithWebIdentityInput struct {
 	// Do not specify this value for OpenID Connect ID tokens.
 	ProviderId *string
 
+	// An identifier for the assumed role session. Typically, you pass the name or
+	// identifier that is associated with the user who is using your application. That
+	// way, the temporary security credentials that your application will use are
+	// associated with that user. This session name is included as part of the ARN and
+	// assumed role ID in the AssumedRoleUser response element.
+	//
+	// Your identity provider can name the session instead, by including the
+	// https://aws.amazon.com/role_session_name claim in the identity token. When the
+	// token carries that claim, its value names the session; otherwise the
+	// RoleSessionName parameter names it. You must supply one or the other, and if you
+	// supply both they must match exactly, including letter case. STS returns
+	// ValidationError when the request omits the RoleSessionName parameter and the
+	// token carries no role_session_name claim, or when the two disagree.
+	//
+	// The role_session_name claim must meet the same length and character constraints
+	// as the RoleSessionName parameter. STS returns InvalidIdentityToken when the
+	// claim falls outside them.
+	//
+	// For security purposes, administrators can view this field in [CloudTrail logs] to help identify
+	// who performed an action in Amazon Web Services. Your administrator might require
+	// that you specify your user name as the session name when you assume the role.
+	// For more information, see [sts:RoleSessionName]sts:RoleSessionName .
+	//
+	// The regex used to validate this parameter is a string of characters consisting
+	// of upper- and lower-case alphanumeric characters with no spaces. You can also
+	// include underscores or any of the following characters: =,.@-
+	//
+	// [CloudTrail logs]: https://docs.aws.amazon.com/IAM/latest/UserGuide/cloudtrail-integration.html#cloudtrail-integration_signin-tempcreds
+	// [sts:RoleSessionName]: https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html#ck_rolesessionname
+	RoleSessionName *string
+
 	noSmithyDocumentSerde
+}
+
+func (v *AssumeRoleWithWebIdentityInput) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.AssumeRoleWithWebIdentityRequest)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *AssumeRoleWithWebIdentityInput) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.DurationSeconds != nil {
+		s.WriteInt32(schemas.AssumeRoleWithWebIdentityRequest_DurationSeconds, *v.DurationSeconds)
+	}
+	if v.MinimumSessionTokenSize != nil {
+		s.WriteInt32(schemas.AssumeRoleWithWebIdentityRequest_MinimumSessionTokenSize, *v.MinimumSessionTokenSize)
+	}
+	if v.Policy != nil {
+		s.WriteString(schemas.AssumeRoleWithWebIdentityRequest_Policy, *v.Policy)
+	}
+	if v.PolicyArns != nil {
+		serializepolicyDescriptorListType(s, schemas.AssumeRoleWithWebIdentityRequest_PolicyArns, v.PolicyArns)
+	}
+	if v.ProviderId != nil {
+		s.WriteString(schemas.AssumeRoleWithWebIdentityRequest_ProviderId, *v.ProviderId)
+	}
+	if v.RoleArn != nil {
+		s.WriteString(schemas.AssumeRoleWithWebIdentityRequest_RoleArn, *v.RoleArn)
+	}
+	if v.RoleSessionName != nil {
+		s.WriteString(schemas.AssumeRoleWithWebIdentityRequest_RoleSessionName, *v.RoleSessionName)
+	}
+	if v.WebIdentityToken != nil {
+		s.WriteString(schemas.AssumeRoleWithWebIdentityRequest_WebIdentityToken, *v.WebIdentityToken)
+	}
 }
 
 // Contains the response to a successful AssumeRoleWithWebIdentity request, including temporary Amazon Web
@@ -322,10 +370,10 @@ type AssumeRoleWithWebIdentityOutput struct {
 	// strongly recommend that you make no assumptions about the maximum size.
 	Credentials *types.Credentials
 
-	// A percentage value that indicates the packed size of the session policies and
-	// session tags combined passed in the request. The request fails if the packed
-	// size is greater than 100 percent, which means the policies and tags exceeded the
-	// allowed space.
+	// The percentage (0-100) of the maximum allowed session token size that the
+	// returned session token consumes.
+	//
+	// This field is deprecated. Use SessionTokenUtilization instead.
 	//
 	// Deprecated: Deprecated. Replaced by SessionTokenUtilization.
 	PackedPolicySize *int32
@@ -376,19 +424,112 @@ type AssumeRoleWithWebIdentityOutput struct {
 	// identity provider as the token's sub (Subject) claim.
 	SubjectFromWebIdentityToken *string
 
+	// The trusted identity propagation context that Amazon Web Services STS set in
+	// the session from the web identity token, through the context provider attached
+	// to the OpenID Connect identity provider. It is present only when Amazon Web
+	// Services STS set such context in the session. It contains the
+	// aws:OriginIdentity/Subject , aws:OriginIdentity/SubjectType ,
+	// aws:OriginIdentity/Issuer and aws:OriginIdentity/FederatedProviderArn keys and
+	// the aws:TransactionContext/IdentityProvider/* keys that Amazon Web Services STS
+	// set in the session. Other keys in the session, such as
+	// aws:IdentityCenterInstanceArn and aws:IdentityStoreArn for an identity provider
+	// with an Identity Center instance attached, are not returned.
+	//
+	// This element contains information about the end user. Do not log it.
+	TrustedIdentityPropagationContext *types.TrustedIdentityPropagationContext
+
 	// Metadata pertaining to the operation's result.
 	ResultMetadata middleware.Metadata
 
 	noSmithyDocumentSerde
 }
 
+func (v *AssumeRoleWithWebIdentityOutput) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.AssumeRoleWithWebIdentityResponse)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *AssumeRoleWithWebIdentityOutput) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.AssumedRoleUser != nil {
+		s.WriteStruct(schemas.AssumeRoleWithWebIdentityResponse_AssumedRoleUser)
+		v.AssumedRoleUser.SerializeMembers(s)
+		s.CloseStruct()
+	}
+	if v.Audience != nil {
+		s.WriteString(schemas.AssumeRoleWithWebIdentityResponse_Audience, *v.Audience)
+	}
+	if v.Credentials != nil {
+		s.WriteStruct(schemas.AssumeRoleWithWebIdentityResponse_Credentials)
+		v.Credentials.SerializeMembers(s)
+		s.CloseStruct()
+	}
+	if v.PackedPolicySize != nil {
+		s.WriteInt32(schemas.AssumeRoleWithWebIdentityResponse_PackedPolicySize, *v.PackedPolicySize)
+	}
+	if v.Provider != nil {
+		s.WriteString(schemas.AssumeRoleWithWebIdentityResponse_Provider, *v.Provider)
+	}
+	if v.SessionTokenSize != nil {
+		s.WriteInt32(schemas.AssumeRoleWithWebIdentityResponse_SessionTokenSize, *v.SessionTokenSize)
+	}
+	if v.SessionTokenUtilization != nil {
+		s.WriteInt32(schemas.AssumeRoleWithWebIdentityResponse_SessionTokenUtilization, *v.SessionTokenUtilization)
+	}
+	if v.SourceIdentity != nil {
+		s.WriteString(schemas.AssumeRoleWithWebIdentityResponse_SourceIdentity, *v.SourceIdentity)
+	}
+	if v.SubjectFromWebIdentityToken != nil {
+		s.WriteString(schemas.AssumeRoleWithWebIdentityResponse_SubjectFromWebIdentityToken, *v.SubjectFromWebIdentityToken)
+	}
+	if v.TrustedIdentityPropagationContext != nil {
+		s.WriteStruct(schemas.AssumeRoleWithWebIdentityResponse_TrustedIdentityPropagationContext)
+		v.TrustedIdentityPropagationContext.SerializeMembers(s)
+		s.CloseStruct()
+	}
+}
+func (v *AssumeRoleWithWebIdentityOutput) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.AssumeRoleWithWebIdentityResponse, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.AssumeRoleWithWebIdentityResponse_AssumedRoleUser:
+			v.AssumedRoleUser = &types.AssumedRoleUser{}
+			return v.AssumedRoleUser.Deserialize(d)
+		case schemas.AssumeRoleWithWebIdentityResponse_Audience:
+			v.Audience = new(string)
+			return d.ReadString(schemas.AssumeRoleWithWebIdentityResponse_Audience, v.Audience)
+		case schemas.AssumeRoleWithWebIdentityResponse_Credentials:
+			v.Credentials = &types.Credentials{}
+			return v.Credentials.Deserialize(d)
+		case schemas.AssumeRoleWithWebIdentityResponse_PackedPolicySize:
+			v.PackedPolicySize = new(int32)
+			return d.ReadInt32(schemas.AssumeRoleWithWebIdentityResponse_PackedPolicySize, v.PackedPolicySize)
+		case schemas.AssumeRoleWithWebIdentityResponse_Provider:
+			v.Provider = new(string)
+			return d.ReadString(schemas.AssumeRoleWithWebIdentityResponse_Provider, v.Provider)
+		case schemas.AssumeRoleWithWebIdentityResponse_SessionTokenSize:
+			v.SessionTokenSize = new(int32)
+			return d.ReadInt32(schemas.AssumeRoleWithWebIdentityResponse_SessionTokenSize, v.SessionTokenSize)
+		case schemas.AssumeRoleWithWebIdentityResponse_SessionTokenUtilization:
+			v.SessionTokenUtilization = new(int32)
+			return d.ReadInt32(schemas.AssumeRoleWithWebIdentityResponse_SessionTokenUtilization, v.SessionTokenUtilization)
+		case schemas.AssumeRoleWithWebIdentityResponse_SourceIdentity:
+			v.SourceIdentity = new(string)
+			return d.ReadString(schemas.AssumeRoleWithWebIdentityResponse_SourceIdentity, v.SourceIdentity)
+		case schemas.AssumeRoleWithWebIdentityResponse_SubjectFromWebIdentityToken:
+			v.SubjectFromWebIdentityToken = new(string)
+			return d.ReadString(schemas.AssumeRoleWithWebIdentityResponse_SubjectFromWebIdentityToken, v.SubjectFromWebIdentityToken)
+		case schemas.AssumeRoleWithWebIdentityResponse_TrustedIdentityPropagationContext:
+			v.TrustedIdentityPropagationContext = &types.TrustedIdentityPropagationContext{}
+			return v.TrustedIdentityPropagationContext.Deserialize(d)
+		}
+		return nil
+	})
+}
 func (c *Client) addOperationAssumeRoleWithWebIdentityMiddlewares(stack *middleware.Stack, options Options) (err error) {
-	err = stack.Serialize.Add(&awsAwsquery_serializeOpAssumeRoleWithWebIdentity{}, middleware.After)
-	if err != nil {
+	if err := stack.Serialize.Add(&serializeRequestMiddleware{options: &options, operationSchema: smithy.NewOperationSchema(schemas.AssumeRoleWithWebIdentity, schemas.AssumeRoleWithWebIdentityRequest, schemas.AssumeRoleWithWebIdentityResponse)}, middleware.After); err != nil {
 		return err
 	}
-	err = stack.Deserialize.Add(&awsAwsquery_deserializeOpAssumeRoleWithWebIdentity{}, middleware.After)
-	if err != nil {
+	if err := stack.Deserialize.Add(&deserializeResponseMiddleware{options: &options, operationSchema: smithy.NewOperationSchema(schemas.AssumeRoleWithWebIdentity, schemas.AssumeRoleWithWebIdentityRequest, schemas.AssumeRoleWithWebIdentityResponse), output: &AssumeRoleWithWebIdentityOutput{}}, middleware.After); err != nil {
 		return err
 	}
 
