@@ -69,7 +69,7 @@ require (
 	github.com/moby/go-archive v0.3.3
 	github.com/moby/ipvs v1.1.0
 	github.com/moby/locker v1.0.1
-	github.com/moby/moby/api v1.57.0
+	github.com/moby/moby/api v1.57.1
 	github.com/moby/moby/client v0.6.3
 	github.com/moby/moby/extpoints v0.0.0-00010101000000-000000000000
 	github.com/moby/patternmatcher v0.6.1
