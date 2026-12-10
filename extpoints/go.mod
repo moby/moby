@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/moby/extensions v0.0.0-20261120190433-fb779cf107cd
 	go.opentelemetry.io/proto/otlp v1.11.1
-	google.golang.org/grpc v1.85.0
+	google.golang.org/grpc v1.85.1
 	google.golang.org/protobuf v1.36.12
 )
 
