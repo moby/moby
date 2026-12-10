@@ -99,3 +99,31 @@ func TestNetworkStoreDeleteRacingRead(t *testing.T) {
 
 	assert.Check(t, is.Len(c.findNetworks(func(nw *Network) bool { return strings.HasPrefix(nw.id, "testNetwork") }), 0))
 }
+
+func TestNetworkDeleteRacingNetworks(t *testing.T) {
+	c, err := New(t.Context())
+	assert.NilError(t, err)
+
+	stop := make(chan struct{})
+	var readers sync.WaitGroup
+	for range 4 {
+		readers.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					_ = c.Networks(t.Context())
+				}
+			}
+		})
+	}
+
+	for i := range 200 {
+		nw, err := c.NewNetwork(t.Context(), "null", fmt.Sprintf("race-net-%d", i), "", NetworkOptionConfigOnly())
+		assert.NilError(t, err)
+		assert.NilError(t, nw.Delete())
+	}
+	close(stop)
+	readers.Wait()
+}

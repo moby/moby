@@ -834,7 +834,7 @@ func (c *Controller) Networks(ctx context.Context) []*Network {
 	var list []*Network
 
 	for _, n := range c.getNetworksFromStore(ctx) {
-		if n.inDelete {
+		if n.isInDelete() {
 			continue
 		}
 		list = append(list, n)

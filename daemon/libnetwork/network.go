@@ -1059,7 +1059,9 @@ func (n *Network) delete(force bool, rmLBEndpoint bool) error {
 	// reconstitute a load-balancer endpoint after removing it.
 
 	// Mark the network for deletion
+	n.mu.Lock()
 	n.inDelete = true
+	n.mu.Unlock()
 	if err = c.storeNetwork(context.TODO(), n); err != nil {
 		return fmt.Errorf("error marking network %s (%s) for deletion: %v", n.Name(), n.ID(), err)
 	}
@@ -1762,6 +1764,12 @@ func (n *Network) Scope() string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return n.scope
+}
+
+func (n *Network) isInDelete() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.inDelete
 }
 
 func (n *Network) IpamConfig() (ipamType string, ipamOptions map[string]string, ipamV4Config []*IpamConf, ipamV6Config []*IpamConf) {
