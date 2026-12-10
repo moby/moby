@@ -6,6 +6,7 @@ import (
 
 	"github.com/Microsoft/go-winio/pkg/etwlogrus"
 	"github.com/containerd/log"
+	"google.golang.org/grpc/grpclog"
 )
 
 func runDaemon(ctx context.Context, cli *daemonCLI) error {
@@ -34,6 +35,9 @@ func initLogging(stdout, _ io.Writer) {
 	// Maybe there is a historic reason why on non-Windows, stderr is used
 	// for output. However, on Windows it makes no sense and there is no need.
 	log.L.Logger.SetOutput(stdout)
+	grpclog.SetLoggerV2(&grpcLogger{
+		grpcLogBackend: log.L.WithField("library", "grpc"),
+	})
 
 	// Provider ID: {6996f090-c5de-5082-a81e-5841acc3a635}
 	// Hook isn't closed explicitly, as it will exist until process exit.
@@ -41,5 +45,4 @@ func initLogging(stdout, _ io.Writer) {
 	if hook, err := etwlogrus.NewHook("Moby"); err == nil {
 		log.L.Logger.AddHook(hook)
 	}
-	return
 }

@@ -92,8 +92,6 @@ type daemonRunner struct {
 }
 
 func (d daemonRunner) Run(ctx context.Context) error {
-	configureGRPCLog(ctx)
-
 	return d.ExecuteContext(ctx)
 }
 
