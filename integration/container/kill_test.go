@@ -101,17 +101,31 @@ func TestKillWithStopSignalAndRestartPolicies(t *testing.T) {
 	testCases := []struct {
 		doc        string
 		stopsignal string
-		status     containertypes.ContainerState
+		// signal is the signal passed to the kill API; an empty string
+		// sends no signal, so the daemon uses its default (SIGKILL).
+		signal string
+		status containertypes.ContainerState
 	}{
 		{
 			doc:        "same-signal-disables-restart-policy",
 			stopsignal: "TERM",
+			signal:     "TERM",
 			status:     containertypes.StateExited,
 		},
 		{
 			doc:        "different-signal-keep-restart-policy",
 			stopsignal: "CONT",
+			signal:     "TERM",
 			status:     containertypes.StateRunning,
+		},
+		{
+			// Regression test for https://github.com/moby/moby/issues/33334:
+			// killing without a signal sends SIGKILL, which must disable the
+			// restart policy even if the container has a custom stop signal.
+			doc:        "default-signal-disables-restart-policy",
+			stopsignal: "TERM",
+			signal:     "",
+			status:     containertypes.StateExited,
 		},
 	}
 
@@ -130,7 +144,7 @@ func TestKillWithStopSignalAndRestartPolicies(t *testing.T) {
 				},
 			)
 			_, err := apiClient.ContainerKill(ctx, id, client.ContainerKillOptions{
-				Signal: "TERM",
+				Signal: tc.signal,
 			})
 			assert.NilError(t, err)
 
