@@ -64,6 +64,7 @@ func testEventBatch(events []wrappedEvent) *eventBatch {
 
 func TestNewStreamConfig(t *testing.T) {
 	tests := []struct {
+		name               string
 		logStreamName      string
 		logGroupName       string
 		logCreateGroup     string
@@ -74,19 +75,49 @@ func TestNewStreamConfig(t *testing.T) {
 		datetimeFormat     string
 		multilinePattern   string
 		shouldErr          bool
-		testName           string
 	}{
-		{"", groupName, "", "", "", "", "", "", "", false, "defaults"},
-		{"", groupName, "invalid create group", "", "", "", "", "", "", true, "invalid create group"},
-		{"", groupName, "", "", "", "invalid flush interval", "", "", "", true, "invalid flush interval"},
-		{"", groupName, "", "", "", "", "invalid max buffered events", "", "", true, "invalid max buffered events"},
-		{"", groupName, "", "", "", "", "", "", "n{1001}", true, "invalid multiline pattern"},
-		{"", groupName, "", "", "", "15", "", "", "", false, "flush interval at 15"},
-		{"", groupName, "", "", "", "", "1024", "", "", false, "max buffered events at 1024"},
+		{
+			name:         "defaults",
+			logGroupName: groupName,
+		},
+		{
+			name:           "invalid create group",
+			logGroupName:   groupName,
+			logCreateGroup: "invalid create group",
+			shouldErr:      true,
+		},
+		{
+			name:               "invalid flush interval",
+			logGroupName:       groupName,
+			forceFlushInterval: "invalid flush interval",
+			shouldErr:          true,
+		},
+		{
+			name:              "invalid max buffered events",
+			logGroupName:      groupName,
+			maxBufferedEvents: "invalid max buffered events",
+			shouldErr:         true,
+		},
+		{
+			name:             "invalid multiline pattern",
+			logGroupName:     groupName,
+			multilinePattern: "n{1001}",
+			shouldErr:        true,
+		},
+		{
+			name:               "flush interval at 15",
+			logGroupName:       groupName,
+			forceFlushInterval: "15",
+		},
+		{
+			name:              "max buffered events at 1024",
+			logGroupName:      groupName,
+			maxBufferedEvents: "1024",
+		},
 	}
 
 	for _, tc := range tests {
-		t.Run(tc.testName, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			cfg, err := newStreamConfig(logger.Info{
 				Config: map[string]string{
 					logGroupKey:           tc.logGroupName,
