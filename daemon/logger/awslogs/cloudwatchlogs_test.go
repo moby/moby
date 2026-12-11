@@ -87,34 +87,33 @@ func TestNewStreamConfig(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.testName, func(t *testing.T) {
-			cfg := map[string]string{
-				logGroupKey:           tc.logGroupName,
-				logCreateGroupKey:     tc.logCreateGroup,
-				"mode":                tc.logNonBlocking,
-				forceFlushIntervalKey: tc.forceFlushInterval,
-				maxBufferedEventsKey:  tc.maxBufferedEvents,
-				logStreamKey:          tc.logStreamName,
-				logCreateStreamKey:    tc.logCreateStream,
-				datetimeFormatKey:     tc.datetimeFormat,
-				multilinePatternKey:   tc.multilinePattern,
-			}
-
-			info := logger.Info{
-				Config: cfg,
-			}
-			logStreamConfig, err := newStreamConfig(info)
+			cfg, err := newStreamConfig(logger.Info{
+				Config: map[string]string{
+					logGroupKey:           tc.logGroupName,
+					logCreateGroupKey:     tc.logCreateGroup,
+					"mode":                tc.logNonBlocking,
+					forceFlushIntervalKey: tc.forceFlushInterval,
+					maxBufferedEventsKey:  tc.maxBufferedEvents,
+					logStreamKey:          tc.logStreamName,
+					logCreateStreamKey:    tc.logCreateStream,
+					datetimeFormatKey:     tc.datetimeFormat,
+					multilinePatternKey:   tc.multilinePattern,
+				},
+			})
 			if tc.shouldErr {
 				assert.Check(t, err != nil, "Expected an error")
 			} else {
 				assert.Check(t, err == nil, "Unexpected error")
-				assert.Check(t, logStreamConfig.logGroupName == tc.logGroupName, "Unexpected logGroupName")
+				assert.Check(t, cfg.logGroupName == tc.logGroupName, "Unexpected logGroupName")
 				if tc.forceFlushInterval != "" {
-					forceFlushIntervalAsInt, _ := strconv.Atoi(info.Config[forceFlushIntervalKey])
-					assert.Check(t, logStreamConfig.forceFlushInterval == time.Duration(forceFlushIntervalAsInt)*time.Second, "Unexpected forceFlushInterval")
+					interval, err := strconv.Atoi(tc.forceFlushInterval)
+					assert.NilError(t, err)
+					assert.Check(t, cfg.forceFlushInterval == time.Duration(interval)*time.Second, "Unexpected forceFlushInterval")
 				}
 				if tc.maxBufferedEvents != "" {
-					maxBufferedEvents, _ := strconv.Atoi(info.Config[maxBufferedEventsKey])
-					assert.Check(t, logStreamConfig.maxBufferedEvents == maxBufferedEvents, "Unexpected maxBufferedEvents")
+					events, err := strconv.Atoi(tc.maxBufferedEvents)
+					assert.NilError(t, err)
+					assert.Check(t, cfg.maxBufferedEvents == events, "Unexpected maxBufferedEvents")
 				}
 			}
 		})
