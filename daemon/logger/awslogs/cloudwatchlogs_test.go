@@ -1603,20 +1603,40 @@ func TestValidateLogOptionsMaxBufferedEvents(t *testing.T) {
 
 func TestValidateLogOptionsFormat(t *testing.T) {
 	tests := []struct {
+		name             string
 		format           string
 		multiLinePattern string
 		datetimeFormat   string
 		expErrMsg        string
 	}{
-		{"json/emf", "", "", ""},
-		{"random", "", "", "unsupported log format 'random'"},
-		{"", "", "", ""},
-		{"json/emf", "---", "", "you cannot configure log opt 'awslogs-datetime-format' or 'awslogs-multiline-pattern' when log opt 'awslogs-format' is set to 'json/emf'"},
-		{"json/emf", "", "yyyy-dd-mm", "you cannot configure log opt 'awslogs-datetime-format' or 'awslogs-multiline-pattern' when log opt 'awslogs-format' is set to 'json/emf'"},
+		{
+			name: "default format",
+		},
+		{
+			name:   "json/emf format",
+			format: "json/emf",
+		},
+		{
+			name:      "unsupported format",
+			format:    "random",
+			expErrMsg: "unsupported log format 'random'",
+		},
+		{
+			name:             "json/emf with multiline pattern",
+			format:           "json/emf",
+			multiLinePattern: "---",
+			expErrMsg:        "you cannot configure log opt 'awslogs-datetime-format' or 'awslogs-multiline-pattern' when log opt 'awslogs-format' is set to 'json/emf'",
+		},
+		{
+			name:           "json/emf with datetime format",
+			format:         "json/emf",
+			datetimeFormat: "yyyy-dd-mm",
+			expErrMsg:      "you cannot configure log opt 'awslogs-datetime-format' or 'awslogs-multiline-pattern' when log opt 'awslogs-format' is set to 'json/emf'",
+		},
 	}
 
-	for i, tc := range tests {
-		t.Run(fmt.Sprintf("%d/%s", i, tc.format), func(t *testing.T) {
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
 			cfg := map[string]string{
 				logGroupKey:  groupName,
 				logFormatKey: tc.format,
