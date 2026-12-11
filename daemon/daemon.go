@@ -1112,7 +1112,8 @@ func NewDaemon(ctx context.Context, config *config.Config, pluginStore *plugin.S
 		LiveRestoreEnabled: cfgStore.LiveRestoreEnabled,
 		LogPluginEvent:     d.LogPluginEvent, // todo: make private
 		AuthzMiddleware:    authzMiddleware,
-		RawSysInfo:         d.RawSysInfo,
+		// Plugins can start before networking changes the forwarding sysctl.
+		RawSysInfo: d.readSysInfo,
 	})
 	if err != nil {
 		return nil, errors.Wrap(err, "couldn't create plugin manager")
@@ -1971,14 +1972,20 @@ func (daemon *Daemon) RawSysInfo() (*sysinfo.SysInfo, error) {
 		// We check if sysInfo is not set here, to allow some test to
 		// override the actual sysInfo.
 		if daemon.sysInfo == nil {
-			daemon.sysInfoErr = daemon.runInNetNS(func() error {
-				daemon.sysInfo = getSysInfo(&daemon.config().Config)
-				return nil
-			})
+			daemon.sysInfo, daemon.sysInfoErr = daemon.readSysInfo()
 		}
 	})
 
 	return daemon.sysInfo, daemon.sysInfoErr
+}
+
+func (daemon *Daemon) readSysInfo() (*sysinfo.SysInfo, error) {
+	var info *sysinfo.SysInfo
+	err := daemon.runInNetNS(func() error {
+		info = getSysInfo(&daemon.config().Config)
+		return nil
+	})
+	return info, err
 }
 
 // imageBackend is used to satisfy the [executorpkg.ImageBackend] and
