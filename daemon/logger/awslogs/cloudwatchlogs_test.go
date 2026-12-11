@@ -163,15 +163,13 @@ func TestNewAWSLogsClientUserAgentHandler(t *testing.T) {
 		}, nil
 	})
 
-	info := logger.Info{
-		Config: map[string]string{
-			regionKey:   "us-east-1",
-			endpointKey: "http://cloudwatchlogs.test",
-		},
-	}
-
 	client, err := newAWSLogsClient(
-		info,
+		logger.Info{
+			Config: map[string]string{
+				regionKey:   "us-east-1",
+				endpointKey: "http://cloudwatchlogs.test",
+			},
+		},
 		config.WithCredentialsProvider(credentials.StaticCredentialsProvider{
 			Value: aws.Credentials{AccessKeyID: "AKID", SecretAccessKey: "SECRET", SessionToken: "SESSION"},
 		}),
@@ -207,16 +205,14 @@ func TestNewAWSLogsClientLogFormatHeaderHandler(t *testing.T) {
 			}))
 			defer ts.Close()
 
-			info := logger.Info{
-				Config: map[string]string{
-					regionKey:    "us-east-1",
-					logFormatKey: tc.logFormat,
-					endpointKey:  ts.URL,
-				},
-			}
-
 			client, err := newAWSLogsClient(
-				info,
+				logger.Info{
+					Config: map[string]string{
+						regionKey:    "us-east-1",
+						logFormatKey: tc.logFormat,
+						endpointKey:  ts.URL,
+					},
+				},
 				config.WithCredentialsProvider(credentials.StaticCredentialsProvider{
 					Value: aws.Credentials{AccessKeyID: "AKID", SecretAccessKey: "SECRET", SessionToken: "SESSION"},
 				}),
@@ -239,15 +235,13 @@ func TestNewAWSLogsClientAWSLogsEndpoint(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	info := logger.Info{
-		Config: map[string]string{
-			regionKey:   "us-east-1",
-			endpointKey: ts.URL,
-		},
-	}
-
 	client, err := newAWSLogsClient(
-		info,
+		logger.Info{
+			Config: map[string]string{
+				regionKey:   "us-east-1",
+				endpointKey: ts.URL,
+			},
+		},
 		config.WithCredentialsProvider(credentials.StaticCredentialsProvider{
 			Value: aws.Credentials{AccessKeyID: "AKID", SecretAccessKey: "SECRET", SessionToken: "SESSION"},
 		}),
@@ -262,10 +256,6 @@ func TestNewAWSLogsClientAWSLogsEndpoint(t *testing.T) {
 }
 
 func TestNewAWSLogsClientRegionDetect(t *testing.T) {
-	info := logger.Info{
-		Config: map[string]string{},
-	}
-
 	mockMetadata := newMockMetadataClient()
 	newRegionFinder = func(context.Context) (regionFinder, error) {
 		return mockMetadata, nil
@@ -274,7 +264,9 @@ func TestNewAWSLogsClientRegionDetect(t *testing.T) {
 		successResult: "us-east-1",
 	}
 
-	_, err := newAWSLogsClient(info)
+	_, err := newAWSLogsClient(logger.Info{
+		Config: map[string]string{},
+	})
 	assert.NilError(t, err)
 }
 
@@ -1492,13 +1484,11 @@ func TestCollectBatchWithDuplicateTimestamps(t *testing.T) {
 }
 
 func TestParseLogOptionsMultilinePattern(t *testing.T) {
-	info := logger.Info{
+	multilinePattern, err := parseMultilineOptions(logger.Info{
 		Config: map[string]string{
 			multilinePatternKey: "^xxxx",
 		},
-	}
-
-	multilinePattern, err := parseMultilineOptions(info)
+	})
 	assert.Check(t, err, "Received unexpected error")
 	assert.Check(t, multilinePattern.MatchString("xxxx"), "No multiline pattern match found")
 }
@@ -1518,12 +1508,11 @@ func TestParseLogOptionsDatetimeFormat(t *testing.T) {
 	}
 	for _, dt := range datetimeFormatTests {
 		t.Run(dt.match, func(t *testing.T) {
-			info := logger.Info{
+			multilinePattern, err := parseMultilineOptions(logger.Info{
 				Config: map[string]string{
 					datetimeFormatKey: dt.format,
 				},
-			}
-			multilinePattern, err := parseMultilineOptions(info)
+			})
 			assert.Check(t, err, "Received unexpected error")
 			assert.Check(t, multilinePattern.MatchString(dt.match), "No multiline pattern match found")
 		})
@@ -1556,12 +1545,10 @@ func TestValidateLogOptionsForceFlushIntervalSeconds(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.input, func(t *testing.T) {
-			cfg := map[string]string{
+			err := ValidateLogOpt(map[string]string{
 				forceFlushIntervalKey: tc.input,
 				logGroupKey:           groupName,
-			}
-
-			err := ValidateLogOpt(cfg)
+			})
 			if tc.shouldErr {
 				expectedErr := "must specify a positive integer for log opt 'awslogs-force-flush-interval-seconds': " + tc.input
 				assert.Error(t, err, expectedErr)
@@ -1585,12 +1572,10 @@ func TestValidateLogOptionsMaxBufferedEvents(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.input, func(t *testing.T) {
-			cfg := map[string]string{
+			err := ValidateLogOpt(map[string]string{
 				maxBufferedEventsKey: tc.input,
 				logGroupKey:          groupName,
-			}
-
-			err := ValidateLogOpt(cfg)
+			})
 			if tc.shouldErr {
 				expectedErr := "must specify a positive integer for log opt 'awslogs-max-buffered-events': " + tc.input
 				assert.Error(t, err, expectedErr)
@@ -1698,15 +1683,15 @@ func TestValidateLogOptionsCreateLogStream(t *testing.T) {
 
 func TestCreateTagSuccess(t *testing.T) {
 	mockClient := &mockClient{}
-	info := logger.Info{
-		ContainerName: "/test-container",
-		ContainerID:   "container-abcdefghijklmnopqrstuvwxyz01234567890",
-		Config:        map[string]string{logger.AttrLogTag: "{{.Name}}/{{.FullID}}"},
-	}
-	logStreamName, e := loggerutils.ParseLogTag(info, loggerutils.DefaultTemplate)
-	if e != nil {
-		t.Errorf("Error generating tag: %q", e)
-	}
+	logStreamName, err := loggerutils.ParseLogTag(
+		logger.Info{
+			ContainerName: "/test-container",
+			ContainerID:   "container-abcdefghijklmnopqrstuvwxyz01234567890",
+			Config:        map[string]string{logger.AttrLogTag: "{{.Name}}/{{.FullID}}"},
+		},
+		loggerutils.DefaultTemplate,
+	)
+	assert.NilError(t, err, "Error generating tag")
 	stream := &logStream{
 		client:          mockClient,
 		logGroupName:    groupName,
@@ -1719,8 +1704,7 @@ func TestCreateTagSuccess(t *testing.T) {
 		return &cloudwatchlogs.CreateLogStreamOutput{}, nil
 	}
 
-	err := stream.create()
-
+	err = stream.create()
 	assert.NilError(t, err)
 	assert.Equal(t, 1, len(calls))
 	argument := calls[0]
@@ -1920,11 +1904,10 @@ func TestNewStreamConfigEntity(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.testName, func(t *testing.T) {
-			info := logger.Info{
+			streamConfig, err := newStreamConfig(logger.Info{
 				ContainerName: tc.containerName,
 				Config:        tc.config,
-			}
-			streamConfig, err := newStreamConfig(info)
+			})
 			if tc.shouldErr {
 				assert.Check(t, err != nil, "Expected an error")
 				return
@@ -2096,14 +2079,12 @@ func TestNewAWSLogsClientCredentialEndpointDetect(t *testing.T) {
 	// set the SDKEndpoint in the driver
 	newSDKEndpoint = testServer.URL
 
-	info := logger.Info{
+	client, err := newAWSLogsClient(logger.Info{
 		Config: map[string]string{
 			endpointKey:            testServer.URL,
 			credentialsEndpointKey: "/creds",
 		},
-	}
-
-	client, err := newAWSLogsClient(info)
+	})
 	assert.Check(t, err)
 
 	_, err = client.CreateLogGroup(t.Context(), &cloudwatchlogs.CreateLogGroupInput{LogGroupName: aws.String("foo")})
