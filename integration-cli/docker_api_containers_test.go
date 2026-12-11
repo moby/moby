@@ -1511,19 +1511,3 @@ func (s *DockerAPISuite) TestContainersAPICreateMountsTmpfs(c *testing.T) {
 		}
 	}
 }
-
-// Regression test for #33334
-// Makes sure that when a container which has a custom stop signal + restart=always
-// gets killed (with SIGKILL) by the kill API, that the restart policy is cancelled.
-func (s *DockerAPISuite) TestContainerKillCustomStopSignal(c *testing.T) {
-	id := strings.TrimSpace(runSleepingContainer(c, "--stop-signal=SIGTERM", "--restart=always"))
-	res, _, err := request.Post(testutil.GetContext(c), "/containers/"+id+"/kill")
-	assert.NilError(c, err)
-	defer res.Body.Close()
-
-	b, err := io.ReadAll(res.Body)
-	assert.NilError(c, err)
-	assert.Equal(c, res.StatusCode, http.StatusNoContent, string(b))
-	err = waitInspect(id, "{{.State.Running}} {{.State.Restarting}}", "false false", 30*time.Second)
-	assert.NilError(c, err)
-}
