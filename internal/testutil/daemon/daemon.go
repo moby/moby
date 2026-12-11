@@ -130,7 +130,7 @@ func NewDaemon(workingDir string, ops ...Option) (*Daemon, error) {
 	}
 	daemonRoot := filepath.Join(daemonFolder, "root")
 
-	userlandProxy := true
+	var userlandProxy bool
 	if env := os.Getenv("DOCKER_USERLANDPROXY"); env != "" {
 		val, err := strconv.ParseBool(env)
 		if err != nil {
