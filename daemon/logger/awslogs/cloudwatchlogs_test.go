@@ -83,19 +83,19 @@ func TestNewStreamConfig(t *testing.T) {
 		{
 			name:           "invalid create group",
 			logGroupName:   groupName,
-			logCreateGroup: "invalid create group",
+			logCreateGroup: "not-a-bool",
 			shouldErr:      true,
 		},
 		{
 			name:               "invalid flush interval",
 			logGroupName:       groupName,
-			forceFlushInterval: "invalid flush interval",
+			forceFlushInterval: "not-a-number",
 			shouldErr:          true,
 		},
 		{
 			name:              "invalid max buffered events",
 			logGroupName:      groupName,
-			maxBufferedEvents: "invalid max buffered events",
+			maxBufferedEvents: "not-a-number",
 			shouldErr:         true,
 		},
 		{
