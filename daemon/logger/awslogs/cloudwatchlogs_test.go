@@ -1660,15 +1660,28 @@ func TestValidateLogOptionsFormat(t *testing.T) {
 
 func TestValidateLogOptionsCreateLogStream(t *testing.T) {
 	for _, tc := range []struct {
+		name            string
 		createLogStream string
 		shouldErr       bool
 	}{
-		{"true", false},
-		{"false", false},
-		{"", false},
-		{"invalid", true},
+		{
+			name: "default",
+		},
+		{
+			name:            "enabled",
+			createLogStream: "true",
+		},
+		{
+			name:            "disabled",
+			createLogStream: "false",
+		},
+		{
+			name:            "invalid boolean",
+			createLogStream: "invalid",
+			shouldErr:       true,
+		},
 	} {
-		t.Run(tc.createLogStream, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			cfg := map[string]string{
 				logGroupKey:        groupName,
 				logCreateStreamKey: tc.createLogStream,
