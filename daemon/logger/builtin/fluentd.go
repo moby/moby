@@ -1,6 +1,6 @@
 //go:build !exclude_logdriver_fluentd && (linux || windows)
 
-package daemon
+package builtin
 
 import (
 	// register the fluentd logging driver

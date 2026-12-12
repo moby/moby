@@ -1,6 +1,6 @@
-//go:build !exclude_logdriver_journald && linux
+//go:build !exclude_logdriver_journald
 
-package daemon
+package builtin
 
 import (
 	// register the journald logging driver

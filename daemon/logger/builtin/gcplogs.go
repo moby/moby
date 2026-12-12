@@ -1,6 +1,6 @@
 //go:build !exclude_logdriver_gcplogs && (linux || windows)
 
-package daemon
+package builtin
 
 import (
 	// register the gcplogs logging driver

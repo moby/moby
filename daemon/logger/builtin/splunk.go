@@ -1,6 +1,6 @@
 //go:build !exclude_logdriver_splunk && (linux || windows)
 
-package daemon
+package builtin
 
 import (
 	// register the splunk logging driver

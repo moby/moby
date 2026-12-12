@@ -1,6 +1,6 @@
 //go:build !exclude_logdriver_syslog && (linux || windows)
 
-package daemon
+package builtin
 
 import (
 	// register the syslog logging driver
