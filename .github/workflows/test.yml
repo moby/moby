@@ -227,6 +227,31 @@ jobs:
           make validate-swagger
           make validate-swagger-gen
 
+  validate-specs:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15 # guardrails timeout for the whole job
+    defaults:
+      run:
+        working-directory: docs/spec
+    needs:
+      - validate-dco
+    name: validate (specs)
+    steps:
+      -
+        name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      -
+        name: Test the spec tooling
+        run: |
+          make test
+      -
+        name: Validate behavior specs
+        if: ${{ !cancelled() }}
+        run: |
+          make validate
+
   smoke-prepare:
     runs-on: ubuntu-26.04
     timeout-minutes: 10 # guardrails timeout for the whole job
