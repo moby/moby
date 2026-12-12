@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/google/go-cmp/cmp/cmpopts"
@@ -158,6 +159,33 @@ func TestViewWithHealthCheck(t *testing.T) {
 	s, err := db.Snapshot().Get(one.ID)
 	assert.NilError(t, err)
 	assert.Equal(t, s.Health, container.Starting)
+}
+
+func TestViewWithCurrentState(t *testing.T) {
+	db, err := NewViewDB()
+	assert.NilError(t, err)
+
+	tmpDir := t.TempDir()
+	one := newContainer(t, tmpDir)
+
+	startedAt := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
+	finishedAt := time.Date(2024, 1, 2, 3, 5, 5, 0, time.UTC)
+
+	one.State.StartedAt = startedAt
+	one.State.FinishedAt = finishedAt
+	one.State.ExitCode = 137
+	one.State.OOMKilled = true
+
+	assert.NilError(t, one.CheckpointTo(t.Context(), db))
+	s, err := db.Snapshot().Get(one.ID)
+	assert.NilError(t, err)
+	assert.DeepEqual(t, s.CurrentState, &container.StateSummary{
+		Status:     container.StateExited,
+		OOMKilled:  true,
+		ExitCode:   137,
+		StartedAt:  startedAt,
+		FinishedAt: finishedAt,
+	})
 }
 
 func TestViewWithPortBindings(t *testing.T) {
