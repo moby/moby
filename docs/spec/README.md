@@ -20,10 +20,11 @@ document covers these documents:
 * [Swarm behavior specifications](swarm/README.md)
 * [Behavior principles](principles.md)
 * [Authoring the specs](authoring.md)
+* [Contributing to the specs](contributing.md)
 
 The documents that give the rules of the specs hold in this order where two of them
 disagree: this document and the README of each subsystem, [Behavior principles](principles.md),
-[Authoring the specs](authoring.md) and the authoring document of each subsystem.
+[Authoring the specs](authoring.md) and the authoring document of each subsystem, then [Contributing to the specs](contributing.md).
 
 <a id="readme-who-the-specs-serve"></a>
 
@@ -1170,3 +1171,14 @@ The build shows the other direction of each link. [Links](authoring.md#authoring
   * [Requirements, principles and rationales](authoring.md#authoring-requirements-principles-and-rationales)
   * [Links](authoring.md#authoring-links)
   * [IDs, titles and labels](authoring.md#authoring-ids-titles-and-labels)
+* [Contributing to the specs](contributing.md)
+  * [When a code change alters specified behavior](contributing.md#contributing-when-a-code-change-alters-specified-behavior)
+  * [A new setting](contributing.md#contributing-a-new-setting)
+  * [Adding or changing an expectation](contributing.md#contributing-adding-or-changing-an-expectation)
+  * [Places that must agree](contributing.md#contributing-places-that-must-agree)
+  * [Sentences and lists](contributing.md#contributing-sentences-and-lists)
+  * [Reviewing a spec change](contributing.md#contributing-reviewing-a-spec-change)
+  * [Outside the specs](contributing.md#contributing-outside-the-specs)
+  * [Starting a spec for another subsystem](contributing.md#contributing-starting-a-spec-for-another-subsystem)
+  * [The settings that the tools read](contributing.md#contributing-the-settings-that-the-tools-read)
+  * [Commit messages](contributing.md#contributing-commit-messages)

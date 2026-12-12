@@ -7,10 +7,10 @@ cover: under the name of a spec document of the subsystem, as ``specs`` names it
 documents that every host requirement of that document covers; under the ID of a host
 requirement of the subsystem, the documents that that requirement covers. Each value
 lists documents, by their path under src/ without .rst, and subsystems, by their key in
-SUBSYSTEMS, each of which stands for each spec document of the subsystem and of each
-subsystem whose directory is under its directory, as swarm stands for those of
-swarm/network. A subsystem that such a list names has ``specs_phrase``, the words that
-name its specs in text.
+SUBSYSTEMS, each of which stands for the spec documents that contributing.rst (Starting
+a spec for another subsystem) says, as swarm stands for those of swarm/network. A
+subsystem that such a list names has ``specs_phrase``, the words that name its specs in
+text.
 
 ``.. hostreq-coverage::`` in a subsystem's README renders the ``hostreqs_cover`` of its
 subsystem as one paragraph: one sentence for each list of documents, in the order of the

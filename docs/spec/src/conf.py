@@ -416,9 +416,9 @@ spec_daemon_settings = SETTINGS_SOURCES["daemon"]
 #:   mirror them, that host requirements of its specs cover, under the name of a spec
 #:   document of the subsystem for every requirement of that document, or under the ID
 #:   of a requirement: documents by their path under src/, and subsystems, each of which
-#:   stands for each spec document of the subsystem and of each subsystem whose
-#:   directory is under its directory. Its README renders it, and a needextend filter
-#:   selects by it (ext/hostreq_coverage.py).
+#:   stands for the spec documents that contributing.rst (Starting a spec for another
+#:   subsystem) says. Its README renders it, and a needextend filter selects by it
+#:   (ext/hostreq_coverage.py).
 #: - ``extends``: the subsystems that it extends. Its ``observed_from``, ``when`` and
 #:   ``hostreq_tags`` are its own and those of each subsystem that it extends, directly
 #:   or through other subsystems. Its ``specs`` are its own only: the IDs of its
@@ -1430,8 +1430,9 @@ spec_vocabularies = {
 
 #: The vocabularies that the README of each subsystem shows, with the ``vocabulary``
 #: directive and its ``subsystem`` option: its settings and the values of its
-#: vocabularies, which its expectations' verdicts depend on. The build warns about a
-#: README that does not show its subsystem's rows of each (ext/vocabulary.py).
+#: vocabularies, which its expectations' verdicts depend on (contributing.rst). The
+#: build warns about a README that does not show its subsystem's rows of each
+#: (ext/vocabulary.py).
 spec_readme_vocabularies = [
     *SETTINGS_LISTS["daemon"],
     *SETTINGS_LISTS["cluster"],
@@ -1460,7 +1461,7 @@ needs_warnings_always_warn = True
 #: (ext/prose_style.py). The build does not check a paragraph of a document of this list
 #: for an unmarked limit (ext/limits.py), and applies to it the rules of ext/terms.py
 #: for a document for authors.
-spec_author_documents = ["authoring", "network/authoring"]
+spec_author_documents = ["authoring", "contributing", "network/authoring"]
 
 #: The terms of the model of a subsystem (ext/terms.py; authoring.rst, Prose between
 #: items): for each README, the terms that it defines although the items of one section,
@@ -1755,8 +1756,9 @@ spec_retired_phrases = [
 ]
 
 #: The files and directories of the tooling, relative to docs/spec: a change to any of
-#: them runs make test. tests/test_ext.py checks that every file that git tracks under
-#: docs/spec is in the list, a source of the specs or generated.
+#: them runs make test (contributing.rst shows the list as |tooling|). tests/test_ext.py
+#: checks that every file that git tracks under docs/spec is in the list, a source of
+#: the specs or generated.
 spec_tooling = [
     "src/conf.py",
     "src/ext/",
@@ -1769,13 +1771,17 @@ spec_tooling = [
     "requirements.txt",
 ]
 #: The CI job that runs the tooling, and its workflow file relative to the repository:
-#: part of the tooling. tests/test_ext.py checks that the file has the job.
+#: part of the tooling, which |tooling| names after spec_tooling. tests/test_ext.py
+#: checks that the file has the job.
 spec_tooling_job = ("validate-specs", ".github/workflows/test.yml")
 
 # Text that the documents name by substitution.
 _prepositions = f"{', '.join(spec_observed_from_prepositions[:-1])} or {spec_observed_from_prepositions[-1]}"
+_tooling = ", ".join(f"``{t}``" for t in spec_tooling)
+_tooling_job = f"the job ``{spec_tooling_job[0]}`` of ``{spec_tooling_job[1]}``"
 rst_epilog = f"""
 .. |observed-from-prepositions| replace:: {_prepositions}
+.. |tooling| replace:: {_tooling} and {_tooling_job}
 """
 
 # The subsystems, for the checks of the extensions.
@@ -1785,8 +1791,8 @@ spec_subsystems = SUBSYSTEMS
 spec_shared_subsystem = SHARED
 
 #: The values of each vocabulary, by the field of an item that holds them, for the check
-#: that an item uses each value (ext/spec_roles.py). The vantage points are checked in
-#: ``vantage``, which the build computes from ``observed_from``.
+#: that an item uses each value (contributing.rst, ext/spec_roles.py). The vantage
+#: points are checked in ``vantage``, which the build computes from ``observed_from``.
 spec_vocabulary_fields = {
     "depends_on": list(DEPENDS_ON),
     "platforms": list(PLATFORMS),

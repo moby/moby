@@ -717,11 +717,11 @@ def _values(need, field):
 
 
 def check_vocabularies(app, needs):
-    """The rule that a vocabulary has no value that no spec uses: each value of
-    spec_vocabulary_fields is used by an item, and each value that a subsystem lists in
-    spec_subsystems is used by an item of that subsystem or of a subsystem that extends
-    it, or, for the entry spec_shared_subsystem, by an item of any subsystem. For a
-    field of spec_vocabulary_item_types, only the items of the types that it lists
+    """contributing.rst's rule that a vocabulary has no value that no spec uses: each
+    value of spec_vocabulary_fields is used by an item, and each value that a subsystem
+    lists in spec_subsystems is used by an item of that subsystem or of a subsystem that
+    extends it, or, for the entry spec_shared_subsystem, by an item of any subsystem.
+    For a field of spec_vocabulary_item_types, only the items of the types that it lists
     count. Also a subsystem that lists a value that the entry spec_shared_subsystem
     lists for every subsystem."""
     used, by_subsystem = {}, {}

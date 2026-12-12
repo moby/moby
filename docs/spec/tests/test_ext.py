@@ -1262,7 +1262,8 @@ class ScopeCopies(unittest.TestCase):
 
 
 class Tooling(unittest.TestCase):
-    """conf.py's spec_tooling names every file of the tooling."""
+    """conf.py's spec_tooling, which contributing.rst shows, names every file of the
+    tooling."""
 
     @staticmethod
     def kind(path, tooling, root=SRC.parent):

@@ -4,7 +4,9 @@
 
 This document gives the rules for writing the items of a spec. What the items mean to a
 reader is in [README.rst](README.md). [README.rst](README.md) says which document
-holds where two documents disagree. [Subsystems](README.md#readme-subsystems) in [README.rst](README.md) says what the authoring document of a subsystem holds.
+holds where two documents disagree. [Subsystems](README.md#readme-subsystems) in [README.rst](README.md) says what the authoring document of a subsystem holds. The workflow of a
+change, and the rules for the sentences and lists of all the prose of the specs, are in
+[contributing.rst](contributing.md) ([Sentences and lists](contributing.md#contributing-sentences-and-lists)).
 
 <a id="authoring-expectations"></a>
 
@@ -185,7 +187,8 @@ makes no new commitment, because the principle already makes it. An example is
 `ipvlan` narrow.
 
 A behavior that users need and that the daemon has no supported way to provide is a
-*missing feature*, not a defect.
+*missing feature*, not a defect ([Outside the specs](contributing.md#contributing-outside-the-specs) in
+[contributing.rst](contributing.md)).
 
 A response that breaks a principle is a defect also where the fix needs a field that the
 response does not have, such as a warning. A new API version can add the field
@@ -328,23 +331,23 @@ term and the reason.
 ##### Limits
 
 A section, or the introduction of a document, that states a limit ([Limits](README.md#readme-limits)
-in [README.rst](README.md)) holds a `limit` directive. Where only the introduction
-of a section states a limit, the directive has the flag `introduction`, and it then
-covers only that introduction ([Mirrors](README.md#readme-mirrors) in [README.rst](README.md)). The
-build warns about a paragraph outside an item that has the wording of a limit and that
-no `limit` directive covers, in a document that a README with a `limits` directive
-covers ([Limits](README.md#readme-limits) in [README.rst](README.md)). It does not check a
-document for authors that `spec_author_documents` in `conf.py` lists. A paragraph
-that has that wording but states no limit, such as one that only widens, defines or
-gives a timing rule, takes a comment before it that starts with `not a limit`, as in
-`.. not a limit: defines a term`. Such a comment before a bulleted or numbered list
-covers the paragraphs of the list's items, those of its nested lists included. Outside
-an item, the build warns about such a comment before a paragraph without the wording of
-a limit, before a list whose items hold no paragraph with that wording, before anything
-other than a paragraph or a bulleted or numbered list, and with nothing after it. No
-`limit` directive covers text of a document that comes after the document's
-introduction and that no section of the document holds, other than the section of the
-document's title.
+in [README.rst](README.md)) holds a `limit` directive
+([Places that must agree](contributing.md#contributing-places-that-must-agree) in [contributing.rst](contributing.md)).
+Where only the introduction of a section states a limit, the directive has the flag
+`introduction`, and it then covers only that introduction ([Mirrors](README.md#readme-mirrors) in
+[README.rst](README.md)). The build warns about a paragraph outside an item that has
+the wording of a limit and that no `limit` directive covers, in a document that a
+README with a `limits` directive covers ([Limits](README.md#readme-limits) in [README.rst](README.md)). It does not check a document for authors that `spec_author_documents` in
+`conf.py` lists. A paragraph that has that wording but states no limit, such as one
+that only widens, defines or gives a timing rule, takes a comment before it that starts
+with `not a limit`, as in `.. not a limit: defines a term`. Such a comment before a
+bulleted or numbered list covers the paragraphs of the list's items, those of its nested
+lists included. Outside an item, the build warns about such a comment before a paragraph
+without the wording of a limit, before a list whose items hold no paragraph with that
+wording, before anything other than a paragraph or a bulleted or numbered list, and with
+nothing after it. No `limit` directive covers text of a document that comes after the
+document's introduction and that no section of the document holds, other than the
+section of the document's title.
 
 <a id="authoring-the-scope-directive"></a>
 
@@ -456,8 +459,9 @@ that all of these hold:
 - The Python code of `src/ext`, `conf.py`, `tests` and `tools` passes `ruff check` and `ruff format --check`, with the settings of `pyproject.toml`.
 - The Markdown files match the sources.
 - `conf.py` classifies each daemon setting and cluster setting of the daemon's
-  sources, and only those.
-- No entry of `SUBSYSTEMS` repeats a value.
+  sources, and only those ([A new setting](contributing.md#contributing-a-new-setting) in [contributing.rst](contributing.md)).
+- No entry of `SUBSYSTEMS` repeats a value
+  ([The settings that the tools read](contributing.md#contributing-the-settings-that-the-tools-read) in [contributing.rst](contributing.md)).
 
 The build also checks that all of these hold:
 
@@ -489,7 +493,8 @@ and fails for an item or a `needextend` directive that sets one of them.
 name.
 
 For a document that `LAX_DOCS` in `conf.py` lists, the build reports some rules
-without failing.
+without failing ([Starting a spec for another subsystem](contributing.md#contributing-starting-a-spec-for-another-subsystem) in
+[contributing.rst](contributing.md)).
 
 CI runs `make test` and `make validate`.
 
@@ -873,7 +878,7 @@ item. It does not restate the item's whole statement.
   `PRIN-OWNS-ONLY-ITS-OWN`.
 - **Abbreviations**: these are allowed: API, CLI, CTR (container), MSG, those that the
   authoring document of the item's subsystem allows, and those that a domain uses as a
-  name. Spell out every other word.
+  name ([Sentences and lists](contributing.md#contributing-sentences-and-lists) in [contributing.rst](contributing.md)). Spell out every other word.
 - **Leave out**: the item's type and category, such as `BUG` or `BROKEN`, the title
   or position of its section, line or sequence numbers, and vague words such as
   `BASIC`, `MISC`, `WORKS`, `CHECK` or `TEST`.
@@ -909,7 +914,8 @@ statement of the item's behavior, in the present tense.
   status, can name that outcome alone. The exact text is in the body. An expectation
   about a set of messages says how many there are instead.
 - **Use the terms that README.rst, the README of the item's subsystem and the READMEs of
-  the subsystems that it extends define**, such as "node", "container" and "task", and,
+  the subsystems that it extends define** ([Sentences and lists](contributing.md#contributing-sentences-and-lists) in
+  [contributing.rst](contributing.md)), such as "node", "container" and "task", and,
   in the networking specs, "client", "published port" and "the embedded resolver".
 - **Leave out**: "Test that", "Should", "Verify", and the item's type and category. The
   title of a defect states what the daemon does, and not that the behavior is wrong, as
