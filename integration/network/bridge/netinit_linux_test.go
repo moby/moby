@@ -7,6 +7,7 @@ import (
 	"github.com/moby/moby/client"
 	"github.com/moby/moby/v2/daemon/libnetwork/drivers/bridge"
 	"github.com/moby/moby/v2/daemon/libnetwork/nlwrap"
+	"github.com/moby/moby/v2/integration/internal/container"
 	"github.com/moby/moby/v2/integration/internal/network"
 	"github.com/moby/moby/v2/internal/testutil/daemon"
 	"github.com/vishvananda/netlink"
@@ -67,6 +68,37 @@ func TestNetworkInitErrorUserDefined(t *testing.T) {
 	network.CreateNoError(ctx, t, c, netName,
 		network.WithOption(bridge.BridgeName, brName),
 	)
+}
+
+// TestNetworkInitErrorRestore checks that, if a user-defined network can't be
+// restored on startup, it is restored by a later daemon start after the underlying
+// problem is resolved, and containers can be started on it.
+func TestNetworkInitErrorRestore(t *testing.T) {
+	ctx := setupTest(t)
+	d := daemon.New(t)
+	d.StartWithBusybox(ctx, t)
+	defer func() {
+		_ = d.StopWithError()
+	}()
+
+	c := d.NewClientT(t)
+	defer c.Close()
+
+	const netName = "testnet"
+	const brName = "br-" + netName
+	network.CreateNoError(ctx, t, c, netName,
+		network.WithOption(bridge.BridgeName, brName),
+	)
+	defer network.RemoveNoError(ctx, t, c, netName)
+
+	d.SetEnvVar("DOCKER_TEST_BRIDGE_INIT_ERROR", brName)
+	d.Restart(t)
+
+	d.SetEnvVar("DOCKER_TEST_BRIDGE_INIT_ERROR", "")
+	d.Restart(t)
+
+	id := container.Run(ctx, t, c, container.WithNetworkMode(netName))
+	defer c.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true})
 }
 
 // TestNetworkCreateErrorNoBridge checks that no bridge device gets left around

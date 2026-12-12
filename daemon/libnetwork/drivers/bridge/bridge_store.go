@@ -68,6 +68,7 @@ func (d *driver) populateNetworks() error {
 		ncfg := kvo.(*networkConfiguration)
 		if err = d.createNetwork(ctx, ncfg); err != nil {
 			log.G(context.TODO()).Warnf("could not create bridge network for id %s bridge name %s while booting up from persistent state: %v", ncfg.ID, ncfg.BridgeName, err)
+			continue
 		}
 		log.G(context.TODO()).Debugf("Network (%.7s) restored", ncfg.ID)
 	}

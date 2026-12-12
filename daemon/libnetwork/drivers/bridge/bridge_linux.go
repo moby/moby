@@ -817,16 +817,17 @@ func (d *driver) createNetwork(ctx context.Context, config *networkConfiguration
 	d.networks[config.ID] = network
 	d.mu.Unlock()
 
-	// On failure, clean up.
+	// On failure, clean up. Don't use deleteNetwork, because it would delete the
+	// network's config from the store. When a new network is being created, its
+	// config hasn't been stored yet. When a network is being restored from the
+	// store, keep its config so that it can be restored by a future daemon start,
+	// after the cause of the error has been fixed.
 	defer func() {
 		if retErr != nil {
-			if err := d.deleteNetwork(config.ID); err != nil && !errors.Is(err, datastore.ErrKeyNotFound) {
-				log.G(ctx).WithFields(log.Fields{
-					"network": stringid.TruncateID(config.ID),
-					"error":   err,
-					"retErr":  retErr,
-				}).Errorf("Error while cleaning up after network create error")
-			}
+			d.mu.Lock()
+			delete(d.networks, config.ID)
+			d.mu.Unlock()
+			d.cleanupNetwork(network)
 		}
 	}()
 
@@ -1013,13 +1014,26 @@ func (d *driver) deleteNetwork(nid string) error {
 		}
 	}()
 
+	d.cleanupNetwork(n)
+
+	return d.storeDelete(config)
+}
+
+// cleanupNetwork deletes the network's bridge device if it was created by the
+// driver, and removes the network's firewall rules. It does not touch d.networks
+// or the store.
+func (d *driver) cleanupNetwork(n *bridgeNetwork) {
+	n.Lock()
+	config := n.config
+	n.Unlock()
+
 	switch config.BridgeIfaceCreator {
 	case ifaceCreatedByLibnetwork, ifaceCreatorUnknown:
 		// We only delete the bridge if it was created by the bridge driver and
 		// it is not the default one (to keep the backward compatible behavior.)
 		if !config.DefaultBridge && n.bridge != nil && n.bridge.Link != nil {
 			if err := d.nlh.LinkDel(n.bridge.Link); err != nil {
-				log.G(context.TODO()).Warnf("Failed to remove bridge interface %s on network %s delete: %v", config.BridgeName, nid, err)
+				log.G(context.TODO()).Warnf("Failed to remove bridge interface %s on network %s delete: %v", config.BridgeName, config.ID, err)
 			}
 		}
 	case ifaceCreatedByUser:
@@ -1035,11 +1049,9 @@ func (d *driver) deleteNetwork(nid string) error {
 	// case it was added when the daemon ran with iptables enabled. It may not be
 	// there: the daemon leaves it out when iptables is disabled, and the user
 	// may have put it in another zone.
-	if err := iptables.DelInterfaceFirewalld(n.config.BridgeName); err != nil && !cerrdefs.IsNotFound(err) {
+	if err := iptables.DelInterfaceFirewalld(config.BridgeName); err != nil && !cerrdefs.IsNotFound(err) {
 		log.G(context.TODO()).WithError(err).Warnf("Failed to clean firewalld rules for bridge network")
 	}
-
-	return d.storeDelete(config)
 }
 
 func addToBridge(ctx context.Context, nlh nlwrap.Handle, ifaceName, bridgeName string) error {

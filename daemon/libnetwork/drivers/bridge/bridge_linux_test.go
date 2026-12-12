@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net"
@@ -15,6 +16,7 @@ import (
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/moby/moby/v2/daemon/internal/netiputil"
+	"github.com/moby/moby/v2/daemon/libnetwork/datastore"
 	"github.com/moby/moby/v2/daemon/libnetwork/driverapi"
 	"github.com/moby/moby/v2/daemon/libnetwork/drivers/bridge/internal/firewaller"
 	"github.com/moby/moby/v2/daemon/libnetwork/drvregistry"
@@ -1278,6 +1280,58 @@ func TestCreateParallel(t *testing.T) {
 	if success != 1 {
 		t.Fatalf("Success should be 1 instead: %d", success)
 	}
+}
+
+// TestRestoreNetworkError checks that, when a network can't be restored from the
+// store, its config is kept in the store so that it can be restored later.
+func TestRestoreNetworkError(t *testing.T) {
+	defer netnsutils.SetupTestOSContext(t)()
+	useStubFirewaller(t)
+
+	const (
+		netID  = "restorenet"
+		brName = "br-restore"
+	)
+	store := storeutils.NewTempStore(t)
+	config := Configuration{EnableIPTables: true}
+
+	// Create a network, its config is stored.
+	d, err := newDriver(store, config, &drvregistry.PortMappers{})
+	assert.NilError(t, err)
+	err = d.CreateNetwork(t.Context(), netID, map[string]any{
+		netlabel.GenericData: &networkConfiguration{BridgeName: brName, EnableIPv4: true},
+	}, nil, getIPv4Data(t), nil)
+	assert.NilError(t, err)
+	assert.NilError(t, store.GetObject(&networkConfiguration{ID: netID}))
+
+	// Make restoring the network fail, in a new driver using the same store.
+	t.Setenv("DOCKER_TEST_BRIDGE_INIT_ERROR", brName)
+	d, err = newDriver(store, config, &drvregistry.PortMappers{})
+	assert.NilError(t, err)
+	_, err = d.getNetwork(netID)
+	assert.Check(t, cerrdefs.IsNotFound(err), "expected network not to be restored, got: %v", err)
+	// The bridge device should have been deleted, but the network's config kept.
+	_, err = nlwrap.LinkByName(brName)
+	assert.Check(t, errors.As(err, &netlink.LinkNotFoundError{}), "expected LinkNotFoundError, got: %v", err)
+	assert.Check(t, store.GetObject(&networkConfiguration{ID: netID}))
+
+	// A new network that fails to create should not be stored.
+	const newNetID = "newnet"
+	err = d.CreateNetwork(t.Context(), newNetID, map[string]any{
+		netlabel.GenericData: &networkConfiguration{BridgeName: brName, EnableIPv4: true},
+	}, nil, getIPv4Data(t), nil)
+	assert.Check(t, is.ErrorContains(err, "DOCKER_TEST_BRIDGE_INIT_ERROR"))
+	err = store.GetObject(&networkConfiguration{ID: newNetID})
+	assert.Check(t, is.ErrorIs(err, datastore.ErrKeyNotFound))
+
+	// When the error has gone away, the network should be restored.
+	t.Setenv("DOCKER_TEST_BRIDGE_INIT_ERROR", "")
+	d, err = newDriver(store, config, &drvregistry.PortMappers{})
+	assert.NilError(t, err)
+	_, err = d.getNetwork(netID)
+	assert.Check(t, err)
+	_, err = nlwrap.LinkByName(brName)
+	assert.Check(t, err)
 }
 
 func useStubFirewaller(t *testing.T) {
