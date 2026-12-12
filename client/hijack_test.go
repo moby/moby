@@ -3,6 +3,7 @@ package client
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
@@ -22,68 +24,81 @@ import (
 )
 
 func TestHijackCancellation(t *testing.T) {
-	for _, phase := range []string{"write request", "read response"} {
-		for _, post := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/post=%t", phase, post), func(t *testing.T) {
-				ctx, cancel := context.WithCancel(t.Context())
-				defer cancel()
-				conn, peer := net.Pipe()
-				t.Cleanup(func() { _ = conn.Close(); _ = peer.Close() })
-				c, err := New(WithAPIVersion(MaxAPIVersion), WithDialContext(func(context.Context, string, string) (net.Conn, error) {
-					return conn, nil
-				}))
-				assert.NilError(t, err)
-				t.Cleanup(func() { _ = c.Close() })
+	tests := []struct {
+		name   string
+		newCtx func(context.Context) (context.Context, context.CancelFunc)
+		expErr error
+	}{
+		{
+			name:   "cancel",
+			newCtx: context.WithCancel,
+			expErr: context.Canceled,
+		},
+		{
+			name: "deadline",
+			newCtx: func(ctx context.Context) (context.Context, context.CancelFunc) {
+				return context.WithTimeout(ctx, time.Second)
+			},
+			expErr: context.DeadlineExceeded,
+		},
+	}
 
-				peerDone := make(chan error, 1)
-				go func() {
-					var err error
-					if phase == "write request" {
-						// Consume only one byte, leaving the request write blocked.
+	for _, tc := range tests {
+		for _, phase := range []string{"write request", "read response", "read error body"} {
+			for _, post := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%s/post=%t", tc.name, phase, post), func(t *testing.T) {
+					synctest.Test(t, func(t *testing.T) {
+						ctx, cancel := tc.newCtx(t.Context())
+						defer cancel()
+						conn, peer := net.Pipe()
+						t.Cleanup(func() { _ = conn.Close(); _ = peer.Close() })
+						c, err := New(WithAPIVersion(MaxAPIVersion), WithDialContext(func(context.Context, string, string) (net.Conn, error) {
+							return conn, nil
+						}))
+						assert.NilError(t, err)
+						t.Cleanup(func() { _ = c.Close() })
+
+						peerDone := make(chan error, 1)
+						go func() {
+							var err error
+							switch phase {
+							case "write request":
+								// Consume only one byte, leaving the request write blocked.
+								_, err = peer.Read(make([]byte, 1))
+							case "read response":
+								// Read the request without sending a response.
+								_, err = http.ReadRequest(bufio.NewReader(peer))
+							case "read error body":
+								// Send response headers but withhold the body.
+								_, err = http.ReadRequest(bufio.NewReader(peer))
+								if err == nil {
+									_, err = io.WriteString(peer, "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\nContent-Length: 18\r\n\r\n")
+								}
+							}
+							if errors.Is(tc.expErr, context.Canceled) {
+								synctest.Wait()
+								cancel()
+							}
+							peerDone <- err
+						}()
+
+						if post {
+							resp, err := c.postHijacked(ctx, "/test", nil, nil, nil)
+							assert.ErrorIs(t, err, tc.expErr)
+							assert.Check(t, resp.Conn == nil)
+						} else {
+							got, err := c.DialHijack(ctx, "http://docker/test", "tcp", nil)
+							assert.ErrorIs(t, err, tc.expErr)
+							assert.Check(t, got == nil)
+						}
+						assert.NilError(t, <-peerDone)
 						_, err = peer.Read(make([]byte, 1))
-					} else {
-						_, err = http.ReadRequest(bufio.NewReader(peer))
-					}
-					cancel()
-					peerDone <- err
-				}()
-
-				if post {
-					resp, err := c.postHijacked(ctx, "/test", nil, nil, nil)
-					assert.ErrorIs(t, err, context.Canceled)
-					assert.Check(t, resp.Conn == nil)
-				} else {
-					got, err := c.DialHijack(ctx, "http://docker/test", "tcp", nil)
-					assert.ErrorIs(t, err, context.Canceled)
-					assert.Check(t, got == nil)
-				}
-				assert.NilError(t, <-peerDone)
-				_, err = peer.Read(make([]byte, 1))
-				assert.ErrorIs(t, err, io.EOF)
-			})
+						assert.ErrorIs(t, err, io.EOF)
+					})
+				})
+			}
 		}
 	}
-}
-
-func TestHijackDeadline(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
-	conn, peer := net.Pipe()
-	t.Cleanup(func() { _ = conn.Close(); _ = peer.Close() })
-	c, err := New(WithDialContext(func(context.Context, string, string) (net.Conn, error) {
-		return conn, nil
-	}))
-	assert.NilError(t, err)
-	t.Cleanup(func() { _ = c.Close() })
-	peerDone := make(chan error, 1)
-	go func() {
-		_, err := http.ReadRequest(bufio.NewReader(peer))
-		peerDone <- err
-	}()
-	got, err := c.DialHijack(ctx, "http://docker/test", "tcp", nil)
-	assert.ErrorIs(t, err, context.DeadlineExceeded)
-	assert.Check(t, got == nil)
-	assert.NilError(t, <-peerDone)
 }
 
 func TestHijackUpgradeError(t *testing.T) {
