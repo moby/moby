@@ -1,6 +1,5 @@
 package daemon
 
-// Define constants for native driver
 const (
 	unconfinedAppArmorProfile = "unconfined"
 	defaultAppArmorProfile    = "docker-default"
