@@ -12,10 +12,10 @@
 openapi: "3.2.0"
 jsonSchemaDialect: "https://spec.openapis.org/oas/3.1/dialect/base"
 servers:
-  - url: "/v1.57"
+  - url: "/v1.58"
 info:
   title: "Docker Engine API"
-  version: "1.57"
+  version: "1.58"
   x-logo:
     url: "https://docs.docker.com/assets/images/logo-docker-main.png"
   description: |
@@ -49,7 +49,7 @@ info:
     is returned.
 
     If you omit the version-prefix, the current version of the API is used.
-    For example, calling `/info` is the same as calling `/v1.57/info`. Using the
+    For example, calling `/info` is the same as calling `/v1.58/info`. Using the
     API without a version-prefix is deprecated and will be removed in a future release.
 
     Engine releases in the near future should support this version of the API,
@@ -8342,6 +8342,37 @@ components:
               type: "string"
               example: "sha256:95869fbcf224d947ace8d61d0e931d49e31bb7fc67fffbbe9c3198c33aa8e93f"
 
+    PruneEvent:
+      description: |
+        A JSON Lines prune record contains exactly one of `object`, `report`,
+        or `error`. Object records describe confirmed changes. The final record
+        contains the complete report or an error; progress has no estimated total.
+      type: "object"
+      properties:
+        object:
+          description: "A confirmed deletion or image reference untagging."
+          type: "object"
+          required: ["id", "action"]
+          properties:
+            id:
+              description: "The identifier used in the corresponding final report entry."
+              type: "string"
+            action:
+              type: "string"
+              enum: ["deleted", "untagged"]
+        report:
+          description: |
+            The complete prune report, with the same fields as this operation's
+            application/json response.
+          type: "object"
+          additionalProperties: true
+        error:
+          description: "An operation that failed after streaming began."
+          type: "object"
+          required: ["message"]
+          properties:
+            message:
+              type: "string"
 paths:
   /containers/json:
     get:
@@ -10061,6 +10092,22 @@ paths:
       summary: "Delete stopped containers"
       operationId: "ContainerPrune"
       parameters:
+        - name: "stream"
+          in: "query"
+          schema:
+            type: "boolean"
+            default: false
+          description: |
+            Stream progress as JSON Lines (API v1.58 and later). Each successful
+            deletion produces a message with `object.id` and `object.action` (`deleted`). The
+            last message contains the complete prune response in `report`, or
+            `error` if pruning fails after progress has begun. Errors before
+            the first progress message retain their normal HTTP status. When false,
+            the response is the usual single JSON report. Older API versions ignore
+            this parameter. Progress does not include an estimated total. When an authorization
+            plugin is enabled, the daemon returns the normal JSON report so the
+            plugin can inspect and authorize the complete response. A stalled
+            streaming write times out after 30 seconds and cancels pruning.
         - name: "filters"
           in: "query"
           description: |
@@ -10073,6 +10120,7 @@ paths:
             type: "string"
       responses:
         "200":
+          x-swagger-schema-media-type: "application/json"
           description: "No error"
           content:
             "application/json":
@@ -10089,6 +10137,9 @@ paths:
                     description: "Disk space reclaimed in bytes"
                     type: "integer"
                     format: "int64"
+            "application/jsonl":
+              schema:
+                $ref: "#/components/schemas/PruneEvent"
         "500":
           description: "Server error"
           content:
@@ -10406,6 +10457,22 @@ paths:
       summary: "Delete builder cache"
       operationId: "BuildPrune"
       parameters:
+        - name: "stream"
+          in: "query"
+          schema:
+            type: "boolean"
+            default: false
+          description: |
+            Stream progress as JSON Lines (API v1.58 and later). Each successfully
+            pruned cache record produces a message with its `object.id` and `object.action`
+            (`deleted`). The last message contains the complete prune response in
+            `report`, or `error` if pruning fails after progress has begun. Errors
+            before the first progress message retain their normal HTTP status. When
+            false, the response is the usual single JSON report. Older API versions
+            ignore this parameter. Progress does not include an estimated total. When an authorization
+            plugin is enabled, the daemon returns the normal JSON report so the
+            plugin can inspect and authorize the complete response. A stalled
+            streaming write times out after 30 seconds and cancels pruning.
         - name: "reserved-space"
           in: "query"
           description: "Amount of disk space in bytes to keep for cache"
@@ -10449,6 +10516,7 @@ paths:
             type: "string"
       responses:
         "200":
+          x-swagger-schema-media-type: "application/json"
           description: "No error"
           content:
             "application/json":
@@ -10465,6 +10533,9 @@ paths:
                     description: "Disk space reclaimed in bytes"
                     type: "integer"
                     format: "int64"
+            "application/jsonl":
+              schema:
+                $ref: "#/components/schemas/PruneEvent"
         "500":
           description: "Server error"
           content:
@@ -11119,6 +11190,23 @@ paths:
       summary: "Delete unused images"
       operationId: "ImagePrune"
       parameters:
+        - name: "stream"
+          in: "query"
+          schema:
+            type: "boolean"
+            default: false
+          description: |
+            Stream progress as JSON Lines (API v1.58 and later). Each successful
+            deletion or untagging produces a message with `object.id` and `object.action`
+            (`deleted` or `untagged`). IDs match entries in `ImagesDeleted`. The
+            last message contains the complete prune response in `report`, or
+            `error` if pruning fails after progress has begun. Errors before
+            the first progress message retain their normal HTTP status. When false,
+            the response is the usual single JSON report. Older API versions ignore
+            this parameter. Progress does not include an estimated total. When an authorization
+            plugin is enabled, the daemon returns the normal JSON report so the
+            plugin can inspect and authorize the complete response. A stalled
+            streaming write times out after 30 seconds and cancels pruning.
         - name: "filters"
           in: "query"
           description: |
@@ -11133,6 +11221,7 @@ paths:
             type: "string"
       responses:
         "200":
+          x-swagger-schema-media-type: "application/json"
           description: "No error"
           content:
             "application/json":
@@ -11149,6 +11238,9 @@ paths:
                     description: "Disk space reclaimed in bytes"
                     type: "integer"
                     format: "int64"
+            "application/jsonl":
+              schema:
+                $ref: "#/components/schemas/PruneEvent"
         "500":
           description: "Server error"
           content:
@@ -12241,6 +12333,22 @@ paths:
       summary: "Delete unused volumes"
       operationId: "VolumePrune"
       parameters:
+        - name: "stream"
+          in: "query"
+          schema:
+            type: "boolean"
+            default: false
+          description: |
+            Stream progress as JSON Lines (API v1.58 and later). Each successfully
+            deleted volume produces a message with its name in `object.id` and `object.action`
+            (`deleted`). The last message contains the complete prune response in
+            `report`, or `error` if pruning fails after progress has begun. Errors
+            before the first progress message retain their normal HTTP status. When
+            false, the response is the usual single JSON report. Older API versions
+            ignore this parameter. Progress does not include an estimated total. When an authorization
+            plugin is enabled, the daemon returns the normal JSON report so the
+            plugin can inspect and authorize the complete response. A stalled
+            streaming write times out after 30 seconds and cancels pruning.
         - name: "filters"
           in: "query"
           description: |
@@ -12253,6 +12361,7 @@ paths:
             type: "string"
       responses:
         "200":
+          x-swagger-schema-media-type: "application/json"
           description: "No error"
           content:
             "application/json":
@@ -12269,6 +12378,9 @@ paths:
                     description: "Disk space reclaimed in bytes"
                     type: "integer"
                     format: "int64"
+            "application/jsonl":
+              schema:
+                $ref: "#/components/schemas/PruneEvent"
         "500":
           description: "Server error"
           content:
@@ -12677,6 +12789,22 @@ paths:
       summary: "Delete unused networks"
       operationId: "NetworkPrune"
       parameters:
+        - name: "stream"
+          in: "query"
+          schema:
+            type: "boolean"
+            default: false
+          description: |
+            Stream progress as JSON Lines (API v1.58 and later). Each successfully
+            deleted network produces a message with its name in `object.id` and `object.action`
+            (`deleted`). The last message contains the complete prune response in
+            `report`, or `error` if pruning fails after progress has begun. Errors
+            before the first progress message retain their normal HTTP status. When
+            false, the response is the usual single JSON report. Older API versions
+            ignore this parameter. Progress does not include an estimated total. When an authorization
+            plugin is enabled, the daemon returns the normal JSON report so the
+            plugin can inspect and authorize the complete response. A stalled
+            streaming write times out after 30 seconds and cancels pruning.
         - name: "filters"
           in: "query"
           description: |
@@ -12689,6 +12817,7 @@ paths:
             type: "string"
       responses:
         "200":
+          x-swagger-schema-media-type: "application/json"
           description: "No error"
           content:
             "application/json":
@@ -12701,6 +12830,9 @@ paths:
                     type: "array"
                     items:
                       type: "string"
+            "application/jsonl":
+              schema:
+                $ref: "#/components/schemas/PruneEvent"
         "500":
           description: "Server error"
           content:
