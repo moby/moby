@@ -12,16 +12,15 @@ The interface is named eth<N> in text, and ``eth<N>`` in code.
 
     ip link set eth<N> up
 
-.. req:: An interface is named eth<N>
-    :id: TEST_OUTER
-    :tags: fixture
+.. rationale:: An interface is named eth<N>
+    :id: RAT-NET-TEST-OUTER
 
-    The outer requirement holds another.
+    The outer rationale holds another.
 
-    .. req:: A requirement inside a requirement
-        :id: TEST_INNER
+    .. rationale:: A rationale inside a rationale
+        :id: RAT-NET-TEST-INNER
 
-        The inner requirement.
+        The inner rationale.
 
 A role in code: ``:ref:`x` and y``, and code that starts with a backquote:
 :literal:`\`x\` and y`. A link to a file of the repository:
@@ -66,7 +65,8 @@ A status at the start of a line is not a list: the request responds
     - - 29.10
       - Tenth
 
-The links of this document are in :doc:`companion`. A line of a paragraph
+The links of this document are in :doc:`companion`. The :repo-path:`packagers' notes
+<project/PACKAGERS.md#building-docker>` link to a heading of a file of the repository. A line of a paragraph
 + that starts with a plus, or
 1) with a number.
 

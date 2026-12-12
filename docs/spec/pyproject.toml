@@ -1,6 +1,26 @@
-# Lint and format of the Python of the specs: the configuration, the extensions and the
-# tests. make test and make validate run the lint, make fmt formats, and make validate
-# checks the format.
+# Configuration of docstrfmt, the formatter of the behavior specs. The spec
+# Makefile passes this file explicitly: docstrfmt only finds a pyproject.toml
+# by itself at the repository root.
+[tool.docstrfmt]
+custom_directives = [
+  { name = "expectation", raw = false, has_content = true, optional_arguments = 1, final_argument_whitespace = true },
+  { name = "principle", raw = false, has_content = true, optional_arguments = 1, final_argument_whitespace = true },
+  { name = "rationale", raw = false, has_content = true, optional_arguments = 1, final_argument_whitespace = true },
+  { name = "hostreq", raw = false, has_content = true, optional_arguments = 1, final_argument_whitespace = true },
+  { name = "ceiling", raw = false, has_content = true, optional_arguments = 1, final_argument_whitespace = true },
+  { name = "req", raw = false, has_content = true, optional_arguments = 1, final_argument_whitespace = true },
+  { name = "vocabulary", raw = false, has_content = false, required_arguments = 1, optional_arguments = 0, final_argument_whitespace = false },
+  { name = "scope", raw = false, has_content = true, optional_arguments = 0, final_argument_whitespace = false },
+  { name = "limit", raw = false, has_content = false, optional_arguments = 0, final_argument_whitespace = false },
+  { name = "limits", raw = false, has_content = false, optional_arguments = 0, final_argument_whitespace = false },
+  { name = "spec-documents", raw = false, has_content = false, optional_arguments = 0, final_argument_whitespace = false },
+  { name = "documents-mirroring-none", raw = false, has_content = false, optional_arguments = 0, final_argument_whitespace = false },
+  { name = "hostreq-coverage", raw = false, has_content = true, optional_arguments = 0, final_argument_whitespace = false },
+]
+
+# Lint and format of the Python of the specs: the configuration, the extensions, the
+# tools and the tests. make test and make validate run the lint, make fmt formats, and
+# make validate checks the format.
 [tool.ruff]
 target-version = "py313"
 
@@ -13,3 +33,22 @@ extend-select = ["W505"]
 [tool.ruff.lint.pycodestyle]
 max-doc-length = 88
 
+
+# make test runs the tests under coverage, and fails for a statement of the extensions
+# that no test runs. A statement that no test can run says why, with
+# "# pragma: no cover: <why>".
+[tool.coverage.run]
+parallel = true
+# every module of the extensions, imported or not; each build of the test fixture
+# measures its own copy of them (tests/test_build.py)
+source = ["src/ext"]
+
+[tool.coverage.paths]
+ext = ["src/ext/", "*/src/ext/"]
+
+[tool.coverage.report]
+# only a pragma that says why: "# pragma: no cover: <why>"
+exclude_lines = ["# pragma: no cover: \\S"]
+fail_under = 100
+show_missing = true
+skip_covered = true
