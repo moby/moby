@@ -1,3 +1,8 @@
+# v1.44.9 (2026-12-08)
+
+* **Dependency Update**: Update to smithy-go v1.29.0.
+* **Dependency Update**: Updated to the latest SDK module versions
+
 # v1.44.8 (2026-12-01)
 
 * **Dependency Update**: Updated to the latest SDK module versions
