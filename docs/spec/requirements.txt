@@ -26,6 +26,7 @@ pathspec==1.1.1
 platformdirs==4.14.9
 Pygments==2.21.0
 pytokens==0.4.1
+PyYAML==6.0.3
 PyYAML-ft==8.0.0
 requests==2.34.2
 requests-file==3.0.1

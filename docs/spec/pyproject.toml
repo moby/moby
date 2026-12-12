@@ -1,6 +1,26 @@
-# Lint and format of the Python of the specs: the configuration, the extensions and the
-# tests. make test and make validate run the lint, make fmt formats, and make validate
-# checks the format.
+# Configuration of docstrfmt, the formatter of the behavior specs. The spec
+# Makefile passes this file explicitly: docstrfmt only finds a pyproject.toml
+# by itself at the repository root.
+[tool.docstrfmt]
+custom_directives = [
+  { name = "expectation", raw = false, has_content = true, optional_arguments = 1, final_argument_whitespace = true },
+  { name = "principle", raw = false, has_content = true, optional_arguments = 1, final_argument_whitespace = true },
+  { name = "rationale", raw = false, has_content = true, optional_arguments = 1, final_argument_whitespace = true },
+  { name = "hostreq", raw = false, has_content = true, optional_arguments = 1, final_argument_whitespace = true },
+  { name = "ceiling", raw = false, has_content = true, optional_arguments = 1, final_argument_whitespace = true },
+  { name = "req", raw = false, has_content = true, optional_arguments = 1, final_argument_whitespace = true },
+  { name = "vocabulary", raw = false, has_content = false, required_arguments = 1, optional_arguments = 0, final_argument_whitespace = false },
+  { name = "scope", raw = false, has_content = true, optional_arguments = 0, final_argument_whitespace = false },
+  { name = "limit", raw = false, has_content = false, optional_arguments = 0, final_argument_whitespace = false },
+  { name = "limits", raw = false, has_content = false, optional_arguments = 0, final_argument_whitespace = false },
+  { name = "spec-documents", raw = false, has_content = false, optional_arguments = 0, final_argument_whitespace = false },
+  { name = "documents-mirroring-none", raw = false, has_content = false, optional_arguments = 0, final_argument_whitespace = false },
+  { name = "hostreq-coverage", raw = false, has_content = true, optional_arguments = 0, final_argument_whitespace = false },
+]
+
+# Lint and format of the Python of the specs: the configuration, the extensions, the
+# tools and the tests. make test and make validate run the lint, make fmt formats, and
+# make validate checks the format.
 [tool.ruff]
 target-version = "py313"
 

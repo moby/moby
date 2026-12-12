@@ -12,21 +12,27 @@ BUILDX ?= $(DOCKER) buildx
 # The shell gives the path: $(abspath) splits a path that holds a space.
 REPO_DIR := $(shell cd ../.. && pwd)
 SPEC_PATH := docs/spec
+# The repository's common Git directory. The Git directory that a linked worktree refers to is
+# outside REPO_DIR, so it is mounted at its own path in the container: without it, git cannot read
+# the checkout, and the build cannot tell which paths git tracks.
+GIT_COMMON_DIR := $(shell git -C "$(REPO_DIR)" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
 # The toolchain image of this checkout. Each checkout has its own, so that a run never uses the
 # toolchain that another checkout, with other pins, built at the same time.
 IMAGE := moby-specs-$(shell printf '%s' "$(REPO_DIR)" | cksum | cut -d ' ' -f 1)
 
 # --init forwards Ctrl-C to the command: a shell that runs as PID 1 ignores it.
-# PYTHONDONTWRITEBYTECODE keeps the __pycache__ directories of src/ext out of the checkout.
+# PYTHONDONTWRITEBYTECODE keeps the __pycache__ directories of src/ext and tools out of the checkout.
 DOCKER_RUN_OPTS := --rm --init -u "$$(id -u):$$(id -g)" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 \
-	-v "$(REPO_DIR):/src" -w /src/$(SPEC_PATH)
+	-e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0="*" \
+	-v "$(REPO_DIR):/src" $(if $(GIT_COMMON_DIR),-v "$(GIT_COMMON_DIR):$(GIT_COMMON_DIR)") \
+	-w /src/$(SPEC_PATH)
 DOCKER_RUN := $(DOCKER) run $(DOCKER_RUN_OPTS) $(IMAGE)
 
 SOURCES := $(shell find src -name "*.rst" | sort)
 # -E reads every document again, so that each run repeats every warning.
 SPHINX := sphinx-build -W --keep-going -E -q src
 # The Python that make test and make validate lint, and that make fmt formats.
-LINTED := src/ext src/conf.py tests
+LINTED := src/ext src/conf.py tools tests
 
 # Build the Markdown into _build/markdown.
 MD_BUILD := $(SPHINX) -b markdown _build/markdown
@@ -53,7 +59,7 @@ html: image ## build the HTML specs into _build/html
 	$(DOCKER_RUN) $(SPHINX) -b html _build/html
 
 .PHONY: test
-test: image ## lint the tooling, and test the Markdown rendering
+test: image ## lint the tooling, and test it: that each check reports a broken item, and the Markdown rendering
 	$(DOCKER_RUN) sh -c 'ruff check --no-cache $(LINTED) && python3 -m unittest discover -s tests'
 
 .PHONY: golden
@@ -75,7 +81,9 @@ md: image ## generate the Markdown specs in this directory and its subdirectorie
 		for f in $$($(MD_BUILT)); do mkdir -p "$$(dirname "$$f")" && cp "_build/markdown/$$f" "$$f" || exit 1; done'
 
 .PHONY: validate
-validate: image ## check that the specs build without warnings, are formatted, that the Python tooling passes ruff, and match the Markdown
+validate: image ## check that the specs build without warnings, are formatted, that the Python tooling passes ruff, match the Markdown, classify every setting, and list each vocabulary value of a subsystem once
+	$(DOCKER_RUN) python3 tools/settings.py check; rc=$$?; [ $$rc -eq 0 ] || { [ $$rc -ne 1 ] || \
+		echo "conf.py's classification of the daemon and cluster settings does not match the sources, or a subsystem lists a vocabulary value twice or again after a subsystem that it extends." >&2; exit 1; }
 	$(DOCKER_RUN) sh -c 'rm -rf _build/markdown && $(MD_BUILD)' || \
 		{ echo "The specs do not build without warnings: fix the warnings above." >&2; exit 1; }
 	$(DOCKER_RUN) sh -c 'ruff check --no-cache $(LINTED) && ruff format --no-cache --check $(LINTED)' || \

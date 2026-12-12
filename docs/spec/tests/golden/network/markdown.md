@@ -8,23 +8,25 @@ The interface is named eth\<N> in text, and `eth<N>` in code.
 ip link set eth<N> up
 ```
 
-<a id="TEST_OUTER"></a>
+<a id="RAT-NET-TEST-OUTER"></a>
 
-**Requirement TEST_OUTER**: An interface is named eth\<N>
+**Rationale RAT-NET-TEST-OUTER**: An interface is named eth\<N>
 
-*Tags:* fixture
+*Rationale of:* [NET-TEST-MARKDOWN-LINKS](companion.md#NET-TEST-MARKDOWN-LINKS)
 
-The outer requirement holds another.
+The outer rationale holds another.
 
-<a id="TEST_INNER"></a>
+<a id="RAT-NET-TEST-INNER"></a>
 
-**Requirement TEST_INNER**: A requirement inside a requirement
+**Rationale RAT-NET-TEST-INNER**: A rationale inside a rationale
 
-The inner requirement.
+*Rationale of:* [NET-TEST-MARKDOWN-LINKS](companion.md#NET-TEST-MARKDOWN-LINKS)
 
-*End of requirement TEST_INNER*
+The inner rationale.
 
-*End of requirement TEST_OUTER*
+*End of rationale RAT-NET-TEST-INNER*
+
+*End of rationale RAT-NET-TEST-OUTER*
 
 A role in code: ``:ref:`x` and y``, and code that starts with a backquote:
 `` `x` and y ``. A link to a file of the repository:
@@ -57,7 +59,7 @@ A status at the start of a line is not a list: the request responds
 | 29.0      | First    |
 | 29.10     | Tenth    |
 
-The links of this document are in [Markdown links](companion.md). A line of a paragraph
+The links of this document are in [Markdown links](companion.md). The [packagers' notes](../../../../../project/PACKAGERS.md#building-docker) link to a heading of a file of the repository. A line of a paragraph
 \+ that starts with a plus, or
 1\) with a number.
 
