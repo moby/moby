@@ -1,10 +1,13 @@
 package container
 
 import (
+	"net/netip"
 	"testing"
 
+	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
+	"github.com/moby/moby/api/types/network"
 	swarmapi "github.com/moby/swarmkit/v2/api"
 	"gotest.tools/v3/assert"
 	is "gotest.tools/v3/assert/cmp"
@@ -210,6 +213,79 @@ func TestTmpfsConversion(t *testing.T) {
 			}
 			config := containerConfig{task: &task}
 			assert.Check(t, is.DeepEqual(tc.to, config.hostConfig(nil).Mounts))
+		})
+	}
+}
+
+func TestIPAMConfigConversion(t *testing.T) {
+	tests := []struct {
+		name    string
+		in      *swarmapi.IPAMConfig
+		want    network.IPAMConfig
+		wantErr string
+	}{
+		{
+			name: "with reserved addresses",
+			in: &swarmapi.IPAMConfig{
+				Subnet:  "192.168.10.0/24",
+				Range:   "192.168.10.128/30",
+				Gateway: "192.168.10.1",
+				Reserved: map[string]string{
+					"my-host": "192.168.10.128",
+					"mapped":  "::ffff:192.168.10.129",
+				},
+			},
+			want: network.IPAMConfig{
+				Subnet:  netip.MustParsePrefix("192.168.10.0/24"),
+				IPRange: netip.MustParsePrefix("192.168.10.128/30"),
+				Gateway: netip.MustParseAddr("192.168.10.1"),
+				AuxAddress: map[string]netip.Addr{
+					"my-host": netip.MustParseAddr("192.168.10.128"),
+					"mapped":  netip.MustParseAddr("192.168.10.129"),
+				},
+			},
+		},
+		{
+			name: "without reserved addresses",
+			in: &swarmapi.IPAMConfig{
+				Subnet:  "10.0.0.0/24",
+				Gateway: "10.0.0.1",
+			},
+			want: network.IPAMConfig{
+				Subnet:  netip.MustParsePrefix("10.0.0.0/24"),
+				Gateway: netip.MustParseAddr("10.0.0.1"),
+			},
+		},
+		{
+			name: "invalid reserved address reports error and omits invalid entry",
+			in: &swarmapi.IPAMConfig{
+				Subnet:  "192.168.10.0/24",
+				Gateway: "192.168.10.1",
+				Reserved: map[string]string{
+					"good": "192.168.10.10",
+					"bad":  "not-an-ip",
+				},
+			},
+			want: network.IPAMConfig{
+				Subnet:  netip.MustParsePrefix("192.168.10.0/24"),
+				Gateway: netip.MustParseAddr("192.168.10.1"),
+				AuxAddress: map[string]netip.Addr{
+					"good": netip.MustParseAddr("192.168.10.10"),
+				},
+			},
+			wantErr: `invalid reserved address "bad"`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ipamConfig(tc.in)
+			if tc.wantErr != "" {
+				assert.Check(t, is.ErrorContains(err, tc.wantErr))
+			} else {
+				assert.NilError(t, err)
+			}
+			assert.Check(t, is.DeepEqual(got, tc.want, cmpopts.EquateComparable(netip.Addr{}, netip.Prefix{})))
 		})
 	}
 }
