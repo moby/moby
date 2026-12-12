@@ -13,14 +13,14 @@ requirement without ``when`` has "Always." there. A case starts with "An expecta
 links it when", so that it cannot read as a condition of where the requirement applies,
 and the build warns about one that does not. The sentence is parsed as the body's own
 text, so a phrase can hold roles and links. The build also sets the field
-``needed_when`` to what it renders there, so that a change of a phrase shows in
-needs.json, and warns about an item of any type where ``needed_when`` is written, by its
-directive or by a needextend. The build warns about a body without such a paragraph, or
-with more than one. It also warns about a case that holds the plain text of the phrase
-of a setting of the requirement's own ``when``, which would then show twice, and about a
-case that starts with "Without the facility", which is text about a host without the
-facility in the place of a case. It cannot see a case that restates a setting in other
-words, or such text in other words.
+``needed_when`` to what it renders there, so that needs.json, and make diff, show a
+change of a phrase, and warns about an item of any type where ``needed_when`` is
+written, by its directive or by a needextend. The build warns about a body without such
+a paragraph, or with more than one. It also warns about a case that holds the plain text
+of the phrase of a setting of the requirement's own ``when``, which would then show
+twice, and about a case that starts with "Without the facility", which is text about a
+host without the facility in the place of a case. It cannot see a case that restates a
+setting in other words, or such text in other words.
 
 A host requirement whose *Needed when* states no case describes the node: every
 expectation of its platforms in the documents that it covers needs it (README.rst, Host

@@ -20,6 +20,10 @@ GIT_COMMON_DIR := $(shell git -C "$(REPO_DIR)" rev-parse --path-format=absolute 
 # toolchain that another checkout, with other pins, built at the same time.
 IMAGE := moby-specs-$(shell printf '%s' "$(REPO_DIR)" | cksum | cut -d ' ' -f 1)
 
+BASE_BRANCH ?= master
+HEAD_REV ?= HEAD
+DIFF_FLAGS ?=
+
 # --init forwards Ctrl-C to the command: a shell that runs as PID 1 ignores it.
 # PYTHONDONTWRITEBYTECODE keeps the __pycache__ directories of src/ext and tools out of the checkout.
 DOCKER_RUN_OPTS := --rm --init -u "$$(id -u):$$(id -g)" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 \
@@ -59,7 +63,7 @@ html: image ## build the HTML specs into _build/html
 	$(DOCKER_RUN) $(SPHINX) -b html _build/html
 
 .PHONY: test
-test: image ## lint the tooling, and test it: that each check reports a broken item, and the Markdown rendering
+test: image ## lint the tooling, and test it: that each check reports a broken item, the Markdown rendering, and make diff's comparison
 	$(DOCKER_RUN) sh -c 'ruff check --no-cache $(LINTED) && python3 -m unittest discover -s tests'
 
 .PHONY: golden
@@ -92,3 +96,11 @@ validate: image ## check that the specs build without warnings, are formatted, t
 		diff -u <($(MD_HERE)) <($(MD_BUILT)) && \
 		for f in $$($(MD_BUILT)); do diff -u "$$f" "_build/markdown/$$f" || exit 1; done' || \
 		{ echo "The specs are not formatted, or the generated files are not up to date: run make fmt md and commit the result." >&2; exit 1; }
+
+# make diff compares commits, so a change is reported once it is committed. BASE, HEAD_REV and
+# DIFF_FLAGS are passed to needs_diff.py as arguments, which no shell in the container parses.
+.PHONY: diff
+diff: image ## report the items that changed between the commits BASE (default: the merge base of HEAD_REV with BASE_BRANCH, master) and HEAD_REV (default: HEAD)
+	@base="$(BASE)"; [ -n "$$base" ] || base="$$(git -C "$(REPO_DIR)" merge-base "$(HEAD_REV)" "$(BASE_BRANCH)")" || exit 1; \
+	$(DOCKER_RUN) python3 tools/needs_diff.py --repo /src --project $(SPEC_PATH)/src --sphinx-build sphinx-build \
+		$(DIFF_FLAGS) -- "$$base" "$(HEAD_REV)"

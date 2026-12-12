@@ -133,6 +133,7 @@ class SpecsConf(unittest.TestCase):
 
     def test_tools_read_settings(self):
         # the walk of tools/*.py finds the calls
+        self.assertIn("READ_AGAINST_LINKS", TOOL_LINKS)
         self.assertIn("SUBSYSTEMS", TOOL_SETTINGS)
 
     def test_other_imports_fail(self):

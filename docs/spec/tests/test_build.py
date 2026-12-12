@@ -39,6 +39,8 @@ BROKEN_DOCS = {
 WARNINGS = []
 FINDINGS = {}
 NEEDS = {}
+#: The needs.json of the needs build.
+NEEDS_JSON = {}
 MARKDOWN = ""
 #: The built Markdown of GOLDEN_DOCS.
 BUILT_GOLDEN = {}
@@ -194,6 +196,7 @@ def setUpModule():
             }
         doc = json.loads((out / "needs.json").read_text(encoding="utf-8"))
         NEEDS.update(doc["versions"][doc["current_version"]]["needs"])
+        NEEDS_JSON.update(doc)
         out, stderr = _build(tmp, "markdown")
         MARKDOWN_WARNINGS.extend(re.split(r"\n(?=\S)", stderr.strip()))
         MARKDOWN = (out / "network" / "markdown.md").read_text(encoding="utf-8")
@@ -262,8 +265,8 @@ class ValidItems(unittest.TestCase):
                 self.assertFalse("ERROR" in w and not any(i in w for i in FINDINGS), w)
 
     def test_needed_when_is_in_needs_json(self):
-        """needs.json holds the settings that the build renders in *Needed when*, so
-        that a change of the phrase of a setting shows there."""
+        """needs.json holds the settings that the build renders in *Needed when*, which
+        make diff compares, so that it reports a change of the phrase of a setting."""
         cases = {
             "SWARM-HOST-TEST-WHEN": "The daemon option ``firewall-backend`` is ``iptables`` and the node is in "
             "a Swarm.",
@@ -273,6 +276,15 @@ class ValidItems(unittest.TestCase):
         for need_id, value in cases.items():
             with self.subTest(need_id=need_id):
                 self.assertEqual(NEEDS[need_id].get("needed_when"), value)
+        sys.path.insert(0, str(SPEC / "tools"))
+        import needs_diff
+
+        base = json.loads(json.dumps(NEEDS_JSON))
+        needs_diff.current(base)[0]["SWARM-HOST-TEST-WHEN"]["needed_when"] = (
+            "The node is in a Swarm."
+        )
+        result = needs_diff.compare(base, NEEDS_JSON, "base", "head", 0.6, [])
+        self.assertIn("SWARM-HOST-TEST-WHEN", json.dumps(result))
 
     def test_category_is_computed(self):
         cases = {
