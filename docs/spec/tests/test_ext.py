@@ -28,6 +28,7 @@ import mirrors
 import needed_when
 import observed_from
 import prose_style
+import redundancy
 import retired_phrases
 import scope
 import section_prose
@@ -2871,6 +2872,14 @@ class Configuration(unittest.TestCase):
             if s is None or v["rows"][s]
         }
         self.assertEqual(expected, rendered)
+
+
+class Tools(unittest.TestCase):
+    def test_redundancy_observables_are_roles(self):
+        """redundancy.py names its observables by role: each is a role of spec_roles, or
+        Sphinx's own role file."""
+        self.assertLessEqual(redundancy.OBSERVABLE, set(spec_roles.ROLES) | {"file"})
+        self.assertLessEqual(redundancy.STRONG, redundancy.OBSERVABLE)
 
 
 class GeneratedMarkdown(unittest.TestCase):
