@@ -117,10 +117,14 @@ func (s *ShapeSerializer) top() ctxKind {
 }
 
 func (s *ShapeSerializer) memberName(schema *smithy.Schema) string {
+	if schema.MemberName() == "" {
+		return ""
+	}
+
 	if s.opts.EC2Mode {
 		return ec2MemberName(schema)
 	}
-	if xn, ok := smithy.SchemaTrait[*traits.XMLName](schema); ok {
+	if xn, ok := smithy.SchemaDirectTrait[*traits.XMLName](schema); ok {
 		return xn.Name
 	}
 	return schema.MemberName()
@@ -345,6 +349,7 @@ func (s *ShapeSerializer) enterContainer(schema *smithy.Schema) string {
 		ctx := s.stack.Top()
 		ctx.listIndex++
 		s.currPrefix = s.currPrefix + "." + strconv.Itoa(ctx.listIndex)
+		return saved
 	}
 
 	s.appendMemberPrefix(schema)
@@ -363,7 +368,7 @@ func (s *ShapeSerializer) WriteList(schema *smithy.Schema) {
 		locName := "member"
 		if schema != nil {
 			if lm := schema.ListMember(); lm != nil {
-				if xn, ok := smithy.SchemaTrait[*traits.XMLName](lm); ok {
+				if xn, ok := smithy.SchemaDirectTrait[*traits.XMLName](lm); ok {
 					locName = xn.Name
 				}
 			}
@@ -405,12 +410,12 @@ func (s *ShapeSerializer) WriteMap(schema *smithy.Schema) {
 	keyLoc, valLoc := "key", "value"
 	if schema != nil {
 		if mk := schema.MapKey(); mk != nil {
-			if xn, ok := smithy.SchemaTrait[*traits.XMLName](mk); ok {
+			if xn, ok := smithy.SchemaDirectTrait[*traits.XMLName](mk); ok {
 				keyLoc = xn.Name
 			}
 		}
 		if mv := schema.MapValue(); mv != nil {
-			if xn, ok := smithy.SchemaTrait[*traits.XMLName](mv); ok {
+			if xn, ok := smithy.SchemaDirectTrait[*traits.XMLName](mv); ok {
 				valLoc = xn.Name
 			}
 		}
@@ -494,7 +499,7 @@ func ec2MemberName(schema *smithy.Schema) string {
 	if t, ok := smithy.SchemaTrait[*traits.EC2QueryName](schema); ok {
 		return t.Name
 	}
-	if xn, ok := smithy.SchemaTrait[*traits.XMLName](schema); ok {
+	if xn, ok := smithy.SchemaDirectTrait[*traits.XMLName](schema); ok {
 		return capitalize(xn.Name)
 	}
 	return capitalize(schema.MemberName())
