@@ -131,11 +131,11 @@ func daemonAppArmorProfile() string {
 	currentProfile, err := os.ReadFile("/proc/self/attr/current")
 	if err != nil {
 		log.G(context.TODO()).Warnf("Could not get daemon AppArmor profile: %s", err)
-		return "unconfined"
+		return unconfinedAppArmorProfile
 	}
 	profile, _, _ := strings.Cut(strings.TrimSpace(string(currentProfile)), " (")
 	if profile == "" {
-		return "unconfined"
+		return unconfinedAppArmorProfile
 	}
 	return profile
 }
