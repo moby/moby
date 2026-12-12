@@ -9,14 +9,10 @@ func appArmorSupported() bool {
 	return false
 }
 
-func (daemon *Daemon) loadDefaultAppArmorProfileIfMissing() error {
+func (daemon *Daemon) setupAppArmorProfile(*config.Config) error {
 	return nil
 }
 
 func (daemon *Daemon) installDefaultAppArmorProfile() error {
-	return nil
-}
-
-func (daemon *Daemon) setupAppArmorProfile(*config.Config) error {
 	return nil
 }
