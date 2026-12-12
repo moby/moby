@@ -91,10 +91,38 @@ from the upstream Golang perspective.
 
 Please use our build script ("./hack/make.sh") for compilation.
 
+### Static and dynamic builds
+
+The build script makes two kinds of daemon binary:
+
+* `./hack/make.sh binary` makes a statically linked `dockerd`. The build
+  script sets the build tags `netgo`, `osusergo` and `static_build`, and links
+  with `-extldflags -static`.
+* `./hack/make.sh dynbinary` makes a dynamically linked `dockerd`. The build
+  script removes the tags `netgo`, `osusergo` and `static_build`, and builds a
+  position-independent executable (`-buildmode=pie`), except on Linux mips*
+  and ppc64 (big-endian) and in a build with `-race`.
+
+With the official build toolchain, `make binary` makes the static build and
+`make dynbinary` makes the dynamic build. `docker buildx bake binary` makes the
+static build, or the dynamic build with `DOCKER_STATIC=0`.
+
+In a static build, `dockerd` uses the Go implementations of the DNS resolver
+(`netgo`) and of user and group lookup (`osusergo`), which do not use the
+C library. In a dynamic build, the Go runtime can use the C library for these.
+
+Some features use cgo (`CGO_ENABLED=1`), and a build without cgo does not have
+them: [embedded nftables](#embedded-nftables),
+[reading logs from journald](#reading-logs-from-journald), the
+[btrfs graph driver](#graph-drivers) and [project quotas](#project-quotas). The
+official build enables cgo for both kinds of build. Embedded nftables and
+reading logs from journald also link a shared library, so they need a dynamic
+build.
+
 ### `DOCKER_BUILDTAGS`
 
-There are build tags for disabling graphdrivers, if necessary. By default,
-support for all graphdrivers are built in.
+`DOCKER_BUILDTAGS` adds build tags to the tags that the build script sets. The
+sections below name the tags that select optional features.
 
 To disable btrfs:
 ```bash
@@ -106,35 +134,135 @@ To disable zfs:
 export DOCKER_BUILDTAGS='exclude_graphdriver_zfs'
 ```
 
-There are also build tags for disabling logging drivers. Some of these drivers
-pull in large dependencies (such as cloud provider SDKs), so excluding them
-reduces the size of the daemon binary. By default, all logging drivers that
-are supported on the platform are built in. The `json-file` and `local`
-logging drivers cannot be excluded.
-
-| Build tag                    | Logging driver excluded |
-|------------------------------|-------------------------|
-| `exclude_logdriver_awslogs`  | `awslogs`               |
-| `exclude_logdriver_etwlogs`  | `etwlogs` (Windows)     |
-| `exclude_logdriver_fluentd`  | `fluentd`               |
-| `exclude_logdriver_gcplogs`  | `gcplogs`               |
-| `exclude_logdriver_gelf`     | `gelf`                  |
-| `exclude_logdriver_journald` | `journald` (Linux)      |
-| `exclude_logdriver_splunk`   | `splunk`                |
-| `exclude_logdriver_syslog`   | `syslog`                |
-
-To disable the awslogs and gcplogs logging drivers:
-```bash
-export DOCKER_BUILDTAGS='exclude_logdriver_awslogs exclude_logdriver_gcplogs'
-```
-
-Using an excluded logging driver fails with a "no log driver named ... is
-registered" error, and the driver is not listed in the output of `docker info`.
-
 NOTE: if you need to set more than one build tag, space separate them:
 ```bash
 export DOCKER_BUILDTAGS='exclude_graphdriver_btrfs exclude_graphdriver_zfs'
 ```
+
+### Embedded nftables
+
+The nftables firewall backend (`--firewall-backend=nftables`) sends its rules
+to the kernel in one of two ways:
+
+* A daemon whose build embeds libnftables calls the libnftables library.
+* A daemon whose build does not embed libnftables runs the `nft` program. If
+  `nft` is not on the daemon's `PATH`, the daemon does not start when the
+  nftables firewall backend is configured.
+
+To embed libnftables, add the build tag `libnftables` to a dynamic build. This
+needs cgo, libnftables and its development files (found with `pkg-config`) at
+build time, and the libnftables shared library at run time. A static build
+never embeds libnftables, even with the tag. The build script does not set
+the tag.
+
+Embed libnftables 1.1.7 or newer, or an older libnftables that has the fix
+[`mnl: support RLIMIT_NOFILE soft limit > FD_SETSIZE`](https://git.netfilter.org/nftables/commit/?id=8d97995b030fb48a1cd2bd5f1a7c5bd18303c76e)
+backported. With any other libnftables, the daemon can abort at random: the Go
+runtime raises the daemon's soft limit of open files, so libnftables can get a
+file descriptor numbered `FD_SETSIZE` (1024) or higher, which it does not
+support. See [moby/moby#52873](https://github.com/moby/moby/issues/52873).
+
+### Reading logs from journald
+
+The journald logging driver (`--log-driver=journald`) writes container logs to
+the systemd journal (systemd-journald) in every Linux build without the build
+tag `exclude_logdriver_journald` ([logging drivers](#logging-drivers)). Reading
+the logs back from the journal (`docker logs`) is a build feature:
+
+* A daemon whose build has the feature reads container logs from the journal.
+* A daemon whose build does not have the feature handles the journald driver
+  like other drivers that cannot read logs: `docker logs` reads the daemon's
+  local cache of the container's logs. If the container sets the log option
+  `cache-disabled=true`, `docker logs` fails with "configured logging driver
+  does not support reading".
+
+The build tag is `journald`. The build script adds it when `pkg-config` finds
+libsystemd. Set `EXCLUDE_AUTO_BUILDTAG_JOURNALD=1` to stop this. The feature
+needs a dynamic build with cgo, libsystemd and its development files at build
+time, and the libsystemd shared library at run time. A static build never has
+the feature, even with the tag.
+
+### Graph drivers
+
+The graph drivers store images and container layers when the daemon does not
+use the containerd image store. By default, the build includes every graph
+driver for the target platform. A build tag removes a graph driver:
+
+| Build tag                           | Removes                   | Platforms      |
+|-------------------------------------|---------------------------|----------------|
+| `exclude_graphdriver_btrfs`         | the btrfs driver          | Linux          |
+| `exclude_graphdriver_fuseoverlayfs` | the fuse-overlayfs driver | Linux          |
+| `exclude_graphdriver_overlay2`      | the overlay2 driver       | Linux          |
+| `exclude_graphdriver_zfs`           | the zfs driver            | Linux, FreeBSD |
+
+The btrfs driver also needs cgo and the kernel headers that
+[Optional Dependencies](#optional-dependencies) lists. These tags do not change
+the snapshotters of the containerd image store.
+
+### Logging drivers
+
+By default, the build includes every logging driver for the target platform.
+Some of these drivers pull in large dependencies (such as cloud provider SDKs),
+so removing them reduces the size of the daemon binary. A build tag removes a
+logging driver. The `json-file` and `local` logging drivers have no such tag.
+
+| Build tag                    | Removes             | Platforms      |
+|------------------------------|---------------------|----------------|
+| `exclude_logdriver_awslogs`  | the awslogs driver  | Linux, Windows |
+| `exclude_logdriver_etwlogs`  | the etwlogs driver  | Windows        |
+| `exclude_logdriver_fluentd`  | the fluentd driver  | Linux, Windows |
+| `exclude_logdriver_gcplogs`  | the gcplogs driver  | Linux, Windows |
+| `exclude_logdriver_gelf`     | the gelf driver     | Linux, Windows |
+| `exclude_logdriver_journald` | the journald driver | Linux          |
+| `exclude_logdriver_splunk`   | the splunk driver   | Linux, Windows |
+| `exclude_logdriver_syslog`   | the syslog driver   | Linux, Windows |
+
+To remove the awslogs and gcplogs logging drivers:
+```bash
+export DOCKER_BUILDTAGS='exclude_logdriver_awslogs exclude_logdriver_gcplogs'
+```
+
+### Project quotas
+
+Project quotas on the filesystem of the daemon's data root (`--data-root`, by
+default `/var/lib/docker`) limit the disk use of a container or a volume. They
+are used by:
+
+* the `size` storage option of the overlay2 graph driver (on xfs mounted with
+  `pquota`) and of the vfs graph driver, as a daemon option
+  (`--storage-opt overlay2.size`, `--storage-opt vfs.size`) or per container
+  (`docker run --storage-opt size=...`);
+* the `size` option of the `local` volume driver (`docker volume create -o
+  size=...`).
+
+The build tag `exclude_disk_quota` removes project quota support. A build
+without cgo does not have it either. Project quota support needs the Linux
+kernel headers (`linux/quota.h`, `linux/dqblk_xfs.h`) at build time.
+
+### Embedded containerd
+
+The daemon can run containerd in its own process, an experimental mode. The
+build tag `no_embedded_containerd` removes it.
+
+### Build tags the build script always sets
+
+`./hack/make.sh` always sets these tags, in addition to the
+[static build](#static-and-dynamic-builds) tags:
+
+* `grpcnotrace` removes gRPC's `golang.org/x/net/trace` support, to make the
+  binary smaller.
+* `nri_no_wasm` removes support for NRI plugins compiled to WebAssembly. The
+  daemon logs a warning and does not start a pre-installed NRI plugin that is a
+  WebAssembly module.
+
+On Windows, `./hack/make.sh` does not set `netgo`, so that `dockerd` uses the
+Windows resolver.
+
+### Other build tags
+
+Vendored modules read other build tags (for example `no_grpc` and `no_rdt`).
+The build script does not set them, and this document does not cover them. The
+tag `tools` (in `man/tools.go`) only pins the versions of build tools.
 
 ## System Dependencies
 
@@ -146,11 +274,20 @@ installed and available at runtime:
 * containerd version 1.6.22 or later
   * containerd versions 1.7.0 through 1.7.2 are incompatible
 * iptables version 1.4 or later
+* nft, for the nftables firewall backend in a build without
+  [embedded nftables](#embedded-nftables)
 * procps (or similar provider of a "ps" executable)
 * e2fsprogs version 1.4.12 or later (in use: mkfs.ext4, tune2fs)
 * xfsprogs (in use: mkfs.xfs)
 * XZ Utils version 4.9 or later
 * pigz (optional)
+
+A dynamic build also needs the shared libraries of the optional features it
+includes:
+
+* libnftables, in a build with [embedded nftables](#embedded-nftables)
+* libsystemd, in a build that can
+  [read logs from journald](#reading-logs-from-journald)
 
 Additionally, the Docker client needs the following software to be installed and
 available at runtime:
@@ -173,6 +310,7 @@ by having support for them in the kernel or userspace. A few examples include:
 
 * BTRFS graph driver (requires suitable kernel headers: `linux/btrfs.h` and `linux/btrfs_tree.h`, present in 4.12+; and BTRFS support enabled in the kernel)
 * ZFS graph driver (requires userspace zfs-utils and a corresponding kernel module)
+* fuse-overlayfs graph driver (requires the fuse-overlayfs program)
 
 ## Daemon Init Script
 
