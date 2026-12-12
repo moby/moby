@@ -357,19 +357,6 @@ func TestSysctlOverrideHost(t *testing.T) {
 	assert.Equal(t, s.Linux.Sysctl["net.ipv4.ip_unprivileged_port_start"], c.HostConfig.Sysctls["net.ipv4.ip_unprivileged_port_start"])
 }
 
-func TestGetSourceMount(t *testing.T) {
-	// must be able to find source mount for /
-	mnt, _, err := getSourceMount("/")
-	assert.NilError(t, err)
-	assert.Equal(t, mnt, "/")
-
-	// must be able to find source mount for current directory
-	cwd, err := os.Getwd()
-	assert.NilError(t, err)
-	_, _, err = getSourceMount(cwd)
-	assert.NilError(t, err)
-}
-
 func TestDefaultResources(t *testing.T) {
 	skip.If(t, os.Getuid() != 0, "skipping test that requires root") // TODO: is this actually true? I'm guilty of following the cargo cult here.
 

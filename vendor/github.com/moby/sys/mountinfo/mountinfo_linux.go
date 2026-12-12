@@ -19,11 +19,15 @@ import (
 // that provide fake mountinfo data, or when a source other
 // than /proc/thread-self/mountinfo needs to be read from.
 //
+// The reader is expected to provide mountinfo data in the format
+// produced by the Linux kernel. Numeric fields are assumed to be
+// valid integers; integer conversion errors are ignored.
+//
 // This function is Linux-specific.
 func GetMountsFromReader(r io.Reader, filter FilterFunc) ([]*Info, error) {
-	s := bufio.NewScanner(r)
+	reader := bufio.NewReader(r)
 	out := []*Info{}
-	for s.Scan() {
+	for {
 		/*
 		   See http://man7.org/linux/man-pages/man5/proc.5.html
 
@@ -49,7 +53,18 @@ func GetMountsFromReader(r io.Reader, filter FilterFunc) ([]*Info, error) {
 		    * 3 mandatory fields	(9)..(11)
 		*/
 
-		text := s.Text()
+		text, err := reader.ReadString('\n')
+		if err != nil {
+			if err != io.EOF {
+				return nil, err
+			}
+			if text == "" {
+				break
+			}
+		}
+		// Strip line endings, matching bufio.ScanLines behavior.
+		text = strings.TrimSuffix(text, "\n")
+		text = strings.TrimSuffix(text, "\r")
 		fields := strings.Split(text, " ")
 		numFields := len(fields)
 		if numFields < 10 {
@@ -96,18 +111,14 @@ func GetMountsFromReader(r io.Reader, filter FilterFunc) ([]*Info, error) {
 		var skip, stop bool
 		if filter != nil {
 			skip, stop = filter(p)
-			if skip {
-				continue
-			}
 		}
 
-		out = append(out, p)
+		if !skip {
+			out = append(out, p)
+		}
 		if stop {
 			break
 		}
-	}
-	if err := s.Err(); err != nil {
-		return nil, err
 	}
 	return out, nil
 }
