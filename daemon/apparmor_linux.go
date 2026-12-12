@@ -20,7 +20,9 @@ import (
 // appArmorSupported returns true if AppArmor is supported and accessible on the host.
 func appArmorSupported() bool {
 	if detachedNetNS, _ := rootless.DetachedNetNS(); detachedNetNS != "" {
-		// AppArmor is inaccessible with detached-netns because sysfs is netns-scoped.
+		// AppArmor is inaccessible with a detached network namespace because
+		// sysfs is network-namespace scoped. Accessing
+		// /sys/kernel/security/apparmor/profiles fails with "permission denied".
 		// https://github.com/moby/moby/issues/52626
 		return false
 	}
@@ -54,7 +56,7 @@ func (daemon *Daemon) setupAppArmorProfile(cfg *config.Config) error {
 }
 
 func (daemon *Daemon) loadDefaultAppArmorProfileIfMissing() error {
-	if !defaultAppArmorProfileSupported() {
+	if !appArmorSupported() {
 		return nil
 	}
 
@@ -70,7 +72,7 @@ func (daemon *Daemon) loadDefaultAppArmorProfileIfMissing() error {
 }
 
 func (daemon *Daemon) installDefaultAppArmorProfile() error {
-	if !defaultAppArmorProfileSupported() {
+	if !appArmorSupported() {
 		return nil
 	}
 
@@ -143,17 +145,4 @@ func daemonAppArmorProfile() string {
 func appArmorMacroExists(m string) bool {
 	_, err := os.Stat(filepath.Join("/etc/apparmor.d", m)) // #nosec G703 -- only used with fixed / hardcoded paths.
 	return err == nil
-}
-
-func defaultAppArmorProfileSupported() bool {
-	hostSupports := appArmorSupported()
-	if hostSupports {
-		if detachedNetNS, _ := rootless.DetachedNetNS(); detachedNetNS != "" {
-			// "open /sys/kernel/security/apparmor/profiles: permission denied"
-			// (because sysfs is netns-scoped)
-			hostSupports = false
-		}
-	}
-
-	return hostSupports
 }
