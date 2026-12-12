@@ -381,3 +381,18 @@ func TestVerifyPlatformContainerSettingsHostnameLength(t *testing.T) {
 	_, err = verifyPlatformContainerSettings(d, nil, nil, &containertypes.Config{Hostname: tooLong}, false)
 	assert.ErrorContains(t, err, "too long")
 }
+
+func TestReadSysInfoDoesNotPrimeCache(t *testing.T) {
+	d := &Daemon{}
+	d.configStore.Store(&configStore{})
+
+	early, err := d.readSysInfo()
+	assert.NilError(t, err)
+	cached, err := d.RawSysInfo()
+	assert.NilError(t, err)
+	assert.Assert(t, early != cached, "early system info must not be cached")
+
+	again, err := d.RawSysInfo()
+	assert.NilError(t, err)
+	assert.Assert(t, again == cached, "RawSysInfo must reuse cached system info")
+}
