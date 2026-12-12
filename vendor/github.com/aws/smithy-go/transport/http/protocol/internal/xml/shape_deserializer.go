@@ -658,6 +658,9 @@ func (d *ShapeDeserializer) chardata() (string, error) {
 		case xml.EndElement:
 			return buf.String(), nil
 
+		case xml.Comment, xml.ProcInst, xml.Directive:
+			continue
+
 		default:
 			return "", fmt.Errorf("unexpected token %T", tok)
 		}
