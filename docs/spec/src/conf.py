@@ -193,10 +193,22 @@ spec_category_links = [
     (link, category) for category, (link, _) in CATEGORIES.items() if link
 ]
 
-# The tools read the next list with ast, without running this file: keep it a literal.
+# The tools read the next three lists with ast, without running this file: keep them
+# literals.
 #: The links by which needs_diff lists an added expectation after an added target, in
 #: the order in which the links decide.
 READ_AGAINST_LINKS = ["cli_for", "exact_form_of", "pins", "narrows", "concerns"]
+#: The links that make two expectations a deliberate pair for the redundancy judge.
+INTENDED_PAIR_LINKS = [
+    "exact_form_of",
+    "cli_for",
+    "pins",
+    "narrows",
+    "concerns",
+    "assumes",
+]
+#: The links that make one expectation a form of another for the redundancy judge.
+FORM_LINKS = ["exact_form_of", "cli_for"]
 
 #: The settings under which a host requirement applies (field ``when``). A requirement
 #: applies when all of its settings hold; without ``when`` it always applies.

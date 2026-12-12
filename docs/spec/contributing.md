@@ -437,6 +437,10 @@ The tools in `tools/` read these settings of `conf.py` without running `conf.py`
 
 - `READ_AGAINST_LINKS`: the links by which `make diff` lists an added item after
   another added item, in the order in which the links decide
+- `INTENDED_PAIR_LINKS`: the links that make two expectations a pair that the rules
+  intend, which `tools/redundancy.py` leaves out
+- `FORM_LINKS`: the links that make an expectation a form of another, so that
+  `tools/redundancy.py` leaves out two forms of one expectation
 - `SETTINGS_SOURCES`: the Go packages and structs from which `tools/settings.py`
   reads the daemon settings and the cluster settings
 - `SETTINGS_LISTS`, `SUBSYSTEMS` and `UNRELATED_SETTINGS`: how `conf.py`
@@ -447,8 +451,9 @@ The tools in `tools/` read these settings of `conf.py` without running `conf.py`
   values `tools/settings.py` checks for repeats
 
 `conf.py` assigns each of these settings at its top level, as a literal.
-`READ_AGAINST_LINKS` is a list of link names. A tool fails when the value is not a
-literal, such as a list that `conf.py` builds from another setting.
+`READ_AGAINST_LINKS`, `INTENDED_PAIR_LINKS` and `FORM_LINKS` are lists of link
+names. A tool fails when the value is not a literal, such as a list that `conf.py`
+builds from another setting.
 
 Every subsystem extends `SHARED`. An entry of `SUBSYSTEMS` lists no value, in any of
 its lists of `SETTINGS_LISTS` or of `spec_subsystem_vocabulary_fields`, that it
