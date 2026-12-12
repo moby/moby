@@ -97,7 +97,8 @@ class DocumentsMirroringNone(SphinxDirective):
                 subtype="mirror",
             )
             return []
-        items = nodes.bullet_list()
+        # generated from the documents, not written: not prose (ext/section_prose.py)
+        items = nodes.bullet_list(spec_generated=True)
         for d in found:
             link = addnodes.pending_xref(
                 "",

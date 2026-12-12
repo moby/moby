@@ -35,6 +35,7 @@ extensions = [
     "needed_when",
     "retired_phrases",
     "terms",
+    "section_prose",
 ]
 exclude_patterns = ["_build"]
 root_doc = "README"
@@ -193,6 +194,11 @@ CATEGORIES = {
 spec_category_links = [
     (link, category) for category, (link, _) in CATEGORIES.items() if link
 ]
+
+# The tools read the next list with ast, without running this file: keep it a literal.
+#: The links by which needs_diff lists an added expectation after an added target, in
+#: the order in which the links decide.
+READ_AGAINST_LINKS = ["cli_for", "exact_form_of", "pins", "narrows", "concerns"]
 
 #: The settings under which a host requirement applies (field ``when``). A requirement
 #: applies when all of its settings hold; without ``when`` it always applies.
@@ -423,6 +429,9 @@ spec_daemon_settings = SETTINGS_SOURCES["daemon"]
 #:   or through other subsystems. Its ``specs`` are its own only: the IDs of its
 #:   expectations start with the codes of its own specs and areas. Its
 #:   ``hostreqs_cover`` is its own only.
+#: - ``carries_over``: true where its README's carry-over rule adds its README, and the
+#:   README of each subsystem that extends both it and an expectation's subsystem, to
+#:   the READMEs of every expectation (README.rst, Subsystems; swarm/README.rst).
 #:
 #: The entry SHARED is no directory: its lists are the settings and the vantage points
 #: that README.rst lists for every subsystem, and every subsystem that SUBSYSTEMS lists
@@ -555,6 +564,7 @@ SUBSYSTEMS = {
     # A node in a Swarm: what the Swarm specs of every subsystem share
     # (swarm/README.rst).
     "swarm": {
+        "carries_over": True,
         "specs": {},
         "specs_phrase": "Swarm specs",
         "observed_from": ["task", "api:mgr", "api:wkr", "api:active"],
@@ -983,7 +993,7 @@ needs_fields = {
         "nullable": True,
     },
     "needed_when": {
-        # in needs.json, so that a change of the phrase of a setting shows there
+        # in needs.json, so that make diff reports a change of the phrase of a setting
         "description": "Computed from when: the settings that the build renders in *Needed when*, never written",
         "schema": {"type": "string"},
         "nullable": True,

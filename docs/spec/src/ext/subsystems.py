@@ -64,6 +64,33 @@ def lineage(subsystems, subsystem):
     return order
 
 
+def readmes_of(docname, subsystems, shared):
+    """The READMEs of the expectations of the document docname (README.rst,
+    Subsystems): the README of its subsystem and of each subsystem that its subsystem
+    extends, the README of each subsystem whose entry has ``carries_over``, and the
+    README of each subsystem that extends both such a subsystem and docname's
+    subsystem; then README.rst. The README of the entry shared is README.rst. A
+    document of no subsystem, such as principles.rst, has README.rst only."""
+    sub = subsystem_of(docname, subsystems)
+    top = readme_of("", shared)
+    if sub not in subsystems:
+        return [top]
+    own = lineage(subsystems, sub)
+    out = [s for s in own if s != shared]
+    for c, entry in subsystems.items():
+        if not entry.get("carries_over"):
+            continue
+        out.append(c)
+        if sub != c:
+            out += [
+                u
+                for u in subsystems
+                if c in lineage(subsystems, u) and sub in lineage(subsystems, u)
+            ]
+    readmes = list(dict.fromkeys(readme_of(s, shared) for s in out))
+    return [r for r in readmes if r != top] + [top]
+
+
 def extension_order(subsystems):
     """The subsystems of SUBSYSTEMS, subsystems, each after every subsystem that it
     extends, directly or not, and otherwise in the order of SUBSYSTEMS and of each

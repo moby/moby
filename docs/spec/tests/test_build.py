@@ -42,6 +42,8 @@ FINDINGS = {}
 #: The exit status of the last build of the fixture, by builder.
 STATUS = {}
 NEEDS = {}
+#: The needs.json of the needs build.
+NEEDS_JSON = {}
 MARKDOWN = ""
 #: The built Markdown of GOLDEN_DOCS.
 BUILT_GOLDEN = {}
@@ -210,6 +212,7 @@ def setUpModule():
             }
         doc = json.loads((out / "needs.json").read_text(encoding="utf-8"))
         NEEDS.update(doc["versions"][doc["current_version"]]["needs"])
+        NEEDS_JSON.update(doc)
         out, stderr = _build(tmp, "markdown")
         MARKDOWN_WARNINGS.extend(re.split(r"\n(?=\S)", stderr.strip()))
         MARKDOWN = (out / "network" / "markdown.md").read_text(encoding="utf-8")
@@ -230,19 +233,92 @@ def warnings_about(text):
     return [w for w in WARNINGS if text in w]
 
 
+class SectionErrors(unittest.TestCase):
+    def test_the_build_fails_after_each_error(self):
+        """A document has one title, and a section has a path of titles of its own. The
+        build reports an error at each top-level section after the first, and at each
+        section with the path of another, of every document, then fails, without -W
+        too."""
+        two = "#####\n Doc\n#####\n\nIntro.\n\n#######\n Other\n#######\n\nText.\n"
+        twins = "#####\n Doc\n#####\n\nTwin\n====\n\nOne.\n\nTwin\n====\n\nTwo.\n"
+        for jobs in (1, 2):
+            with self.subTest(jobs=jobs), tempfile.TemporaryDirectory() as d:
+                src = Path(d) / "src"
+                shutil.copytree(
+                    SPEC / "src" / "ext",
+                    src / "ext",
+                    ignore=shutil.ignore_patterns("__pycache__"),
+                )
+                (src / "conf.py").write_text(
+                    "import os, sys\n"
+                    "sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'ext'))\n"
+                    "extensions = ['section_prose']\n",
+                    encoding="utf-8",
+                )
+                (src / "index.rst").write_text(".. toctree::\n\n   a\n   b\n   c\n")
+                for doc in ("a", "b"):
+                    (src / f"{doc}.rst").write_text(two, encoding="utf-8")
+                (src / "c.rst").write_text(twins, encoding="utf-8")
+                r = subprocess.run(
+                    [
+                        sys.executable,
+                        *(
+                            ["-m", "coverage", "run", f"--source={src / 'ext'}"]
+                            if "COVERAGE_FILE" in os.environ
+                            else []
+                        ),
+                        "-m",
+                        "sphinx",
+                        "-E",
+                        "-q",
+                        "--keep-going",
+                        "-b",
+                        "dummy",
+                        "-j",
+                        str(jobs),
+                        str(src),
+                        str(Path(d) / "out"),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                # a failed build, not a crash
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+                self.assertIn("the build fails on the errors of a, b, c", r.stderr)
+                for doc in ("a", "b"):
+                    self.assertIn(f"{doc}.rst:9: ERROR: {doc} has a second", r.stderr)
+                self.assertIn("c.rst:11: ERROR: another section of c has", r.stderr)
+
+
 class Parallel(unittest.TestCase):
     def test_a_parallel_build(self):
         """A build that reads the documents in two processes, which merge what each
-        read, gives the warnings of a build in one process. A build that falls back to
-        one process warns "doing serial read", which fails the test."""
+        read, gives the warnings and the items of a build in one process. A build that
+        falls back to one process warns "doing serial read", which fails the test."""
         with tempfile.TemporaryDirectory() as d:
-            _, stderr = _build(Path(d), "needs", jobs=2)
+            out, stderr = _build(Path(d), "needs", jobs=2)
+            doc = json.loads((out / "needs.json").read_text(encoding="utf-8"))
 
         def strip(warnings):
             # the path of the temporary copy of the fixture
             return sorted(re.sub(r"^/\S*?/src/", "", w) for w in warnings)
 
         self.assertEqual(strip(re.split(r"\n(?=\S)", stderr.strip())), strip(WARNINGS))
+
+        # the items, and what the extensions add to needs.json, such as the prose of
+        # each section
+        def same(d):
+            # without the times of the builds, and the path of the temporary copy of
+            # the fixture, which system messages name
+            text = re.sub(r"/[^\"]*?/src/", "/src/", json.dumps(d))
+            return json.loads(
+                text,
+                object_hook=lambda o: {k: v for k, v in o.items() if k != "created"},
+            )
+
+        self.assertEqual(same(doc), same(NEEDS_JSON))
 
 
 class ValidItems(unittest.TestCase):
@@ -303,8 +379,8 @@ class ValidItems(unittest.TestCase):
         self.assertEqual(STATUS, {"needs": 1, "markdown": 1})
 
     def test_needed_when_is_in_needs_json(self):
-        """needs.json holds the settings that the build renders in *Needed when*, so
-        that a change of the phrase of a setting shows there."""
+        """needs.json holds the settings that the build renders in *Needed when*, which
+        make diff compares, so that it reports a change of the phrase of a setting."""
         cases = {
             "SWARM-HOST-TEST-WHEN": "The daemon option ``firewall-backend`` is ``iptables`` and the node is in "
             "a Swarm.",
@@ -314,6 +390,16 @@ class ValidItems(unittest.TestCase):
         for need_id, value in cases.items():
             with self.subTest(need_id=need_id):
                 self.assertEqual(NEEDS[need_id].get("needed_when"), value)
+        sys.path.insert(0, str(SPEC / "tools"))
+        import needs_diff
+        import needs_json
+
+        base = json.loads(json.dumps(NEEDS_JSON))
+        needs_json.needs_and_schema(base)[0]["SWARM-HOST-TEST-WHEN"]["needed_when"] = (
+            "The node is in a Swarm."
+        )
+        result = needs_diff.compare(base, NEEDS_JSON, "base", "head", 0.6, [])
+        self.assertIn("SWARM-HOST-TEST-WHEN", json.dumps(result))
 
     def test_category_is_computed(self):
         cases = {
@@ -440,6 +526,14 @@ class Checks(unittest.TestCase):
         self.assertWarns(
             "NET-TEST-PLACED-TWIN: a defect sits in the section that holds most of what it narrows or "
             "concerns: Placement > Repeated title"
+        )
+        # so two sections of one document with one path of titles are one section
+        self.assertWarns(
+            "another section of network/broken has the path of titles "
+            "Broken items › A section with two of one title › Twin"
+        )
+        self.assertEqual(
+            len(warnings_about("another section of network/broken has the path")), 1
         )
         # a section of another document is named with its document
         self.assertWarns(

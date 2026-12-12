@@ -1,6 +1,7 @@
 """Tests of the parts of the configuration and of the extensions in src/ext that need no
 build."""
 
+import itertools
 import os
 import re
 import runpy
@@ -29,6 +30,7 @@ import observed_from
 import prose_style
 import retired_phrases
 import scope
+import section_prose
 import spec_roles
 import subsystems
 import terms
@@ -38,9 +40,13 @@ from docutils.core import publish_doctree
 from docutils.frontend import get_default_settings
 from docutils.parsers.rst import Parser
 from docutils.utils import new_document
+from limits import limits_node
+from scope import scope_node
 from sphinx import addnodes
 from sphinx_needs.directives.need import NeedDirective
+from sphinx_needs.directives.needextend import Needextend
 from sphinx_needs.nodes import Need
+from sphinx_needs.roles.need_ref import NeedRef as NeedRefNode
 
 #: The configuration of the specs.
 CONF = runpy.run_path(str(SRC / "conf.py"))
@@ -1823,7 +1829,9 @@ class UnsafeNodes(unittest.TestCase):
 
     def problems(self, source):
 
-        doctree = publish_doctree(source, settings_overrides={"report_level": 5})
+        doctree = publish_doctree(
+            source, settings_overrides={"report_level": 5, "doctitle_xform": False}
+        )
         return [problem for _, problem in md_needs.unsafe_nodes(doctree)]
 
     def test_raw(self):
@@ -2914,6 +2922,442 @@ class Lint(unittest.TestCase):
             go_version(SRC.parent / "Dockerfile"),
             go_version(SRC.parents[2] / "Dockerfile"),
             "docs/spec/Dockerfile's GO_VERSION differs from the repository's: update it and GOLANG_DIGEST",
+        )
+
+
+class SectionProse(unittest.TestCase):
+    SUBSYSTEMS: ClassVar[dict] = {
+        "shared": {},
+        "network": {},
+        "swarm": {"carries_over": True},
+        "swarm/network": {"extends": ["network", "swarm"]},
+        "api": {},
+    }
+
+    @staticmethod
+    def sec(doc, *titles, items=(), text=""):
+        return {
+            "docname": doc,
+            "sections": list(titles),
+            "text": text,
+            "items": list(items),
+        }
+
+    def entries(self):
+        store = {
+            "README": [self.sec("README", "Specs", text="Rules.")],
+            "network/README": [self.sec("network/README", "Net", text="Net rules.")],
+            "swarm/README": [self.sec("swarm/README", "Swarm", text="Swarm rules.")],
+            "swarm/network/README": [self.sec("swarm/network/README", "SN")],
+            "api/README": [self.sec("api/README", "API")],
+            "network/authoring": [self.sec("network/authoring", "Authoring")],
+            "network/dns": [
+                self.sec("network/dns", "DNS", items=("DNS-A", "DNS-B")),
+                self.sec("network/dns", "DNS", "TCP", items=("DNS-B",)),
+            ],
+            "network/ipvlan": [self.sec("network/ipvlan", "IPvlan", items=("IPV-A",))],
+            "swarm/network/dns": [
+                self.sec("swarm/network/dns", "DNS in a Swarm", items=("SWARM-DNS-C",)),
+                self.sec("swarm/network/dns", "DNS in a Swarm", "TCP", text="Limit."),
+            ],
+            "swarm/services": [
+                self.sec("swarm/services", "Services", items=("SVC-A",))
+            ],
+            "api/x": [self.sec("api/x", "X", items=("API-X",))],
+            # a document of no subsystem
+            "principles": [self.sec("principles", "Principles", items=("PRIN-A",))],
+        }
+        return {
+            (e["docname"], tuple(e["sections"])): e
+            for e in section_prose.entries(store, self.SUBSYSTEMS, "shared")
+        }
+
+    @staticmethod
+    def prose(rst):
+        doctree = publish_doctree(
+            rst, settings_overrides={"report_level": 5, "doctitle_xform": False}
+        )
+        return section_prose._prose(next(doctree.findall(nodes.section)))
+
+    def test_the_prose_keeps_its_structure(self):
+        text = self.prose(
+            "Title\n=====\n\n"
+            "A rule that\nwraps, a ``two  spaces`` literal and a\n"
+            "`link <https://example.com/b>`_.\n\n"
+            "- A case\n\n  - with a nested case\n\n- another case\n\n"
+            "3. three\n4. four\n\n"
+            "::\n\n    code  with\n      indentation\n\n"
+            ".. a comment\n"
+        )
+        self.assertEqual(
+            text,
+            "A rule that wraps, a two  spaces literal and a link "
+            "<https://example.com/b>.\n\n"
+            "- A case\n  - with a nested case\n- another case\n\n"
+            "3. three\n4. four\n\n"
+            "code  with\n  indentation",
+        )
+
+    def test_a_change_of_structure_changes_the_prose(self):
+        flat = "T\n=\n\n- A\n- B\n"
+        nested = "T\n=\n\n- A\n\n  - B\n"
+        self.assertNotEqual(self.prose(flat), self.prose(nested))
+        # the same words after another target
+        self.assertNotEqual(
+            self.prose("T\n=\n\nSee `x <https://a>`_.\n"),
+            self.prose("T\n=\n\nSee `x <https://b>`_.\n"),
+        )
+        # a new wrap is no change
+        self.assertEqual(
+            self.prose("T\n=\n\nOne two\nthree.\n"),
+            self.prose("T\n=\n\nOne\ntwo three.\n"),
+        )
+
+    def test_a_table_keeps_its_rows_and_cells(self):
+        def table(a, b):
+            return (
+                "T\n=\n\n.. table:: Ports\n\n"
+                "   ====  ====\n   Head  Next\n   ====  ====\n"
+                f"   {a:4}  {b:4}\n   Wide\n   ==========\n"
+            )
+
+        self.assertEqual(
+            self.prose(table("TCP", "")),
+            "Ports\n| Head | Next |\n|---|\n| TCP |  |\n| Wide [1 more columns] |",
+        )
+        # a value that moves to another cell
+        self.assertNotEqual(self.prose(table("TCP", "")), self.prose(table("", "TCP")))
+
+    @staticmethod
+    def form(rst):
+        doctree = publish_doctree(
+            rst, settings_overrides={"report_level": 5, "doctitle_xform": False}
+        )
+        return section_prose._form(next(doctree.findall(nodes.section)))
+
+    def test_the_form_says_what_the_text_hides(self):
+        # the same text, after another structure
+        stressed = "T\n=\n\nIt *must* hold.\n"
+        plain = "T\n=\n\nIt must hold.\n"
+        self.assertEqual(self.prose(stressed), self.prose(plain))
+        self.assertNotEqual(self.form(stressed), self.form(plain))
+        # a new wrap is no change, but two spaces in a literal are
+        self.assertEqual(
+            self.form("T\n=\n\nOne two\nthree.\n"),
+            self.form("T\n=\n\nOne\ntwo   three.\n"),
+        )
+        self.assertNotEqual(
+            self.form("T\n=\n\n``a b``\n"), self.form("T\n=\n\n``a  b``\n")
+        )
+
+    def test_each_change_of_the_prose_of_the_specs_changes_its_form(self):
+        """Each kind of change of the prose of each section of the specs changes its
+        canonical form, and a new wrap does not."""
+
+        def walk(node, verbatim=False):
+            for c in node.children:
+                if section_prose._unsaid(c):
+                    continue
+                # a literal keeps its runs of spaces
+                inside = verbatim or isinstance(
+                    c, (nodes.FixedTextElement, nodes.literal)
+                )
+                yield c, inside
+                if isinstance(c, nodes.Element):
+                    yield from walk(c, inside)
+
+        def changes(found):
+            """Each kind of change, as (kind, the node to change, do, undo)."""
+            for n, verbatim in found:
+                if isinstance(n, nodes.Text):
+                    p, i, t = n.parent, n.parent.index(n), str(n)
+                    kind = "verbatim" if verbatim else "text"
+                    yield kind, (p, i, t, t + "  x" if verbatim else t + "x")
+                    continue
+                said = [k for k in n.attributes if k not in section_prose.UNSAID]
+                for k in said:
+                    if isinstance(n[k], str) and n[k]:
+                        yield "attribute", (n, k)
+                # the children that the prose says, a comment or a target left out
+                cs = [i for i, c in enumerate(n.children) if section_prose._canon(c)]
+                for i, j in itertools.pairwise(cs):
+                    a, b = n.children[i], n.children[j]
+                    if section_prose._canon(a) != section_prose._canon(b):
+                        yield "order", (n, i, j)
+                    if isinstance(a, nodes.Element) and not isinstance(
+                        a, nodes.FixedTextElement
+                    ):
+                        yield "nesting", (n, i, j)
+
+        def apply(kind, arg):
+            if kind in ("text", "verbatim"):
+                p, i, old, new = arg
+                p[i] = nodes.Text(new)
+                return lambda: p.__setitem__(i, nodes.Text(old))
+            if kind == "attribute":
+                n, k = arg
+                old = n[k]
+                n[k] = old + "x"
+                return lambda: n.__setitem__(k, old)
+            n, i, j = arg
+            a, b = n.children[i], n.children[j]
+            if kind == "order":
+                n[i], n[j] = b, a
+                return lambda: (n.__setitem__(i, a), n.__setitem__(j, b))
+            n.remove(b)
+            a.append(b)
+
+            def undo():
+                a.remove(b)
+                n.insert(j, b)
+
+            return undo
+
+        kinds = {"text", "verbatim", "attribute", "order", "nesting"}
+        tried = dict.fromkeys(kinds, 0)
+        for path in sorted(SRC.rglob("*.rst")):
+            doctree = publish_doctree(
+                path.read_text(encoding="utf-8"),
+                settings_overrides={
+                    "report_level": 5,
+                    "halt_level": 5,
+                    "doctitle_xform": False,
+                },
+            )
+            for sec in doctree.findall(nodes.section):
+                prose = section_prose._prose_children(sec)
+                # a directive of Sphinx is a system message to docutils alone
+                found = [
+                    x
+                    for c in prose
+                    if not isinstance(c, nodes.system_message)
+                    for x in [(c, False), *walk(c)]
+                ]
+                base = section_prose._form(sec)
+                done = set()
+                for kind, arg in changes(found):
+                    if kind in done:
+                        continue
+                    done.add(kind)
+                    undo = apply(kind, arg)
+                    with self.subTest(document=path.name, kind=kind):
+                        self.assertNotEqual(section_prose._form(sec), base)
+                    undo()
+                    tried[kind] += 1
+                    self.assertEqual(section_prose._form(sec), base)
+                # a new wrap of each text outside a literal
+                for n, verbatim in found:
+                    if isinstance(n, nodes.Text) and not verbatim and " " in n:
+                        p, i = n.parent, n.parent.index(n)
+                        p[i] = nodes.Text(str(n).replace(" ", "\n  ", 1))
+                        self.assertEqual(section_prose._form(sec), base)
+                        p[i] = n
+                        break
+        # each kind of change was made somewhere
+        self.assertTrue(all(tried.values()), tried)
+
+    def test_what_the_form_leaves_out_and_keeps(self):
+        # the line of a directive, and a choice of markup that renders the same
+        self.assertEqual(
+            self.form("T\n=\n\n- one\n- two\n"), self.form("T\n=\n\n* one\n* two\n")
+        )
+        section = nodes.section("", nodes.title("", "T"))
+        section += nodes.paragraph("", "", nodes.Text("Rule."), lineno=3)
+        moved = section.deepcopy()
+        moved[1]["lineno"] = 5
+        self.assertEqual(section_prose._form(section), section_prose._form(moved))
+        # a line break in an inline literal is a space, as it renders
+        self.assertEqual(
+            self.form("T\n=\n\nRun ``make -C docs/spec\ntest``.\n"),
+            self.form("T\n=\n\nRun ``make -C docs/spec test``.\n"),
+        )
+        self.assertEqual(self.prose("T\n=\n\nRun ``make\ntest``.\n"), "Run make test.")
+        # the text of an inline target is read
+        self.assertNotEqual(
+            self.form("T\n=\n\nIt must _`refuse` it.\n"),
+            self.form("T\n=\n\nIt must _`accept` it.\n"),
+        )
+        self.assertEqual(
+            self.prose("T\n=\n\nIt must _`refuse` it.\n"), "It must refuse it."
+        )
+
+    def test_the_prose_beside_an_item(self):
+        def section(intro):
+            s = nodes.section("", nodes.title("", "T"))
+            box = nodes.container("", nodes.paragraph("", intro))
+            box += Need("", nodes.paragraph("", "The item."), ids=["ID-A"])
+            box += Needextend("", nodes.paragraph("", "Extends."))
+            s += box
+            return s
+
+        a, b = section("Only on IPv4."), section("On every network.")
+        self.assertNotEqual(section_prose._form(a), section_prose._form(b))
+        # neither the item nor a needextend is prose
+        self.assertEqual(section_prose._prose(a), "Only on IPv4.")
+
+    def test_what_the_build_generates_is_not_prose(self):
+        def section(*extra):
+            s = nodes.section("", nodes.title("", "T"), nodes.paragraph("", "Rule."))
+            for e in extra:
+                s += e
+            return s
+
+        plain = section()
+        # an item in a list item or a container of its own
+        listed = section(
+            nodes.bullet_list(
+                "", nodes.list_item("", Need("", nodes.paragraph("", "I."), ids=["A"]))
+            ),
+            nodes.container("", Need("", nodes.paragraph("", "J."), ids=["B"])),
+        )
+        # a limits list, which names its section by label, a toctree, and a list that a
+        # directive generates
+        generated = section(
+            limits_node(section="readme-limits"),
+            # the scope paragraph limits no expectation (README.rst, Limits)
+            scope_node("", nodes.paragraph("", "Scope: the cases that need a Swarm.")),
+            nodes.bullet_list(
+                "",
+                nodes.list_item("", nodes.paragraph("", "network/a")),
+                spec_generated=True,
+            ),
+            nodes.compound("", addnodes.toctree(entries=[(None, "a")])),
+        )
+        # beside a list item of prose
+        mixed = section(
+            nodes.bullet_list(
+                "",
+                nodes.list_item("", nodes.paragraph("", "Then.")),
+                nodes.list_item("", Need("", nodes.paragraph("", "I."), ids=["A"])),
+            )
+        )
+        self.assertEqual(section_prose._prose(mixed), "Rule.\n\n- Then.")
+        self.assertEqual(
+            section_prose._form(mixed),
+            section_prose._form(
+                section(
+                    nodes.bullet_list(
+                        "", nodes.list_item("", nodes.paragraph("", "Then."))
+                    )
+                )
+            ),
+        )
+        for other in (listed, generated):
+            with self.subTest(other=other):
+                self.assertEqual(section_prose._form(other), section_prose._form(plain))
+                self.assertEqual(section_prose._prose(other), "Rule.")
+
+    def test_a_need_role_is_prose(self):
+        def section(target, explicit):
+            s = nodes.section("", nodes.title("", "T"))
+            para = nodes.paragraph("", "Within ")
+            para += NeedRefNode(
+                "",
+                nodes.emphasis("", "the ceiling" if explicit else target),
+                reftarget=target,
+                reftype="need",
+                refexplicit=explicit,
+                need_link=target,
+            )
+            s += para
+            return s
+
+        a = section("SWARM-CEIL-REJOIN", True)
+        b = section("SWARM-CEIL-ALLOCATION", True)
+        self.assertNotEqual(section_prose._form(a), section_prose._form(b))
+        self.assertNotIn("need_link", section_prose._form(a))
+        self.assertEqual(
+            section_prose._prose(a), "Within the ceiling <SWARM-CEIL-REJOIN>"
+        )
+        # without its own text, its text is what the build makes of the item, and a
+        # new ID of the same item is the same form once make diff maps it
+        self.assertNotIn(
+            '"SWARM-CEIL-REJOIN"</>',
+            section_prose._form(section("SWARM-CEIL-REJOIN", False)),
+        )
+
+    def test_a_reference_without_its_own_text(self):
+        def section(target, explicit):
+            s = nodes.section("", nodes.title("", "T"))
+            para = nodes.paragraph("", "See ")
+            para += addnodes.pending_xref(
+                "",
+                nodes.inline("", "the limits" if explicit else target),
+                reftarget=target,
+                refexplicit=explicit,
+            )
+            s += para
+            return s
+
+        # the name of the target is not its text
+        self.assertNotIn('"lim"</>', section_prose._form(section("lim", False)))
+        self.assertIn('"the limits"', section_prose._form(section("lim", True)))
+
+    def test_the_target_of_an_unresolved_reference(self):
+        section = nodes.section("", nodes.title("", "T"))
+        para = nodes.paragraph("", "See ")
+        para += addnodes.pending_xref(
+            "", nodes.inline("", "the limits"), reftarget="lim"
+        )
+        para += addnodes.pending_xref("", nodes.inline("", "ID-A"), reftarget="ID-A")
+        para += nodes.system_message("", nodes.paragraph("", "noise"))
+        section += [para, nodes.container("", nodes.paragraph("", "Inside."))]
+        section += nodes.system_message("", nodes.paragraph("", "noise"))
+        self.assertEqual(
+            section_prose._prose(section), "See the limits <lim>ID-A\n\nInside."
+        )
+
+    def test_a_section_narrows_the_items_of_its_mirror(self):
+        e = self.entries()
+        # the section with the same path of titles, under another document title
+        self.assertEqual(
+            e[("swarm/network/dns", ("DNS in a Swarm", "TCP"))]["items"], ["DNS-B"]
+        )
+        self.assertEqual(e[("network/dns", ("DNS", "TCP"))]["items"], ["DNS-B"])
+        self.assertEqual(
+            e[("network/dns", ("DNS",))]["items"], ["DNS-A", "DNS-B", "SWARM-DNS-C"]
+        )
+
+    def test_the_documents_that_a_readme_governs(self):
+        e = self.entries()
+
+        def governs(doc, title):
+            return e[(doc, (title,))]["governs"]
+
+        every = [
+            "api/x",
+            "network/dns",
+            "network/ipvlan",
+            "swarm/network/dns",
+            "swarm/services",
+        ]
+        # only documents with items
+        self.assertEqual(governs("README", "Specs"), sorted(["principles", *every]))
+        # not the documents of swarm, which network/README does not govern
+        self.assertEqual(
+            governs("network/README", "Net"),
+            ["network/dns", "network/ipvlan", "swarm/network/dns"],
+        )
+        # the carry-over rule: on a node in a Swarm, the README of swarm governs every
+        # expectation, and that of swarm/network those of network
+        self.assertEqual(governs("swarm/README", "Swarm"), every)
+        self.assertEqual(
+            governs("swarm/network/README", "SN"),
+            ["network/dns", "network/ipvlan", "swarm/network/dns"],
+        )
+        self.assertEqual(governs("api/README", "API"), ["api/x"])
+        self.assertEqual(governs("network/dns", "DNS"), [])
+
+    def test_no_needs_json(self):
+
+        with tempfile.TemporaryDirectory() as out:
+            app = SimpleNamespace(builder=SimpleNamespace(name="needs"), outdir=out)
+            with mock.patch.object(section_prose, "LOGGER") as logger:
+                section_prose.write(app, None)
+            self.assertEqual(os.listdir(out), [])
+        self.assertIn(
+            "needs.json does not exist: make diff cannot compare the prose of sections",
+            logger.warning.call_args.args[0],
         )
 
 

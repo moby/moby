@@ -888,3 +888,17 @@ A link with another scheme than https: `run <javascript:alert(1)>`__.
     :rationale: RAT-NET-TEST-WHY
 
     A request responds 200.
+
+**********************************
+ A section with two of one title
+**********************************
+
+Twin
+====
+
+The first subsection.
+
+Twin
+====
+
+The second subsection, with the path of titles of the first.
