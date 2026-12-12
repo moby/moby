@@ -265,3 +265,34 @@ func TestHealthCheckUmask(t *testing.T) {
 		}
 	}
 }
+
+// TestHealthCheckDefaultUmask verifies that health-checks use the umask 0022
+// when HostConfig.Umask is not set, instead of inheriting the umask of the
+// containerd shim.
+func TestHealthCheckDefaultUmask(t *testing.T) {
+	skip.If(t, testEnv.DaemonInfo.OSType == "windows", "Windows does not support umask")
+
+	ctx := setupTest(t)
+	apiClient := testEnv.APIClient()
+
+	users := []string{"", "1000", "nobody"}
+	prettyUser := func(s string) string {
+		if s == "" {
+			return "unspecified"
+		}
+		return s
+	}
+
+	for _, user := range users {
+		t.Run(fmt.Sprintf("user_%s", prettyUser(user)), func(t *testing.T) {
+			cID := container.Run(ctx, t, apiClient, container.WithUser(user), func(c *container.TestContainerConfig) {
+				c.Config.Healthcheck = &containertypes.HealthConfig{
+					Test:     []string{"CMD-SHELL", "umask"},
+					Interval: time.Millisecond,
+					Retries:  1,
+				}
+			})
+			poll.WaitOn(t, pollForHealthCheckLog(ctx, apiClient, cID, "0022\n"), poll.WithTimeout(3*time.Second))
+		})
+	}
+}
