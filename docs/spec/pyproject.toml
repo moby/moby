@@ -1,0 +1,15 @@
+# Lint and format of the Python of the specs: the configuration, the extensions and the
+# tests. make test and make validate run the lint, make fmt formats, and make validate
+# checks the format.
+[tool.ruff]
+target-version = "py313"
+
+[tool.ruff.lint]
+# ruff's default rules, and the length of comments and docstrings: ruff format lays
+# out the code itself, and keeps a string whole, so that a message can be found in
+# the source.
+extend-select = ["W505"]
+
+[tool.ruff.lint.pycodestyle]
+max-doc-length = 88
+
