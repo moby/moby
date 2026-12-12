@@ -1,6 +1,6 @@
-//go:build !exclude_logdriver_awslogs && (linux || windows)
+//go:build !exclude_logdriver_awslogs
 
-package daemon
+package builtin
 
 import (
 	// register the awslogs logging driver
