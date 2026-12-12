@@ -56,8 +56,20 @@ func (l *sLM) AddResource(ctx context.Context, lease leases.Lease, resource leas
 	}
 	if resource.Type == "snapshots/default" {
 		l.mu.Lock()
-		l.addRef(lease.ID, resource.ID)
+		err := l.addRef(lease.ID, resource.ID)
+		if err != nil {
+			// Undo the durable addition so that a retry does not see the
+			// resource as already recorded. Do this before releasing the
+			// lock so a concurrent AddResource cannot add the resource
+			// back after we roll it back.
+			if derr := l.manager.DeleteResource(ctx, lease, resource); derr != nil {
+				log.G(ctx).WithError(derr).Warnf("failed to roll back resource %s on lease %s", resource.ID, lease.ID)
+			}
+		}
 		l.mu.Unlock()
+		if err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -78,38 +90,51 @@ func (l *sLM) ListResources(ctx context.Context, lease leases.Lease) ([]leases.R
 	return l.manager.ListResources(ctx, lease)
 }
 
-func (l *sLM) addRef(lID, sID string) {
+func (l *sLM) addRef(lID, sID string) error {
+	if snapshots, ok := l.byLease[lID]; ok {
+		if _, ok := snapshots[sID]; ok {
+			return nil
+		}
+	}
+
 	load := false
-	snapshots, ok := l.byLease[lID]
-	if !ok {
-		snapshots = map[string]struct{}{}
-		l.byLease[lID] = snapshots
-	}
-	if _, ok := snapshots[sID]; !ok {
-		snapshots[sID] = struct{}{}
-	}
 	leases, ok := l.bySnapshot[sID]
 	if !ok {
 		leases = map[string]struct{}{}
 		l.byLease[sID] = leases
 		load = true
 	}
-	if _, ok := leases[lID]; !ok {
-		leases[lID] = struct{}{}
-	}
 
+	// Retain the layer and persist the metadata before recording the lease,
+	// so that a failure is not reported as a successful lease.
 	if load {
-		l.s.getLayer(sID, true)
+		if _, err := l.s.getLayer(sID, true); err != nil {
+			return err
+		}
 		if _, ok := l.s.chainID(sID); ok {
-			l.s.db.Update(func(tx *bolt.Tx) error {
+			if err := l.s.db.Update(func(tx *bolt.Tx) error {
 				b, err := tx.CreateBucketIfNotExists([]byte(lID))
 				if err != nil {
 					return err
 				}
 				return b.Put(keyChainID, []byte(sID))
-			})
+			}); err != nil {
+				return err
+			}
 		}
 	}
+
+	snapshots, ok := l.byLease[lID]
+	if !ok {
+		snapshots = map[string]struct{}{}
+		l.byLease[lID] = snapshots
+	}
+	snapshots[sID] = struct{}{}
+	if _, ok := leases[lID]; !ok {
+		leases[lID] = struct{}{}
+	}
+
+	return nil
 }
 
 func (l *sLM) delRef(lID, sID string) {
