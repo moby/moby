@@ -142,43 +142,45 @@ func TestHijackUpgradeError(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			conn, peer := net.Pipe()
-			t.Cleanup(func() { _ = conn.Close(); _ = peer.Close() })
-			c, err := New(WithDialContext(func(context.Context, string, string) (net.Conn, error) {
-				return conn, nil
-			}))
-			assert.NilError(t, err)
-			t.Cleanup(func() { _ = c.Close() })
+			synctest.Test(t, func(t *testing.T) {
+				conn, peer := net.Pipe()
+				t.Cleanup(func() { _ = conn.Close(); _ = peer.Close() })
+				c, err := New(WithDialContext(func(context.Context, string, string) (net.Conn, error) {
+					return conn, nil
+				}))
+				assert.NilError(t, err)
+				t.Cleanup(func() { _ = c.Close() })
 
-			peerDone := make(chan error, 1)
-			go func() {
-				_, err := http.ReadRequest(bufio.NewReader(peer))
-				if err == nil {
-					resp := &http.Response{
-						StatusCode:    tc.statusCode,
-						ProtoMajor:    1,
-						ProtoMinor:    1,
-						Header:        make(http.Header),
-						Body:          io.NopCloser(strings.NewReader(tc.body)),
-						ContentLength: int64(len(tc.body)),
-						Close:         true,
+				peerDone := make(chan error, 1)
+				go func() {
+					_, err := http.ReadRequest(bufio.NewReader(peer))
+					if err == nil {
+						resp := &http.Response{
+							StatusCode:    tc.statusCode,
+							ProtoMajor:    1,
+							ProtoMinor:    1,
+							Header:        make(http.Header),
+							Body:          io.NopCloser(strings.NewReader(tc.body)),
+							ContentLength: int64(len(tc.body)),
+							Close:         true,
+						}
+						if tc.contentType != "" {
+							resp.Header.Set("Content-Type", tc.contentType)
+						}
+						err = resp.Write(peer)
 					}
-					if tc.contentType != "" {
-						resp.Header.Set("Content-Type", tc.contentType)
-					}
-					err = resp.Write(peer)
+					peerDone <- err
+				}()
+
+				got, err := c.DialHijack(t.Context(), "http://docker/test", "tcp", nil)
+				assert.ErrorContains(t, err, fmt.Sprintf("unable to upgrade to tcp, received %d", tc.statusCode))
+				if tc.expected != "" {
+					assert.ErrorContains(t, err, tc.expected)
+					assert.Check(t, is.ErrorType(err, tc.errorType))
 				}
-				peerDone <- err
-			}()
-
-			got, err := c.DialHijack(t.Context(), "http://docker/test", "tcp", nil)
-			assert.ErrorContains(t, err, fmt.Sprintf("unable to upgrade to tcp, received %d", tc.statusCode))
-			if tc.expected != "" {
-				assert.ErrorContains(t, err, tc.expected)
-				assert.Check(t, is.ErrorType(err, tc.errorType))
-			}
-			assert.Check(t, got == nil)
-			assert.NilError(t, <-peerDone)
+				assert.Check(t, got == nil)
+				assert.NilError(t, <-peerDone)
+			})
 		})
 	}
 }
@@ -186,49 +188,51 @@ func TestHijackUpgradeError(t *testing.T) {
 func TestHijackCancellationOwnership(t *testing.T) {
 	for _, duringHandshake := range []bool{false, true} {
 		t.Run(fmt.Sprintf("during handshake=%t", duringHandshake), func(t *testing.T) {
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-			conn, peer := net.Pipe()
-			t.Cleanup(func() { _ = conn.Close(); _ = peer.Close() })
-			c, err := New(
-				WithDialContext(func(context.Context, string, string) (net.Conn, error) { return conn, nil }),
-				WithHTTPResponseHook(func(*http.Response) {
-					if duringHandshake {
-						cancel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				conn, peer := net.Pipe()
+				t.Cleanup(func() { _ = conn.Close(); _ = peer.Close() })
+				c, err := New(
+					WithDialContext(func(context.Context, string, string) (net.Conn, error) { return conn, nil }),
+					WithHTTPResponseHook(func(*http.Response) {
+						if duringHandshake {
+							cancel()
+						}
+					}),
+				)
+				assert.NilError(t, err)
+				t.Cleanup(func() { _ = c.Close() })
+				peerDone := make(chan error, 1)
+				go func() {
+					if _, err := http.ReadRequest(bufio.NewReader(peer)); err != nil {
+						peerDone <- err
+						return
 					}
-				}),
-			)
-			assert.NilError(t, err)
-			t.Cleanup(func() { _ = c.Close() })
-			peerDone := make(chan error, 1)
-			go func() {
-				if _, err := http.ReadRequest(bufio.NewReader(peer)); err != nil {
+					// Include stream data in the same write to exercise buffered data.
+					_, err := io.WriteString(peer, "HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\nhello")
 					peerDone <- err
-					return
+				}()
+				got, err := c.DialHijack(ctx, "http://docker/test", "tcp", nil)
+				if duringHandshake {
+					assert.ErrorIs(t, err, context.Canceled)
+					assert.Check(t, got == nil)
+				} else {
+					assert.NilError(t, err)
+					defer func() { _ = got.Close() }()
+					cancel()
+					buf := make([]byte, 5)
+					_, err = io.ReadFull(got, buf)
+					assert.NilError(t, err)
+					assert.Equal(t, string(buf), "hello")
+					// Read from the underlying connection after cancellation as well.
+					go func() { _, _ = io.WriteString(peer, "world") }()
+					_, err = io.ReadFull(got, buf)
+					assert.NilError(t, err)
+					assert.Equal(t, string(buf), "world")
 				}
-				// Include stream data in the same write to exercise buffered data.
-				_, err := io.WriteString(peer, "HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\nhello")
-				peerDone <- err
-			}()
-			got, err := c.DialHijack(ctx, "http://docker/test", "tcp", nil)
-			if duringHandshake {
-				assert.ErrorIs(t, err, context.Canceled)
-				assert.Check(t, got == nil)
-			} else {
-				assert.NilError(t, err)
-				defer func() { _ = got.Close() }()
-				cancel()
-				buf := make([]byte, 5)
-				_, err = io.ReadFull(got, buf)
-				assert.NilError(t, err)
-				assert.Equal(t, string(buf), "hello")
-				// Read from the underlying connection after cancellation as well.
-				go func() { _, _ = io.WriteString(peer, "world") }()
-				_, err = io.ReadFull(got, buf)
-				assert.NilError(t, err)
-				assert.Equal(t, string(buf), "world")
-			}
-			assert.NilError(t, <-peerDone)
+				assert.NilError(t, <-peerDone)
+			})
 		})
 	}
 }
