@@ -49,6 +49,9 @@ type containerAdapter struct {
 	volumeBackend executorpkg.VolumeBackend
 	container     *containerConfig
 	dependencies  exec.DependencyGetter
+
+	// staleLBs is shared with the executor; see [staleLBNetworks].
+	staleLBs *staleLBNetworks
 }
 
 func newContainerAdapter(b executorpkg.Backend, i executorpkg.ImageBackend, v executorpkg.VolumeBackend, task *api.Task, node *api.NodeDescription, dependencies exec.DependencyGetter) (*containerAdapter, error) {
@@ -224,6 +227,13 @@ func (c *containerAdapter) waitNodeAttachments(ctx context.Context) error {
 
 func (c *containerAdapter) createNetworks(ctx context.Context) error {
 	for name, nw := range c.container.networks {
+		if c.staleLBs.has(nw.ID) {
+			// the network's load-balancer IP was released by the manager.
+			// if no container is attached to it anymore, remove it, so that
+			// it is re-created below with the IP the manager has assigned to
+			// this node, instead of the task joining it.
+			c.removeStaleLBNetwork(ctx, nw.ID)
+		}
 		ncr := networkCreateRequest(name, nw)
 		if err := c.backend.CreateManagedNetwork(ncr); err != nil { // todo name missing
 			if _, ok := err.(libnetwork.NetworkNameError); ok {
@@ -253,15 +263,31 @@ func (c *containerAdapter) removeNetworks(ctx context.Context) error {
 			case errors.As(err, &activeEndpointsError):
 				continue
 			case errors.As(err, &errNoSuchNetwork):
+				c.staleLBs.remove(nw.ID)
 				continue
 			default:
 				swarmlog.G(ctx).Errorf("network %s remove failed: %v", name, err)
 				return err
 			}
 		}
+		c.staleLBs.remove(nw.ID)
 	}
 
 	return nil
+}
+
+// removeStaleLBNetwork tries to remove a network whose load-balancer IP was
+// released by the manager. It fails if containers are still attached to the
+// network; the removal is then retried later.
+func (c *containerAdapter) removeStaleLBNetwork(ctx context.Context, networkID string) {
+	var errNoSuchNetwork libnetwork.ErrNoSuchNetwork
+	err := c.backend.DeleteManagedNetwork(networkID)
+	switch {
+	case err == nil, errors.As(err, &errNoSuchNetwork):
+		c.staleLBs.remove(networkID)
+	default:
+		swarmlog.G(ctx).WithError(err).WithField("network", networkID).Debug("network with a released load-balancer IP could not be removed yet")
+	}
 }
 
 func (c *containerAdapter) networkAttach(ctx context.Context) error {
