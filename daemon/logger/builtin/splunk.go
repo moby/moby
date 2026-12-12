@@ -1,4 +1,4 @@
-//go:build !exclude_logdriver_splunk && (linux || windows)
+//go:build !exclude_logdriver_splunk
 
 package builtin
 

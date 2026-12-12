@@ -1,4 +1,4 @@
-//go:build !exclude_logdriver_gelf && (linux || windows)
+//go:build !exclude_logdriver_gelf
 
 package builtin
 

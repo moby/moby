@@ -1,4 +1,4 @@
-//go:build !exclude_logdriver_awslogs && (linux || windows)
+//go:build !exclude_logdriver_awslogs
 
 package builtin
 

@@ -1,4 +1,4 @@
-//go:build !exclude_logdriver_gcplogs && (linux || windows)
+//go:build !exclude_logdriver_gcplogs
 
 package builtin
 

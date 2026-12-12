@@ -1,4 +1,4 @@
-//go:build !exclude_logdriver_fluentd && (linux || windows)
+//go:build !exclude_logdriver_fluentd
 
 package builtin
 
