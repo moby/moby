@@ -3,6 +3,8 @@ package daemon
 import (
 	"context"
 	"errors"
+	"runtime"
+	"slices"
 
 	"github.com/containerd/containerd/v2/core/containers"
 	coci "github.com/containerd/containerd/v2/pkg/oci"
@@ -14,6 +16,38 @@ import (
 )
 
 const supportsSeccomp = true
+
+var goArchToSeccompArch = map[string]specs.Arch{
+	"386":         specs.ArchX86,
+	"amd64":       specs.ArchX86_64,
+	"arm":         specs.ArchARM,
+	"arm64":       specs.ArchAARCH64,
+	"loong64":     specs.ArchLOONGARCH64,
+	"mips":        specs.ArchMIPS,
+	"mips64":      specs.ArchMIPS64,
+	"mips64p32":   specs.ArchMIPS64N32,
+	"mips64le":    specs.ArchMIPSEL64,
+	"mips64p32le": specs.ArchMIPSEL64N32,
+	"mipsle":      specs.ArchMIPSEL,
+	"ppc":         specs.ArchPPC,
+	"ppc64":       specs.ArchPPC64,
+	"ppc64le":     specs.ArchPPC64LE,
+	"riscv64":     specs.ArchRISCV64,
+	"s390":        specs.ArchS390,
+	"s390x":       specs.ArchS390X,
+}
+
+func withNativeSeccompArch(profile *specs.LinuxSeccomp, goarch string) *specs.LinuxSeccomp {
+	if profile == nil {
+		return nil
+	}
+	arch, ok := goArchToSeccompArch[goarch]
+	if !ok || slices.Contains(profile.Architectures, arch) {
+		return profile
+	}
+	profile.Architectures = append(profile.Architectures, arch)
+	return profile
+}
 
 // WithSeccomp sets the seccomp profile
 func WithSeccomp(daemon *Daemon, c *container.Container) coci.SpecOpts {
@@ -46,6 +80,7 @@ func WithSeccomp(daemon *Daemon, c *container.Container) coci.SpecOpts {
 		switch {
 		case c.SeccompProfile == dconfig.SeccompProfileDefault:
 			s.Linux.Seccomp, err = seccomp.GetDefaultProfile(s)
+			s.Linux.Seccomp = withNativeSeccompArch(s.Linux.Seccomp, runtime.GOARCH)
 		case c.SeccompProfile != "":
 			s.Linux.Seccomp, err = seccomp.LoadProfile(c.SeccompProfile, s)
 		case daemon.seccompProfile != nil:
@@ -54,6 +89,7 @@ func WithSeccomp(daemon *Daemon, c *container.Container) coci.SpecOpts {
 			c.SeccompProfile = dconfig.SeccompProfileUnconfined
 		default:
 			s.Linux.Seccomp, err = seccomp.GetDefaultProfile(s)
+			s.Linux.Seccomp = withNativeSeccompArch(s.Linux.Seccomp, runtime.GOARCH)
 		}
 		return err
 	}

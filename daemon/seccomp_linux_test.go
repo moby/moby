@@ -14,6 +14,61 @@ import (
 	"gotest.tools/v3/assert"
 )
 
+func TestWithNativeSeccompArch(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		profile *specs.LinuxSeccomp
+		goarch  string
+		want    []specs.Arch
+	}{
+		{
+			name:    "ppc64le missing from architectures",
+			profile: &specs.LinuxSeccomp{},
+			goarch:  "ppc64le",
+			want:    []specs.Arch{specs.ArchPPC64LE},
+		},
+		{
+			name:    "ppc64le already present is not duplicated",
+			profile: &specs.LinuxSeccomp{Architectures: []specs.Arch{specs.ArchPPC64LE}},
+			goarch:  "ppc64le",
+			want:    []specs.Arch{specs.ArchPPC64LE},
+		},
+		{
+			name:    "native arch is appended after other architectures",
+			profile: &specs.LinuxSeccomp{Architectures: []specs.Arch{specs.ArchX86_64}},
+			goarch:  "ppc64le",
+			want:    []specs.Arch{specs.ArchX86_64, specs.ArchPPC64LE},
+		},
+		{
+			name:    "amd64 already present is not duplicated",
+			profile: &specs.LinuxSeccomp{Architectures: []specs.Arch{specs.ArchX86_64}},
+			goarch:  "amd64",
+			want:    []specs.Arch{specs.ArchX86_64},
+		},
+		{
+			name:    "unknown goarch leaves the profile alone",
+			profile: &specs.LinuxSeccomp{Architectures: []specs.Arch{specs.ArchX86_64}},
+			goarch:  "wasm",
+			want:    []specs.Arch{specs.ArchX86_64},
+		},
+		{
+			name:    "nil profile stays nil",
+			profile: nil,
+			goarch:  "ppc64le",
+			want:    nil,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := withNativeSeccompArch(tc.profile, tc.goarch)
+			if tc.profile == nil {
+				assert.Assert(t, got == nil)
+				return
+			}
+			assert.DeepEqual(t, got.Architectures, tc.want)
+		})
+	}
+}
+
 func TestWithSeccomp(t *testing.T) {
 	type expected struct {
 		daemon  *Daemon
