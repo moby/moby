@@ -20,7 +20,7 @@ document covers these documents:
 
 The documents that give the rules of the specs hold in this order where two of them
 disagree: this document and the README of each subsystem, :doc:`principles`,
-:doc:`authoring` and the authoring document of each subsystem.
+:doc:`authoring` and the authoring document of each subsystem, then :doc:`contributing`.
 
 .. _readme-who-the-specs-serve:
 
@@ -1199,3 +1199,4 @@ The build shows the other direction of each link. :ref:`authoring-links` in
     swarm/README
     principles
     authoring
+    contributing
