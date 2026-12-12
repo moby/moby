@@ -1,6 +1,9 @@
 package mountinfo
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // FilterFunc is a type defining a callback function for GetMount(),
 // used to filter out mountinfo entries we're not interested in,
@@ -57,10 +60,8 @@ func ParentsFilter(path string) FilterFunc {
 // FSTypeFilter returns all entries that match provided fstype(s).
 func FSTypeFilter(fstype ...string) FilterFunc {
 	return func(m *Info) (bool, bool) {
-		for _, t := range fstype {
-			if m.FSType == t {
-				return false, false // don't skip, keep going
-			}
+		if slices.Contains(fstype, m.FSType) {
+			return false, false // don't skip, keep going
 		}
 		return true, false // skip, keep going
 	}
