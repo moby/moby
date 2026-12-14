@@ -2036,10 +2036,11 @@ golang.org/x/crypto/ssh
 golang.org/x/crypto/ssh/internal/bcrypt_pbkdf
 # golang.org/x/crypto/openpgp v0.1.0-deprecated
 ## explicit; go 1.26.0
-# golang.org/x/mod v0.43.0
+# golang.org/x/mod v0.44.0
 ## explicit; go 1.26.0
 golang.org/x/mod/semver
 golang.org/x/mod/sumdb/note
+golang.org/x/mod/sumdb/tlog
 # golang.org/x/net v0.64.0
 ## explicit; go 1.26.0
 golang.org/x/net/bpf
