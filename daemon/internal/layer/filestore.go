@@ -327,7 +327,10 @@ func (fms *fileMetadataStore) getOrphan() ([]roLayer, error) {
 			nameSplit := strings.Split(fi.Name(), "-")
 			dgst := digest.NewDigestFromEncoded(algorithm, nameSplit[0])
 			if err := dgst.Validate(); err != nil {
-				log.G(context.TODO()).WithError(err).WithField("digest", string(algorithm)+":"+nameSplit[0]).Debug("ignoring invalid digest")
+				log.G(context.TODO()).WithFields(log.Fields{
+					"error":  err,
+					"digest": dgst,
+				}).Debug("ignoring invalid digest")
 				continue
 			}
 
@@ -335,21 +338,27 @@ func (fms *fileMetadataStore) getOrphan() ([]roLayer, error) {
 			contentBytes, err := os.ReadFile(chainFile)
 			if err != nil {
 				if !os.IsNotExist(err) {
-					log.G(context.TODO()).WithError(err).WithField("digest", dgst).Error("failed to read cache ID")
+					log.G(context.TODO()).WithFields(log.Fields{
+						"error":  err,
+						"digest": dgst,
+						"file":   chainFile,
+					}).Error("failed to read cache ID")
 				}
 				continue
 			}
 			cacheID := strings.TrimSpace(string(contentBytes))
 			if cacheID == "" {
-				log.G(context.TODO()).Error("invalid cache ID")
+				log.G(context.TODO()).WithFields(log.Fields{
+					"digest": dgst,
+					"file":   chainFile,
+				}).Error("empty cache ID")
 				continue
 			}
 
-			l := &roLayer{
+			orphanLayers = append(orphanLayers, roLayer{
 				chainID: dgst,
 				cacheID: cacheID,
-			}
-			orphanLayers = append(orphanLayers, *l)
+			})
 		}
 	}
 
@@ -371,7 +380,11 @@ func (fms *fileMetadataStore) List() ([]ChainID, []string, error) {
 			if fi.IsDir() && fi.Name() != "mounts" {
 				dgst := digest.NewDigestFromEncoded(algorithm, fi.Name())
 				if err := dgst.Validate(); err != nil {
-					log.G(context.TODO()).Debugf("Ignoring invalid digest %s:%s", algorithm, fi.Name())
+					log.G(context.TODO()).WithFields(log.Fields{
+						"error":  err,
+						"digest": dgst,
+						"dir":    filepath.Join(fms.root, string(algorithm), fi.Name()),
+					}).Debug("ignoring invalid digest")
 				} else {
 					ids = append(ids, dgst)
 				}
@@ -415,19 +428,24 @@ func (fms *fileMetadataStore) Remove(layer ChainID, cache string) error {
 		chainFile := filepath.Join(dir, "cache-id")
 		contentBytes, err := os.ReadFile(chainFile)
 		if err != nil {
-			log.G(context.TODO()).WithError(err).WithField("file", chainFile).Error("cannot get cache ID")
+			log.G(context.TODO()).WithFields(log.Fields{
+				"error": err,
+				"file":  chainFile,
+			}).Error("failed to read cache ID")
 			continue
 		}
 		cacheID := strings.TrimSpace(string(contentBytes))
 		if cacheID != cache {
 			continue
 		}
-		log.G(context.TODO()).Debugf("Removing folder: %s", dir)
-		err = os.RemoveAll(dir)
-		if err != nil && !os.IsNotExist(err) {
-			log.G(context.TODO()).WithError(err).WithField("name", f.Name()).Error("cannot remove layer")
+		if err := os.RemoveAll(dir); err != nil {
+			log.G(context.TODO()).WithFields(log.Fields{
+				"error": err,
+				"dir":   dir,
+			}).Error("failed to remove layer directory")
 			continue
 		}
+		log.G(context.TODO()).WithField("dir", dir).Debug("removed layer directory")
 	}
 	return nil
 }
