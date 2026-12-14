@@ -13,6 +13,7 @@ import (
 
 	"github.com/moby/moby/v2/daemon/internal/stringid"
 	"github.com/opencontainers/go-digest"
+	"gotest.tools/v3/assert"
 )
 
 func randomLayerID(seed int64) ChainID {
@@ -135,28 +136,80 @@ func TestGetOrphan(t *testing.T) {
 	}
 }
 
-func TestIsValidID(t *testing.T) {
+func TestParseID(t *testing.T) {
+	const validID = "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+
 	testCases := []struct {
 		name     string
 		id       string
-		expected bool
+		expected string
+		expErr   string
 	}{
-		{"Valid 64-char hexadecimal", "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef", true},
-		{"Valid 64-char hexadecimal with -init suffix", "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef-init", true},
-		{"Invalid: too short", "1234567890abcdef", false},
-		{"Invalid: too long", "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef00", false},
-		{"Invalid: contains uppercase letter", "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdeF", false},
-		{"Invalid: contains non-hexadecimal character", "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdeg", false},
-		{"Invalid: empty string", "", false},
-		{"Invalid: only -init suffix", "-init", false},
+		{
+			name:     "valid hexadecimal",
+			id:       validID,
+			expected: validID,
+		},
+		{
+			name:     "valid with init suffix",
+			id:       validID + "-init",
+			expected: validID + "-init",
+		},
+		{
+			name:     "surrounding whitespace",
+			id:       " \t" + validID + "\r\n",
+			expected: validID,
+		},
+		{
+			name:     "init suffix with surrounding whitespace",
+			id:       " \t" + validID + "-init\r\n",
+			expected: validID + "-init",
+		},
+		{
+			name:   "too short",
+			id:     "1234567890abcdef",
+			expErr: "invalid ID length: expected 64 hexadecimal characters, got 16",
+		},
+		{
+			name:   "too long",
+			id:     validID + "00",
+			expErr: "invalid ID length: expected 64 hexadecimal characters, got 66",
+		},
+		{
+			name:   "uppercase character",
+			id:     validID[:63] + "F",
+			expErr: "invalid hexadecimal character 'F' in ID",
+		},
+		{
+			name:   "non-hexadecimal character",
+			id:     validID[:63] + "g",
+			expErr: "invalid hexadecimal character 'g' in ID",
+		},
+		{
+			name:   "empty string",
+			expErr: "invalid ID length: expected 64 hexadecimal characters, got 0",
+		},
+		{
+			name:   "whitespace only",
+			id:     " \t\r\n",
+			expErr: "invalid ID length: expected 64 hexadecimal characters, got 0",
+		},
+		{
+			name:   "only init suffix",
+			id:     "-init",
+			expErr: "invalid ID length: expected 64 hexadecimal characters, got 0",
+		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			result := isValidID(tc.id)
-			if result != tc.expected {
-				t.Errorf("isValidID(%q): got %v, want %v", tc.id, result, tc.expected)
+			id, err := parseID([]byte(tc.id))
+			if tc.expErr != "" {
+				assert.Error(t, err, tc.expErr)
+			} else {
+				assert.NilError(t, err)
 			}
+			assert.Equal(t, id, tc.expected)
 		})
 	}
 }

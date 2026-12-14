@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -263,12 +264,11 @@ func (fms *fileMetadataStore) GetMountID(mount string) (string, error) {
 		return "", err
 	}
 
-	content := strings.TrimSpace(string(contentBytes))
-	if !isValidID(content) {
-		return "", &os.PathError{Op: "validate", Path: filename, Err: errors.New("invalid mount ID")}
+	id, err := parseID(contentBytes)
+	if err != nil {
+		return "", &os.PathError{Op: "parse", Path: filename, Err: fmt.Errorf("invalid mount ID: %w", err)}
 	}
-
-	return content, nil
+	return id, nil
 }
 
 func (fms *fileMetadataStore) GetInitID(mount string) (string, error) {
@@ -281,12 +281,11 @@ func (fms *fileMetadataStore) GetInitID(mount string) (string, error) {
 		return "", err
 	}
 
-	content := strings.TrimSpace(string(contentBytes))
-	if !isValidID(content) {
-		return "", &os.PathError{Op: "validate", Path: filename, Err: errors.New("invalid init ID")}
+	id, err := parseID(contentBytes)
+	if err != nil {
+		return "", &os.PathError{Op: "parse", Path: filename, Err: fmt.Errorf("invalid init ID: %w", err)}
 	}
-
-	return content, nil
+	return id, nil
 }
 
 func (fms *fileMetadataStore) GetMountParent(mount string) (ChainID, error) {
@@ -454,17 +453,19 @@ func (fms *fileMetadataStore) RemoveMount(mount string) error {
 	return os.RemoveAll(fms.getMountDirectory(mount))
 }
 
-// isValidID checks if mount/init id is valid. It is similar to
-// regexp.MustCompile(`^[a-f0-9]{64}(-init)?$`).MatchString(id).
-func isValidID(id string) bool {
-	id = strings.TrimSuffix(id, "-init")
-	if len(id) != 64 {
-		return false
+// parseID parses a mount or init ID, ignoring surrounding whitespace.
+// A valid ID consists of 64 lowercase hexadecimal characters,
+// optionally followed by "-init".
+func parseID(content []byte) (string, error) {
+	id := strings.TrimSpace(string(content))
+	value := strings.TrimSuffix(id, "-init")
+	if len(value) != 64 {
+		return "", errors.Errorf("invalid ID length: expected 64 hexadecimal characters, got %d", len(value))
 	}
-	for _, c := range id {
+	for _, c := range value {
 		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
+			return "", errors.Errorf("invalid hexadecimal character %q in ID", c)
 		}
 	}
-	return true
+	return id, nil
 }
