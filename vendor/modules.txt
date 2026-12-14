@@ -1360,6 +1360,7 @@ github.com/moby/moby/extpoints/daemonconfig/v0
 github.com/moby/moby/extpoints/daemonconfig/v0/protogen
 github.com/moby/moby/extpoints/jobs/api/v0
 github.com/moby/moby/extpoints/jobs/api/v0/protogen
+github.com/moby/moby/extpoints/otel/collector/trace/v0
 github.com/moby/moby/extpoints/servicegrpc/v0
 github.com/moby/moby/extpoints/servicenamegenerator/v0
 github.com/moby/moby/extpoints/servicenamegenerator/v0/protogen
