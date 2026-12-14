@@ -1,7 +1,7 @@
 name: vm
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   # Cancel stale PR runs without interrupting push, tag, scheduled, or
   # manually dispatched validation.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -10,6 +10,8 @@ permissions:
   contents: read
 
 on:
+  schedule:
+    - cron: '17 4 * * *'
   workflow_dispatch:
   push:
     branches:
@@ -25,6 +27,7 @@ jobs:
     uses: ./.github/workflows/.dco.yml
 
   vm:
+    if: ${{ github.event_name != 'schedule' }}
     needs:
       - validate-dco
     uses: ./.github/workflows/.vm.yml
@@ -35,13 +38,24 @@ jobs:
           # EL 8 is used for running the tests with cgroup v1.
           # Do not upgrade this to EL 9 until formally deprecating the cgroup v1 support.
           - template: template:almalinux-8
-          # openSUSE Tumbleweed is a rolling release, and provides coverage for
-          # a recent kernel and SELinux in enforcing mode
-          - template: template:experimental/opensuse-tumbleweed
     with:
       template: ${{ matrix.template }}
       # To minimize CI time the whole test suite takes, focus on a subset of
       # integration packages that currently contain cgroup-v1/v2 specific
       # coverage (cgroup namespaces, cgroup driver/systemd, and resource
       # update verification via /sys/fs/cgroup paths) and networking.
-      integration_dir: ./integration/container ./integration/build ./integration/system ./integration/network ./integration/networking
+      integration_dir: &integration-dir ./integration/container ./integration/build ./integration/system ./integration/network ./integration/networking
+
+  # Exercise a recent kernel and enforcing SELinux nightly. Keep coverage
+  # on release branches, which don't receive scheduled runs.
+  tumbleweed:
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref_name != github.event.repository.default_branch)
+    needs:
+      - validate-dco
+    uses: ./.github/workflows/.vm.yml
+    with:
+      template: template:experimental/opensuse-tumbleweed
+      integration_dir: *integration-dir
