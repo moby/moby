@@ -804,7 +804,11 @@ func (d *Driver) importLayer(id string, layerData io.Reader, parentLayerPaths []
 			return 0, fmt.Errorf("re-exec error: %v: output: %s", err, output)
 		}
 
-		return strconv.ParseInt(output.String(), 10, 64)
+		layerSize, err := strconv.ParseInt(output.String(), 10, 64)
+		if err != nil {
+			return 0, fmt.Errorf("invalid layer size returned by re-exec: %w", err)
+		}
+		return layerSize, nil
 	}
 	return writeLayer(layerData, d.info.HomeDir, id, parentLayerPaths...)
 }
