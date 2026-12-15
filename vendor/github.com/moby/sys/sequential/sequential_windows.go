@@ -3,11 +3,11 @@
 package sequential
 
 import (
+	"errors"
+	"math/rand/v2"
 	"os"
-	"path/filepath"
 	"strconv"
-	"sync"
-	"time"
+	"strings"
 )
 
 // Create is a copy of [os.Create], modified to use sequential file access.
@@ -40,26 +40,12 @@ func OpenFile(name string, flag int, perm os.FileMode) (*os.File, error) {
 	return openFileSequential(name, flag, perm)
 }
 
-// Helpers for CreateTemp
-var (
-	rand   uint32
-	randmu sync.Mutex
-)
+// Code below is based on os.CreateTemp in Go stdlib;
+// https://github.com/golang/go/blob/go1.27.4/src/os/tempfile.go#L22-L76
 
-func reseed() uint32 {
-	return uint32(time.Now().UnixNano() + int64(os.Getpid()))
-}
-
-func nextSuffix() string {
-	randmu.Lock()
-	r := rand
-	if r == 0 {
-		r = reseed()
-	}
-	r = r*1664525 + 1013904223 // constants from Numerical Recipes
-	rand = r
-	randmu.Unlock()
-	return strconv.Itoa(int(1e9 + r%1e9))[1:]
+// nextRandom returns a random suffix for temporary file names.
+func nextRandom() string {
+	return strconv.FormatUint(uint64(rand.Uint32()), 10)
 }
 
 // CreateTemp is a copy of [os.CreateTemp], modified to use sequential file access.
@@ -68,24 +54,52 @@ func nextSuffix() string {
 // documentation] for details on sequential file access.
 //
 // [Win32 API documentation]: https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilea#FILE_FLAG_SEQUENTIAL_SCAN
-func CreateTemp(dir, prefix string) (f *os.File, err error) {
+func CreateTemp(dir, pattern string) (*os.File, error) {
 	if dir == "" {
 		dir = os.TempDir()
 	}
 
-	nconflict := 0
-	for range 10000 {
-		name := filepath.Join(dir, prefix+nextSuffix())
-		f, err = openFileSequential(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
-		if os.IsExist(err) {
-			if nconflict++; nconflict > 10 {
-				randmu.Lock()
-				rand = reseed()
-				randmu.Unlock()
-			}
-			continue
-		}
-		break
+	prefix, suffix, err := prefixAndSuffix(pattern)
+	if err != nil {
+		return nil, &os.PathError{Op: "createtemp", Path: pattern, Err: err}
 	}
-	return
+	prefix = joinPath(dir, prefix)
+
+	try := 0
+	for {
+		name := prefix + nextRandom() + suffix
+		f, err := openFileSequential(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+		if os.IsExist(err) {
+			if try++; try < 10000 {
+				continue
+			}
+			return nil, &os.PathError{Op: "createtemp", Path: prefix + "*" + suffix, Err: os.ErrExist}
+		}
+		return f, err
+	}
+}
+
+var errPatternHasSeparator = errors.New("pattern contains path separator")
+
+// prefixAndSuffix splits pattern by the last wildcard "*", if applicable,
+// returning prefix as the part before "*" and suffix as the part after "*".
+func prefixAndSuffix(pattern string) (prefix, suffix string, err error) {
+	for i := 0; i < len(pattern); i++ {
+		if os.IsPathSeparator(pattern[i]) {
+			return "", "", errPatternHasSeparator
+		}
+	}
+	if pos := strings.LastIndexByte(pattern, '*'); pos != -1 {
+		prefix, suffix = pattern[:pos], pattern[pos+1:]
+	} else {
+		prefix = pattern
+	}
+	return prefix, suffix, nil
+}
+
+func joinPath(dir, name string) string {
+	if len(dir) > 0 && os.IsPathSeparator(dir[len(dir)-1]) {
+		return dir + name
+	}
+	return dir + string(os.PathSeparator) + name
 }
