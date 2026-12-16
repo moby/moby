@@ -174,6 +174,24 @@ func TestCreateServiceConflict(t *testing.T) {
 	assert.ErrorContains(t, err, "service "+serviceName+" already exists")
 }
 
+// TestCreateServiceNetworkNotFound verifies that creating a service
+// referencing a nonexistent network returns a NotFound error.
+// Regression test for https://github.com/moby/moby/pull/54458.
+func TestCreateServiceNetworkNotFound(t *testing.T) {
+	skip.If(t, testEnv.DaemonInfo.OSType == "windows")
+	ctx := setupTest(t)
+
+	d := swarm.NewSwarm(ctx, t, testEnv)
+	defer d.Stop(t)
+	apiClient := d.NewClientT(t)
+
+	_, err := apiClient.ServiceCreate(ctx, client.ServiceCreateOptions{
+		Spec: swarm.CreateServiceSpec(t, swarm.ServiceWithNetwork("nonexistent")),
+	})
+	assert.Check(t, is.ErrorType(err, cerrdefs.IsNotFound))
+	assert.ErrorContains(t, err, "network nonexistent not found")
+}
+
 func TestCreateServiceMaxReplicas(t *testing.T) {
 	ctx := setupTest(t)
 
