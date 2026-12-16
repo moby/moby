@@ -50,13 +50,9 @@ func (mj *JSONLogs) MarshalJSONBuf(buf *bytes.Buffer) error {
 		buf.WriteString(`,`)
 	}
 
-	created, err := fastTimeMarshalJSON(mj.Created)
-	if err != nil {
+	if err := appendTimeField(buf, mj.Created); err != nil {
 		return err
 	}
-
-	buf.WriteString(`"time":`)
-	buf.WriteString(created)
 	buf.WriteString(`}`)
 	return nil
 }
