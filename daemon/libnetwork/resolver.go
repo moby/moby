@@ -512,6 +512,10 @@ func (r *Resolver) forwardExtDNS(ctx context.Context, proto string, remoteAddr n
 	ctx, span := otel.Tracer("").Start(ctx, "resolver.forwardExtDNS")
 	defer span.End()
 
+	// EDNS options are hop-by-hop (RFC 6891, section 6.1.1). Don't relay the
+	// client's DNS cookie to the external DNS server.
+	removeEDNSCookie(query)
+
 	proxyDNS := r.proxyDNS.Load()
 	for _, extDNS := range r.extDNS(netiputil.AddrPortFromNet(remoteAddr)) {
 		if extDNS.IPStr == "" {
@@ -572,6 +576,11 @@ func (r *Resolver) forwardExtDNS(ctx context.Context, proto string, remoteAddr n
 		if len(resp.Answer) == 0 {
 			r.log(ctx).Debugf("[resolver] external DNS %s:%s returned response with no answers:\n%s", proto, extDNS.IPStr, resp)
 		}
+		// Don't relay the external DNS server's cookie to the client either.
+		// Answers for container names have no cookie, so a client that
+		// tracks cookie support per server (such as c-ares) would drop them
+		// as possibly spoofed after receiving a forwarded cookie.
+		removeEDNSCookie(resp)
 		resp.Compress = true
 		span.AddEvent("response from upstream server")
 		return resp
@@ -579,6 +588,22 @@ func (r *Resolver) forwardExtDNS(ctx context.Context, proto string, remoteAddr n
 
 	span.AddEvent("no response from upstream servers")
 	return nil
+}
+
+// removeEDNSCookie removes the DNS Cookie option (RFC 7873) from the OPT
+// record of msg, if it has one. The OPT record itself is kept.
+func removeEDNSCookie(msg *dns.Msg) {
+	opt := msg.IsEdns0()
+	if opt == nil {
+		return
+	}
+	options := opt.Option[:0]
+	for _, o := range opt.Option {
+		if o.Option() != dns.EDNS0COOKIE {
+			options = append(options, o)
+		}
+	}
+	opt.Option = options
 }
 
 func (r *Resolver) extDNS(remoteAddr netip.AddrPort) []extDNSEntry {

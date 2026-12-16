@@ -331,6 +331,84 @@ func TestProxyNXDOMAIN(t *testing.T) {
 	assert.Equal(t, resp.Ns[0].String(), mockSOA.String())
 }
 
+// Regression test for https://github.com/moby/moby/issues/54460
+func TestProxyRemovesEDNSCookie(t *testing.T) {
+	const (
+		clientCookie = "0123456789abcdef"
+		serverCookie = "fedcba9876543210"
+	)
+	hasCookie := func(msg *dns.Msg) bool {
+		if opt := msg.IsEdns0(); opt != nil {
+			for _, o := range opt.Option {
+				if o.Option() == dns.EDNS0COOKIE {
+					return true
+				}
+			}
+		}
+		return false
+	}
+
+	var upstreamGotCookie atomic.Bool
+	serveStarted := make(chan struct{})
+	srv := &dns.Server{
+		Net:  "udp",
+		Addr: "127.0.0.1:0",
+		Handler: dns.HandlerFunc(func(w dns.ResponseWriter, r *dns.Msg) {
+			upstreamGotCookie.Store(hasCookie(r))
+			msg := new(dns.Msg).SetReply(r)
+			msg.Answer = append(msg.Answer, &dns.A{
+				Hdr: dns.RR_Header{Name: r.Question[0].Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+				A:   net.IPv4(192, 0, 2, 1),
+			})
+			msg.SetEdns0(dns.DefaultMsgSize, false)
+			opt := msg.IsEdns0()
+			opt.Option = append(opt.Option, &dns.EDNS0_COOKIE{Code: dns.EDNS0COOKIE, Cookie: clientCookie + serverCookie})
+			w.WriteMsg(msg)
+		}),
+		NotifyStartedFunc: func() { close(serveStarted) },
+	}
+	serveDone := make(chan error, 1)
+	go func() {
+		defer close(serveDone)
+		serveDone <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-serveDone:
+		t.Fatal(err)
+	case <-serveStarted:
+	}
+
+	defer func() {
+		if err := srv.Shutdown(); err != nil {
+			t.Error(err)
+		}
+		<-serveDone
+	}()
+
+	srvAddr := srv.PacketConn.LocalAddr().(*net.UDPAddr)
+	rsv := NewResolver("", true, noopDNSBackend{})
+	rsv.SetExtServers([]extDNSEntry{
+		{IPStr: srvAddr.IP.String(), port: uint16(srvAddr.Port), HostLoopback: true},
+	})
+	rsv.logger = testLogger(t)
+
+	w := &tstwriter{network: srvAddr.Network()}
+	q := new(dns.Msg).SetQuestion("example.net.", dns.TypeA)
+	q.SetEdns0(dns.DefaultMsgSize, false)
+	opt := q.IsEdns0()
+	opt.Option = append(opt.Option, &dns.EDNS0_COOKIE{Code: dns.EDNS0COOKIE, Cookie: clientCookie})
+	rsv.serveDNS(w, q)
+	resp := w.GetResponse()
+	checkNonNullResponse(t, resp)
+	t.Log("Response:\n" + resp.String())
+	checkDNSResponseCode(t, resp, dns.RcodeSuccess)
+	assert.Assert(t, is.Len(resp.Answer, 1))
+	assert.Check(t, !upstreamGotCookie.Load(), "client cookie was forwarded to the external DNS server")
+	assert.Check(t, resp.IsEdns0() != nil, "OPT record was removed from the response")
+	assert.Check(t, !hasCookie(resp), "external DNS server cookie was forwarded to the client")
+}
+
 type ptrDNSBackend struct {
 	noopDNSBackend
 	zone map[string]string
