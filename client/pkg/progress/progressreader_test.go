@@ -6,71 +6,61 @@ import (
 	"testing"
 
 	"github.com/moby/moby/client/pkg/progress"
+	"gotest.tools/v3/assert"
 )
 
+type progressOutput []progress.Progress
+
+func (out *progressOutput) WriteProgress(p progress.Progress) error {
+	*out = append(*out, p)
+	return nil
+}
+
+// TestOutputOnPrematureClose verifies that closing a partially consumed
+// progress reader reports completion.
 func TestOutputOnPrematureClose(t *testing.T) {
 	content := []byte("TESTING")
 	reader := io.NopCloser(bytes.NewReader(content))
-	progressChan := make(chan progress.Progress, 10)
 
-	pr := progress.NewProgressReader(reader, progress.ChanOutput(progressChan), int64(len(content)), "Test", "Read") //nolint:staticcheck // ChanOutput is deprecated
+	var out progressOutput
+	pr := progress.NewProgressReader(reader, &out, int64(len(content)), "Test", "Read")
+	t.Cleanup(func() { _ = pr.Close() })
 
 	part := make([]byte, 4)
 	_, err := io.ReadFull(pr, part)
-	if err != nil {
-		pr.Close()
-		t.Fatal(err)
-	}
+	assert.NilError(t, err)
 
-drainLoop:
-	for {
-		select {
-		case <-progressChan:
-		default:
-			break drainLoop
-		}
-	}
+	// Discard progress updates produced while reading.
+	out = nil
 
-	pr.Close()
-
-	select {
-	case <-progressChan:
-	default:
-		t.Fatalf("Expected some output when closing prematurely")
-	}
+	assert.NilError(t, pr.Close())
+	assert.DeepEqual(t, out, progressOutput{
+		{
+			ID:      "Test",
+			Action:  "Read",
+			Current: int64(len(content)),
+			Total:   int64(len(content)),
+		},
+	})
 }
 
+// TestCompleteSilently verifies that closing a fully consumed progress
+// reader does not produce an additional progress update.
 func TestCompleteSilently(t *testing.T) {
 	content := []byte("TESTING")
 	reader := io.NopCloser(bytes.NewReader(content))
-	progressChan := make(chan progress.Progress, 10)
 
-	pr := progress.NewProgressReader(reader, progress.ChanOutput(progressChan), int64(len(content)), "Test", "Read") //nolint:staticcheck // ChanOutput is deprecated
+	var out progressOutput
+	pr := progress.NewProgressReader(reader, &out, int64(len(content)), "Test", "Read")
+	t.Cleanup(func() { _ = pr.Close() })
 
-	out, err := io.ReadAll(pr)
-	if err != nil {
-		pr.Close()
-		t.Fatal(err)
-	}
-	if string(out) != "TESTING" {
-		pr.Close()
-		t.Fatalf("Unexpected output %q from reader", string(out))
-	}
+	data, err := io.ReadAll(pr)
+	assert.NilError(t, err)
+	assert.DeepEqual(t, data, content)
 
-drainLoop:
-	for {
-		select {
-		case <-progressChan:
-		default:
-			break drainLoop
-		}
-	}
+	// Discard progress updates produced while reading.
+	out = nil
 
-	pr.Close()
-
-	select {
-	case <-progressChan:
-		t.Fatalf("Should have closed silently when read is complete")
-	default:
-	}
+	assert.NilError(t, pr.Close())
+	assert.Equal(t, len(out), 0)
 }
