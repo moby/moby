@@ -42,6 +42,7 @@ import (
 	"github.com/moby/moby/v2/errdefs"
 	"github.com/moby/moby/v2/pkg/sysinfo"
 	"github.com/moby/sys/mount"
+	"github.com/moby/sys/mountinfo"
 	"github.com/moby/sys/user"
 	"github.com/opencontainers/runtime-spec/specs-go"
 	"github.com/opencontainers/selinux/go-selinux"
@@ -1479,7 +1480,7 @@ func canAccess(path string, uid, gid int) bool {
 }
 
 func setupDaemonRootPropagation(cfg *config.Config) error {
-	rootParentMount, mountOptions, err := getSourceMount(cfg.Root)
+	rootParentMount, err := mountinfo.MountOf(cfg.Root)
 	if err != nil {
 		return errors.Wrap(err, "error getting daemon root's parent mount")
 	}
@@ -1495,7 +1496,7 @@ func setupDaemonRootPropagation(cfg *config.Config) error {
 		}
 	}()
 
-	if hasMountInfoOption(mountOptions, sharedPropagationOption, slavePropagationOption) {
+	if isSharedOrSlave(rootParentMount) {
 		cleanupOldFile = true
 		return nil
 	}
@@ -1506,7 +1507,7 @@ func setupDaemonRootPropagation(cfg *config.Config) error {
 
 	// check the case where this may have already been a mount to itself.
 	// If so then the daemon only performed a remount and should not try to unmount this later.
-	if rootParentMount == cfg.Root {
+	if rootParentMount.Mountpoint == cfg.Root {
 		cleanupOldFile = true
 		return nil
 	}

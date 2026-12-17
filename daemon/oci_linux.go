@@ -383,77 +383,39 @@ func specMapping(s []user.IDMap) []specs.LinuxIDMapping {
 	return ids
 }
 
-// Get the source mount point of directory passed in as argument. Also return
-// optional fields.
-func getSourceMount(source string) (string, string, error) {
-	// Ensure any symlinks are resolved.
-	sourcePath, err := filepath.EvalSymlinks(source)
-	if err != nil {
-		return "", "", err
-	}
-
-	mi, err := mountinfo.GetMounts(mountinfo.ParentsFilter(sourcePath))
-	if err != nil {
-		return "", "", err
-	}
-	if len(mi) < 1 {
-		return "", "", fmt.Errorf("Can't find mount point of %s", source)
-	}
-
-	// find the longest mount point, preferring later entries when there are
-	// multiple mounts at the same path (e.g., with different propagation settings)
-	var idx, maxlen int
-	for i := range mi {
-		if len(mi[i].Mountpoint) >= maxlen {
-			maxlen = len(mi[i].Mountpoint)
-			idx = i
-		}
-	}
-	return mi[idx].Mountpoint, mi[idx].Optional, nil
-}
-
-const (
-	sharedPropagationOption = "shared:"
-	slavePropagationOption  = "master:"
-)
-
-// hasMountInfoOption checks if any of the passed any of the given option values
-// are set in the passed in option string.
-func hasMountInfoOption(opts string, vals ...string) bool {
-	for opt := range strings.SplitSeq(opts, " ") {
-		for _, val := range vals {
-			if strings.HasPrefix(opt, val) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // Ensure mount point on which path is mounted, is shared.
 func ensureShared(path string) error {
-	sourceMount, optionalOpts, err := getSourceMount(path)
+	mi, err := mountinfo.MountOf(path)
 	if err != nil {
 		return err
 	}
 	// Make sure source mount point is shared.
-	if !hasMountInfoOption(optionalOpts, sharedPropagationOption) {
-		return errors.Errorf("path %s is mounted on %s but it is not a shared mount", path, sourceMount)
+	if _, shared := mi.PeerGroup(); !shared {
+		return errors.Errorf("path %s is mounted on %s but it is not a shared mount", path, mi.Mountpoint)
 	}
 	return nil
 }
 
 // Ensure mount point on which path is mounted, is either shared or slave.
 func ensureSharedOrSlave(path string) error {
-	sourceMount, optionalOpts, err := getSourceMount(path)
+	mi, err := mountinfo.MountOf(path)
 	if err != nil {
 		return err
 	}
 
-	if !hasMountInfoOption(optionalOpts, sharedPropagationOption, slavePropagationOption) {
-		return errors.Errorf("path %s is mounted on %s but it is not a shared or slave mount", path, sourceMount)
+	if !isSharedOrSlave(mi) {
+		return errors.Errorf("path %s is mounted on %s but it is not a shared or slave mount", path, mi.Mountpoint)
 	}
 	return nil
+}
+
+// isSharedOrSlave checks if mount propagation of mi is shared or slave.
+func isSharedOrSlave(mi *mountinfo.Info) bool {
+	if _, shared := mi.PeerGroup(); shared {
+		return true
+	}
+	_, slave := mi.Master()
+	return slave
 }
 
 var (

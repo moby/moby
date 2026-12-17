@@ -83,13 +83,22 @@ func (daemon *Daemon) cleanupMounts(cfg *config.Config) error {
 		return err
 	}
 
-	info, err := mountinfo.GetMounts(mountinfo.SingleEntryFilter(daemon.root))
-	if err != nil {
-		return errors.Wrap(err, "error reading mount table for cleanup")
+	if daemon.root == "" {
+		// Not initialized (yet), nothing to clean up.
+		return nil
 	}
 
-	if len(info) < 1 {
-		// no mount found, we're done here
+	info, err := mountinfo.MountOf(daemon.root)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			// No daemon root, so nothing is mounted on it.
+			return nil
+		}
+		return errors.Wrap(err, "error reading mount info for cleanup")
+	}
+
+	if info.Mountpoint != daemon.root {
+		// daemon root is not a mount point, we're done here
 		return nil
 	}
 
@@ -98,7 +107,7 @@ func (daemon *Daemon) cleanupMounts(cfg *config.Config) error {
 	//   `mount --bind /daemon/root /daemon/root && mount --make-shared /daemon/root`
 	// This is only done when the daemon is started up and `/daemon/root` is not
 	// already on a shared mountpoint.
-	if !shouldUnmountRoot(daemon.root, info[0]) {
+	if !shouldUnmountRoot(daemon.root, info) {
 		return nil
 	}
 
@@ -136,7 +145,8 @@ func shouldUnmountRoot(root string, info *mountinfo.Info) bool {
 	if !strings.HasSuffix(root, info.Root) {
 		return false
 	}
-	return hasMountInfoOption(info.Optional, sharedPropagationOption)
+	_, shared := info.PeerGroup()
+	return shared
 }
 
 // setupResolvConf sets the appropriate resolv.conf file if not specified
