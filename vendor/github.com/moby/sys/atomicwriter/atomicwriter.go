@@ -17,7 +17,10 @@ func validateDestination(fileName string) error {
 	if fileName == "" {
 		return errors.New("file name is empty")
 	}
-	if dir := filepath.Dir(fileName); dir != "" && dir != "." && dir != ".." {
+	if dir := parentDir(fileName); dir != "" && dir != "." && dir != ".." {
+		if err := validateParentComponents(dir); err != nil {
+			return fmt.Errorf("invalid output path: %w", err)
+		}
 		di, err := os.Stat(dir)
 		if err != nil {
 			return fmt.Errorf("invalid output path: %w", err)
@@ -31,7 +34,7 @@ func validateDestination(fileName string) error {
 	// which is used when completing the write and does not resolve symlinks.
 	fi, err := os.Lstat(fileName)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
 		return fmt.Errorf("failed to stat output path: %w", err)
@@ -40,7 +43,7 @@ func validateDestination(fileName string) error {
 	switch mode := fi.Mode(); {
 	case mode.IsRegular():
 		return nil // Regular file
-	case mode&os.ModeDir != 0:
+	case mode.IsDir():
 		return errors.New("cannot write to a directory")
 	case mode&os.ModeSymlink != 0:
 		return errors.New("cannot write to a symbolic link directly")
@@ -53,12 +56,6 @@ func validateDestination(fileName string) error {
 			return errors.New("cannot write to a character device file")
 		}
 		return errors.New("cannot write to a block device file")
-	case mode&os.ModeSetuid != 0:
-		return errors.New("cannot write to a setuid file")
-	case mode&os.ModeSetgid != 0:
-		return errors.New("cannot write to a setgid file")
-	case mode&os.ModeSticky != 0:
-		return errors.New("cannot write to a sticky bit file")
 	default:
 		return fmt.Errorf("unknown file mode: %[1]s (%#[1]o)", mode)
 	}
@@ -84,6 +81,16 @@ func New(filename string, perm os.FileMode) (io.WriteCloser, error) {
 		return nil, err
 	}
 
+	// Normalizing the path can change which file it refers to, particularly
+	// when symlinks and parent directory components are involved. Validate
+	// both paths to preserve rejection of invalid input paths and ensure
+	// that the actual replacement destination is also valid.
+	if abspath != filename {
+		if err := validateDestination(abspath); err != nil {
+			return nil, err
+		}
+	}
+
 	f, err := sequential.CreateTemp(filepath.Dir(abspath), ".tmp-"+filepath.Base(filename))
 	if err != nil {
 		return nil, err
@@ -107,15 +114,11 @@ func WriteFile(filename string, data []byte, perm os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	n, err := f.Write(data)
-	if err == nil && n < len(data) {
-		err = io.ErrShortWrite
-		f.(*atomicFileWriter).writeErr = err
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
 	}
-	if err1 := f.Close(); err == nil {
-		err = err1
-	}
-	return err
+	return f.Close()
 }
 
 type atomicFileWriter struct {
@@ -141,6 +144,12 @@ func (w *atomicFileWriter) Close() (retErr error) {
 			retErr = err
 		}
 	}()
+
+	// Discard the temporary file if nothing was written or write failed.
+	if w.writeErr != nil || !w.written {
+		return w.f.Close()
+	}
+
 	if err := w.f.Sync(); err != nil {
 		_ = w.f.Close()
 		return err
@@ -151,10 +160,7 @@ func (w *atomicFileWriter) Close() (retErr error) {
 	if err := os.Chmod(w.f.Name(), w.perm); err != nil {
 		return err
 	}
-	if w.writeErr == nil && w.written {
-		return os.Rename(w.f.Name(), w.fn)
-	}
-	return nil
+	return atomicwriterRename(w.f.Name(), w.fn)
 }
 
 // WriteSet is used to atomically write a set
@@ -187,14 +193,11 @@ func (ws *WriteSet) WriteFile(filename string, data []byte, perm os.FileMode) er
 	if err != nil {
 		return err
 	}
-	n, err := f.Write(data)
-	if err == nil && n < len(data) {
-		err = io.ErrShortWrite
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
 	}
-	if err1 := f.Close(); err == nil {
-		err = err1
-	}
-	return err
+	return f.Close()
 }
 
 type syncFileCloser struct {
