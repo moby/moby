@@ -584,6 +584,61 @@ func TestBuildWithEmptyDockerfile(t *testing.T) {
 	}
 }
 
+// TestBuildAddFileNotFound verifies that a build fails when the Dockerfile
+// ADDs a file that is not present in the build context, and that the error
+// names the missing file.
+//
+// Migrated from integration-cli, where the classic builder was asserted to
+// report "stat foo: file does not exist". That exact wording is specific to
+// the classic builder, so it is only asserted for that builder; for BuildKit
+// the test asserts that the build fails and that the error names the missing
+// file, without pinning BuildKit's exact phrasing.
+func TestBuildAddFileNotFound(t *testing.T) {
+	ctx := setupTest(t)
+
+	source := fakecontext.New(t, "",
+		fakecontext.WithDockerfile("FROM "+testEnv.PlatformDefaults.BaseImage+"\nADD foo /usr/local/bar\n"),
+		fakecontext.WithFile("bar", "hello"),
+	)
+	defer source.Close()
+
+	apiClient := testEnv.APIClient()
+
+	for _, tc := range []struct {
+		name        string
+		version     buildtypes.BuilderVersion
+		expectedErr string
+	}{
+		{
+			name:        "classic builder",
+			version:     buildtypes.BuilderV1,
+			expectedErr: "stat foo: file does not exist",
+		},
+		{
+			name:        "buildkit",
+			version:     buildtypes.BuilderBuildKit,
+			expectedErr: "foo",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			skip.If(t, tc.version == buildtypes.BuilderBuildKit && testEnv.DaemonInfo.OSType == "windows" && !testEnv.UsingSnapshotter(),
+				"Buildkit is not supported on Windows with graphdrivers")
+
+			resp, err := apiClient.ImageBuild(ctx, source.AsTarReader(t), client.ImageBuildOptions{
+				Version:     tc.version,
+				Remove:      true,
+				ForceRemove: true,
+				NoCache:     true,
+			})
+			if err == nil {
+				defer resp.Body.Close()
+				err = readBuildResponse(resp.Body, nil)
+			}
+			assert.Check(t, is.ErrorContains(err, tc.expectedErr))
+		})
+	}
+}
+
 // TestBuildExpectContinue verifies that a build context sent with an
 // "Expect: 100-continue" request header is read by the daemon. BuildKit starts
 // writing progress before it reads the build context from the request body,

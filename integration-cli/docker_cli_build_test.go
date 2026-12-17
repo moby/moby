@@ -2165,18 +2165,6 @@ func (s *DockerCLIBuildSuite) TestBuildEntrypointRunCleanup(c *testing.T) {
 	}
 }
 
-func (s *DockerCLIBuildSuite) TestBuildAddFileNotFound(c *testing.T) {
-	const name = "testbuildaddnotfound"
-
-	cli.Docker(cli.Args("build", "-t", name), build.WithBuildContext(c,
-		build.WithFile("Dockerfile", `FROM `+minimalBaseImage()+`
-        ADD foo /usr/local/bar`),
-		build.WithFile("bar", "hello"))).Assert(c, icmd.Expected{
-		ExitCode: 1,
-		Err:      "stat foo: file does not exist",
-	})
-}
-
 func (s *DockerCLIBuildSuite) TestBuildInheritance(c *testing.T) {
 	testRequires(c, DaemonIsLinux)
 	const name = "testbuildinheritance"
