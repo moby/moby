@@ -24,6 +24,13 @@ const (
 	stdWriterSizeIndex = 4
 
 	startingBufLen = 32*1024 + stdWriterPrefixLen + 1
+
+	// maxFrameSize is the largest frame size [StdCopy] accepts. Frames are
+	// written from a 32KiB copy buffer, which is the size startingBufLen is
+	// based on, so this leaves a wide margin while keeping the frame size,
+	// which is sent as a uint32, within the range of an int on 32-bit
+	// platforms.
+	maxFrameSize = 16 * 1024 * 1024
 )
 
 // StdCopy is a modified version of [io.Copy] to de-multiplex messages
@@ -43,7 +50,8 @@ const (
 // StdCopy it reads until it hits [io.EOF] on "multiplexedSource", after
 // which it returns a nil error. In other words: any error returned indicates
 // a real underlying error, which may be when an unknown [StdType] stream
-// is received.
+// is received, or when a frame header declares a size StdCopy does not
+// accept.
 //
 // The "written" return holds the total number of bytes written to "destOut"
 // and "destErr" combined.
@@ -95,7 +103,11 @@ func StdCopy(destOut, destErr io.Writer, multiplexedSource io.Reader) (written i
 		}
 
 		// Retrieve the size of the frame
-		frameSize = int(binary.BigEndian.Uint32(buf[stdWriterSizeIndex : stdWriterSizeIndex+4]))
+		size := binary.BigEndian.Uint32(buf[stdWriterSizeIndex : stdWriterSizeIndex+4])
+		if size > maxFrameSize {
+			return 0, fmt.Errorf("frame size %d exceeds maximum of %d bytes", size, maxFrameSize)
+		}
+		frameSize = int(size)
 
 		// Check if the buffer is big enough to read the frame.
 		// Extend it if necessary.
