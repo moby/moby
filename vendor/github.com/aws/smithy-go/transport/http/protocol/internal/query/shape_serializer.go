@@ -2,6 +2,7 @@ package query
 
 import (
 	"encoding/base64"
+	"fmt"
 	"math"
 	"math/big"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/aws/smithy-go"
 	"github.com/aws/smithy-go/document"
+	"github.com/aws/smithy-go/internal/bignum"
 	"github.com/aws/smithy-go/internal/serde"
 	smithytime "github.com/aws/smithy-go/time"
 	"github.com/aws/smithy-go/traits"
@@ -49,6 +51,10 @@ type ShapeSerializer struct {
 	values     url.Values
 	stack      serde.Stack[serCtx]
 	currPrefix string // runs as values are written e.g. for list
+
+	// err is the first error hit while writing a value. It does not stop
+	// further writes.
+	err error
 }
 
 type mapBufEntry struct {
@@ -117,10 +123,14 @@ func (s *ShapeSerializer) top() ctxKind {
 }
 
 func (s *ShapeSerializer) memberName(schema *smithy.Schema) string {
+	if schema.MemberName() == "" {
+		return ""
+	}
+
 	if s.opts.EC2Mode {
 		return ec2MemberName(schema)
 	}
-	if xn, ok := smithy.SchemaTrait[*traits.XMLName](schema); ok {
+	if xn, ok := smithy.SchemaDirectTrait[*traits.XMLName](schema); ok {
 		return xn.Name
 	}
 	return schema.MemberName()
@@ -345,6 +355,7 @@ func (s *ShapeSerializer) enterContainer(schema *smithy.Schema) string {
 		ctx := s.stack.Top()
 		ctx.listIndex++
 		s.currPrefix = s.currPrefix + "." + strconv.Itoa(ctx.listIndex)
+		return saved
 	}
 
 	s.appendMemberPrefix(schema)
@@ -363,7 +374,7 @@ func (s *ShapeSerializer) WriteList(schema *smithy.Schema) {
 		locName := "member"
 		if schema != nil {
 			if lm := schema.ListMember(); lm != nil {
-				if xn, ok := smithy.SchemaTrait[*traits.XMLName](lm); ok {
+				if xn, ok := smithy.SchemaDirectTrait[*traits.XMLName](lm); ok {
 					locName = xn.Name
 				}
 			}
@@ -405,12 +416,12 @@ func (s *ShapeSerializer) WriteMap(schema *smithy.Schema) {
 	keyLoc, valLoc := "key", "value"
 	if schema != nil {
 		if mk := schema.MapKey(); mk != nil {
-			if xn, ok := smithy.SchemaTrait[*traits.XMLName](mk); ok {
+			if xn, ok := smithy.SchemaDirectTrait[*traits.XMLName](mk); ok {
 				keyLoc = xn.Name
 			}
 		}
 		if mv := schema.MapValue(); mv != nil {
-			if xn, ok := smithy.SchemaTrait[*traits.XMLName](mv); ok {
+			if xn, ok := smithy.SchemaDirectTrait[*traits.XMLName](mv); ok {
 				valLoc = xn.Name
 			}
 		}
@@ -468,14 +479,49 @@ func (s *ShapeSerializer) CloseMap() {
 	s.currPrefix = ctx.prefix
 }
 
-// WriteBigInt is unimplemented.
-func (s *ShapeSerializer) WriteBigInt(_ *smithy.Schema, _ *big.Int) {
-	panic("query: BigInteger not supported")
+// SerializationError returns the first error hit while writing a value, such
+// as a number with too many digits. The value that failed is not written.
+func (s *ShapeSerializer) SerializationError() error {
+	return s.err
 }
 
-// WriteBigFloat is unimplemented.
-func (s *ShapeSerializer) WriteBigFloat(_ *smithy.Schema, _ *big.Float) {
-	panic("query: BigDecimal not supported")
+func (s *ShapeSerializer) setErr(err error) {
+	if s.err == nil {
+		s.err = err
+	}
+}
+
+// WriteBigInt implements [smithy.ShapeSerializer].
+//
+// Query protocols carry a bigInteger as its decimal text representation, the
+// same as integer and long.
+func (s *ShapeSerializer) WriteBigInt(schema *smithy.Schema, v *big.Int) {
+	if v == nil {
+		return
+	}
+	text, err := bignum.FormatInteger(v)
+	if err != nil {
+		s.setErr(fmt.Errorf("serialize bigInteger: %w", err))
+		return
+	}
+	s.writeValue(s.resolveKey(schema), string(text))
+}
+
+// WriteBigDecimal implements [smithy.ShapeSerializer].
+//
+// Query protocols carry a bigDecimal as its decimal text representation, the
+// same as float and double. The text keeps the scale of the value and uses
+// exponent notation where plain notation could not.
+func (s *ShapeSerializer) WriteBigDecimal(schema *smithy.Schema, v *smithy.BigDecimal) {
+	if v == nil {
+		return
+	}
+	text, err := bignum.FormatDecimal(*v)
+	if err != nil {
+		s.setErr(fmt.Errorf("serialize bigDecimal: %w", err))
+		return
+	}
+	s.writeValue(s.resolveKey(schema), string(text))
 }
 
 // WriteDocument is unimplemented.
@@ -494,7 +540,7 @@ func ec2MemberName(schema *smithy.Schema) string {
 	if t, ok := smithy.SchemaTrait[*traits.EC2QueryName](schema); ok {
 		return t.Name
 	}
-	if xn, ok := smithy.SchemaTrait[*traits.XMLName](schema); ok {
+	if xn, ok := smithy.SchemaDirectTrait[*traits.XMLName](schema); ok {
 		return capitalize(xn.Name)
 	}
 	return capitalize(schema.MemberName())
