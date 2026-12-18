@@ -352,6 +352,7 @@ func (m *Vertex) CloneVT() *Vertex {
 	r.Completed = (*timestamppb.Timestamp)((*timestamppb1.Timestamp)(m.Completed).CloneVT())
 	r.Error = m.Error
 	r.ProgressGroup = m.ProgressGroup.CloneVT()
+	r.Skipped = m.Skipped
 	if rhs := m.Inputs; rhs != nil {
 		tmpContainer := make([]string, len(rhs))
 		copy(tmpContainer, rhs)
@@ -1331,6 +1332,9 @@ func (this *Vertex) EqualVT(that *Vertex) bool {
 		return false
 	}
 	if !this.ProgressGroup.EqualVT(that.ProgressGroup) {
+		return false
+	}
+	if this.Skipped != that.Skipped {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -2798,6 +2802,16 @@ func (m *Vertex) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i -= len(m.unknownFields)
 		copy(dAtA[i:], m.unknownFields)
+	}
+	if m.Skipped {
+		i--
+		if m.Skipped {
+			dAtA[i] = 1
+		} else {
+			dAtA[i] = 0
+		}
+		i--
+		dAtA[i] = 0x48
 	}
 	if m.ProgressGroup != nil {
 		size, err := m.ProgressGroup.MarshalToSizedBufferVT(dAtA[:i])
@@ -4377,6 +4391,9 @@ func (m *Vertex) SizeVT() (n int) {
 	if m.ProgressGroup != nil {
 		l = m.ProgressGroup.SizeVT()
 		n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
+	}
+	if m.Skipped {
+		n += 2
 	}
 	n += len(m.unknownFields)
 	return n
@@ -7673,6 +7690,26 @@ func (m *Vertex) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 9:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Skipped", wireType)
+			}
+			var v int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				v |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			m.Skipped = bool(v != 0)
 		default:
 			iNdEx = preIndex
 			skippy, err := protohelpers.Skip(dAtA[iNdEx:])

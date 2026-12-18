@@ -102,7 +102,8 @@ func (s *StatusSummary) Update(st *client.SolveStatus) {
 		if !ok {
 			s.NumTotalSteps++
 		}
-		if vertex.Cached && state&statusFlagCached == 0 {
+		// skipped vertices are also cached for old clients
+		if vertex.Cached && !vertex.Skipped && state&statusFlagCached == 0 {
 			s.NumCachedSteps++
 			state |= statusFlagCached
 		}
@@ -821,14 +822,17 @@ func (h *Queue) Listen(ctx context.Context, req *controlapi.BuildHistoryRequest,
 		h.refs[req.Ref]++
 		defer func() {
 			h.mu.Lock()
+			defer h.mu.Unlock()
 			h.refs[req.Ref]--
-			if _, ok := h.deleted[req.Ref]; ok {
-				if h.refs[req.Ref] == 0 {
-					delete(h.refs, req.Ref)
-					h.delete(req.Ref)
+			if h.refs[req.Ref] > 0 {
+				return
+			}
+			delete(h.refs, req.Ref)
+			if _, pending := h.deleted[req.Ref]; pending {
+				if _, err := h.delete(req.Ref); err != nil {
+					bklog.G(ctx).WithError(err).Warnf("failed to delete history record %s", req.Ref)
 				}
 			}
-			h.mu.Unlock()
 		}()
 	}
 

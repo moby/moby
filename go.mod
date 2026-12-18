@@ -63,7 +63,7 @@ require (
 	github.com/miekg/dns v1.1.74
 	github.com/mistifyio/go-zfs/v4 v4.0.0
 	github.com/mitchellh/copystructure v1.2.0
-	github.com/moby/buildkit v0.35.2
+	github.com/moby/buildkit v0.35.0-rc1.0.20261218104708-d437e7edf323
 	github.com/moby/docker-image-spec v1.3.1
 	github.com/moby/extensions v0.0.0-20261120190433-fb779cf107cd
 	github.com/moby/go-archive v0.3.3
@@ -99,7 +99,7 @@ require (
 	github.com/sirupsen/logrus v1.10.2
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
-	github.com/tonistiigi/fsutil v0.0.0-20261209151937-4358837182c7
+	github.com/tonistiigi/fsutil v0.0.0-20261211084129-5fbfb202d4e0
 	github.com/tonistiigi/go-archvariant v1.0.0
 	github.com/vbatts/tar-split v0.12.5
 	github.com/vishvananda/netlink v1.3.1
@@ -160,7 +160,7 @@ require (
 	github.com/cilium/ebpf v0.22.0 // indirect
 	github.com/cloudflare/circl v1.6.3 // indirect
 	github.com/container-storage-interface/spec v1.10.0 // indirect
-	github.com/containerd/accelerated-container-image v1.3.0 // indirect
+	github.com/containerd/accelerated-container-image v1.4.5 // indirect
 	github.com/containerd/console v1.0.5 // indirect
 	github.com/containerd/go-cni v1.1.14 // indirect
 	github.com/containerd/go-runc v1.2.1 // indirect

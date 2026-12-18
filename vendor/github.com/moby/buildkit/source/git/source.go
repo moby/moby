@@ -874,6 +874,9 @@ func (gs *gitSourceHandler) remoteFetch(ctx context.Context, jobCtx solver.JobCo
 	if jobCtx != nil {
 		g = jobCtx.Session()
 	}
+	// resolveMetadata loads auth only for ls-remote, which commit SHA refs,
+	// fetch-by-commit and resolver cache hits skip.
+	gs.getAuthToken(ctx, g)
 
 	repo, err := gs.tryRemoteFetch(ctx, jobCtx, g, false)
 	if err != nil {
@@ -958,7 +961,6 @@ func (gs *gitSourceHandler) Snapshot(ctx context.Context, jobCtx solver.JobConte
 	if jobCtx != nil {
 		g = jobCtx.Session()
 	}
-	gs.getAuthToken(ctx, g)
 	compatibilityVersion := 0
 	if jobCtx != nil {
 		var err error
@@ -1719,6 +1721,11 @@ func (md cacheRefMetadata) clearGitRemote() error {
 
 func gitCLI(opts ...gitutil.Option) *gitutil.GitCLI {
 	opts = append([]gitutil.Option{
+		// Git helpers must not outlive the git command. Keep automatic
+		// maintenance in the foreground instead of detaching it. Older Git
+		// only reads gc.autoDetach.
+		// https://git-scm.com/docs/git-config#Documentation/git-config.txt-maintenanceautoDetach
+		gitutil.WithArgs("-c", "maintenance.autoDetach=false", "-c", "gc.autoDetach=false"),
 		gitutil.WithExec(runWithStandardUmask),
 		gitutil.WithStreams(func(ctx context.Context) (stdout, stderr io.WriteCloser, flush func()) {
 			return logs.NewLogStreams(ctx, false)

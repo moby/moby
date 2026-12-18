@@ -133,6 +133,10 @@ message Vertex {
 	google.protobuf.Timestamp completed = 6;
 	string error = 7; // typed errors?
 	pb.ProgressGroup progressGroup = 8;
+	// skipped is set when a vertex that depends on this one failed before
+	// this vertex was run or loaded from cache. cached is also set on such
+	// vertices for clients that don't know about skipped.
+	bool skipped = 9;
 }
 
 message VertexStatus {

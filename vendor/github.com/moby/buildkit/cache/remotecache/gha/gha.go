@@ -17,13 +17,14 @@ import (
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/buildkit/cache/remotecache"
 	"github.com/moby/buildkit/cache/remotecache/signing"
+	signingconfig "github.com/moby/buildkit/cache/remotecache/signing/config"
 	v1 "github.com/moby/buildkit/cache/remotecache/v1"
 	cacheimporttypes "github.com/moby/buildkit/cache/remotecache/v1/types"
 	"github.com/moby/buildkit/session"
 	"github.com/moby/buildkit/solver"
 	"github.com/moby/buildkit/util/bklog"
-	"github.com/moby/buildkit/util/compression"
 	"github.com/moby/buildkit/util/progress"
+	"github.com/moby/buildkit/util/resolver/limited"
 	"github.com/moby/buildkit/util/tracing"
 	bkversion "github.com/moby/buildkit/version"
 	"github.com/moby/buildkit/worker"
@@ -61,11 +62,11 @@ type Config struct {
 	Version    int
 	Timeout    time.Duration
 
-	*signing.Config
+	*signingconfig.Config
 	verifier signing.Verifier
 }
 
-func getConfig(conf *signing.Config, v signing.VerifierProvider, attrs map[string]string) (*Config, error) {
+func getConfig(conf *signingconfig.Config, v signing.VerifierProvider, attrs map[string]string) (*Config, error) {
 	scope, ok := attrs[attrScope]
 	if !ok {
 		scope = "buildkit"
@@ -115,7 +116,7 @@ func getConfig(conf *signing.Config, v signing.VerifierProvider, attrs map[strin
 	}
 
 	if conf == nil {
-		conf = &signing.Config{}
+		conf = &signingconfig.Config{}
 	}
 
 	return &Config{
@@ -132,7 +133,7 @@ func getConfig(conf *signing.Config, v signing.VerifierProvider, attrs map[strin
 }
 
 // ResolveCacheExporterFunc for Github actions cache exporter.
-func ResolveCacheExporterFunc(conf *signing.Config, v signing.VerifierProvider) remotecache.ResolveCacheExporterFunc {
+func ResolveCacheExporterFunc(conf *signingconfig.Config, v signing.VerifierProvider) remotecache.ResolveCacheExporterFunc {
 	return func(ctx context.Context, g session.Group, attrs map[string]string) (remotecache.Exporter, error) {
 		cfg, err := getConfig(conf, v, attrs)
 		if err != nil {
@@ -168,12 +169,6 @@ func (*exporter) Name() string {
 	return "exporting to GitHub Actions Cache"
 }
 
-func (ce *exporter) Config() remotecache.Config {
-	return remotecache.Config{
-		Compression: compression.New(compression.Default),
-	}
-}
-
 func blobKeyPrefix() string {
 	return "buildkit-blob-" + version + "-"
 }
@@ -200,6 +195,38 @@ func indexKey(scope string, config *Config) string {
 		key += "-sig"
 	}
 	return key
+}
+
+// uploadBlob saves a layer blob unless the cache already has it.
+func (ce *exporter) uploadBlob(ctx context.Context, dgstPair v1.DescriptorProviderPair) error {
+	ce.initActiveKeyMap(ctx)
+	key := blobKey(dgstPair.Descriptor.Digest)
+	if ce.keyMap != nil {
+		if _, ok := ce.keyMap[key]; ok {
+			return nil
+		}
+	} else {
+		b, err := ce.cache.Load(ctx, key)
+		if err != nil {
+			return err
+		}
+		if b != nil {
+			return nil
+		}
+	}
+	layerDone := progress.OneOff(ctx, fmt.Sprintf("writing layer %s", dgstPair.Descriptor.Digest))
+	ra, err := dgstPair.Provider.ReaderAt(ctx, dgstPair.Descriptor)
+	if err != nil {
+		return layerDone(err)
+	}
+	err = ce.cache.Save(ctx, key, ra)
+	ra.Close()
+	if err != nil {
+		if !errors.Is(err, os.ErrExist) {
+			return layerDone(errors.Wrap(err, "error writing layer blob"))
+		}
+	}
+	return layerDone(nil)
 }
 
 func (ce *exporter) initActiveKeyMap(ctx context.Context) {
@@ -238,7 +265,8 @@ func (ce *exporter) Finalize(ctx context.Context) (_ map[string]string, err erro
 		return nil, err
 	}
 
-	// TODO: push parallel
+	// Annotate every layer before uploading anything, so that an invalid layer
+	// fails the export before any upload starts.
 	for i, l := range config.Layers {
 		dgstPair, ok := descs[l.Blob]
 		if !ok {
@@ -257,39 +285,6 @@ func (ce *exporter) Finalize(ctx context.Context) (_ map[string]string, err erro
 			return nil, errors.Wrapf(err, "failed to parse uncompressed annotation")
 		}
 		diffID = dgst
-		ce.initActiveKeyMap(ctx)
-
-		key := blobKey(dgstPair.Descriptor.Digest)
-
-		exists := false
-		if ce.keyMap != nil {
-			if _, ok := ce.keyMap[key]; ok {
-				exists = true
-			}
-		} else {
-			b, err := ce.cache.Load(ctx, key)
-			if err != nil {
-				return nil, err
-			}
-			if b != nil {
-				exists = true
-			}
-		}
-		if !exists {
-			layerDone := progress.OneOff(ctx, fmt.Sprintf("writing layer %s", l.Blob))
-			ra, err := dgstPair.Provider.ReaderAt(ctx, dgstPair.Descriptor)
-			if err != nil {
-				return nil, layerDone(err)
-			}
-			err = ce.cache.Save(ctx, key, ra)
-			ra.Close()
-			if err != nil {
-				if !errors.Is(err, os.ErrExist) {
-					return nil, layerDone(errors.Wrap(err, "error writing layer blob"))
-				}
-			}
-			layerDone(nil)
-		}
 		la := &cacheimporttypes.LayerAnnotations{
 			DiffID:    diffID,
 			Size:      dgstPair.Descriptor.Size,
@@ -303,6 +298,21 @@ func (ce *exporter) Finalize(ctx context.Context) (_ map[string]string, err erro
 			la.CreatedAt = t.UTC()
 		}
 		config.Layers[i].Annotations = la
+	}
+
+	// Check and upload the blobs in parallel, bounded like registry cache
+	// pushes. descs has one entry per blob, so a blob that backs layers in
+	// several parent chains is uploaded once: saving the same key twice at
+	// once would race.
+	eg, egCtx := errgroup.WithContext(ctx)
+	eg.SetLimit(int(limited.Default.Size()))
+	for _, dgstPair := range descs {
+		eg.Go(func() error {
+			return ce.uploadBlob(egCtx, dgstPair)
+		})
+	}
+	if err := eg.Wait(); err != nil {
+		return nil, err
 	}
 
 	dt, err := json.Marshal(config)
@@ -343,7 +353,7 @@ func (ce *exporter) Finalize(ctx context.Context) (_ map[string]string, err erro
 }
 
 // ResolveCacheImporterFunc for Github actions cache importer.
-func ResolveCacheImporterFunc(conf *signing.Config, v signing.VerifierProvider) remotecache.ResolveCacheImporterFunc {
+func ResolveCacheImporterFunc(conf *signingconfig.Config, v signing.VerifierProvider) remotecache.ResolveCacheImporterFunc {
 	return func(ctx context.Context, g session.Group, attrs map[string]string) (remotecache.Importer, ocispecs.Descriptor, error) {
 		cfg, err := getConfig(conf, v, attrs)
 		if err != nil {
