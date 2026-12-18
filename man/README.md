@@ -2,6 +2,7 @@ Docker Engine Documentation
 ===========================
 
 The man pages for Docker Engine are generated from the markdown sources and tooling in this directory.
+`dockerd(8)` is generated from `../docs/reference/dockerd.md` using `gen-manpage`.
 
 ## Generate the man pages
 
