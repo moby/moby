@@ -461,6 +461,7 @@ func (daemon *Daemon) restore(ctx context.Context, cfg *configStore, containers 
 
 			alive := false
 			status := containerd.Unknown
+			createdTaskDeleted := false
 			if tsk, ok := c.State.Task(); ok {
 				s, err := tsk.Status(context.Background())
 				if err != nil {
@@ -468,12 +469,25 @@ func (daemon *Daemon) restore(ctx context.Context, cfg *configStore, containers 
 				} else {
 					status = s.Status
 					alive = status != containerd.Stopped
+
+					createdTaskDeleted, err = deleteCreatedRestartingTask(context.Background(), c, tsk, status)
+					if err != nil {
+						logger(c).WithError(err).Error("failed to delete created task from containerd")
+						return
+					}
+					if createdTaskDeleted {
+						status = containerd.Stopped
+						alive = false
+					}
+
 					if !alive {
-						logger(c).Debug("cleaning up dead container process")
-						es, err = tsk.Delete(context.Background())
-						if err != nil && !cerrdefs.IsNotFound(err) {
-							logger(c).WithError(err).Error("failed to delete task from containerd")
-							return
+						if !createdTaskDeleted {
+							logger(c).Debug("cleaning up dead container process")
+							es, err = tsk.Delete(context.Background())
+							if err != nil && !cerrdefs.IsNotFound(err) {
+								logger(c).WithError(err).Error("failed to delete task from containerd")
+								return
+							}
 						}
 					} else if !cfg.LiveRestoreEnabled {
 						logger(c).Debug("shutting down container considered alive by containerd")
@@ -528,6 +542,9 @@ func (daemon *Daemon) restore(ctx context.Context, cfg *configStore, containers 
 					if es != nil {
 						ces.ExitCode = int(es.ExitCode())
 						ces.ExitedAt = es.ExitTime()
+					} else if createdTaskDeleted {
+						ces.ExitCode = c.State.ExitCode
+						ces.ExitedAt = c.State.FinishedAt
 					} else {
 						ces.ExitCode = 255
 					}
