@@ -4,12 +4,14 @@ import (
 	"context"
 	"testing"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/client"
 	"github.com/moby/moby/v2/integration/internal/container"
 	"github.com/moby/moby/v2/integration/internal/requirement"
 	"github.com/moby/moby/v2/internal/testutil"
 	"github.com/moby/moby/v2/internal/testutil/daemon"
 	"gotest.tools/v3/assert"
+	is "gotest.tools/v3/assert/cmp"
 	"gotest.tools/v3/skip"
 )
 
@@ -26,18 +28,6 @@ func testRunWithCgroupNs(ctx context.Context, t *testing.T, daemonNsMode string,
 	daemonCgroup := d.CgroupNamespace(t)
 	containerCgroup := container.GetContainerNS(ctx, t, apiClient, cID, "cgroup")
 	return containerCgroup, daemonCgroup
-}
-
-// Bring up a daemon with the specified default cgroup namespace mode. Create a container with the container options,
-// expecting an error with the specified string
-func testCreateFailureWithCgroupNs(ctx context.Context, t *testing.T, daemonNsMode string, errStr string, containerOpts ...func(*container.TestContainerConfig)) {
-	d := daemon.New(t, daemon.WithDefaultCgroupNamespaceMode(daemonNsMode))
-	apiClient := d.NewClientT(t)
-
-	d.StartWithBusybox(ctx, t, "--iptables=false", "--ip6tables=false")
-	defer d.Stop(t)
-	_, err := container.CreateFromConfig(ctx, apiClient, container.NewTestConfig(containerOpts...))
-	assert.ErrorContains(t, err, errStr)
 }
 
 func TestCgroupNamespacesRun(t *testing.T) {
@@ -140,9 +130,17 @@ func TestCgroupNamespacesRunInvalidMode(t *testing.T) {
 
 	ctx := testutil.StartSpan(baseContext, t)
 
+	// Bring up a daemon with the specified default cgroup namespace mode.
+	d := daemon.New(t, daemon.WithDefaultCgroupNamespaceMode("private"))
+	apiClient := d.NewClientT(t)
+
+	d.StartWithBusybox(ctx, t, "--iptables=false", "--ip6tables=false")
+	defer d.Stop(t)
+
 	// An invalid cgroup namespace mode should return an error on container creation
-	errStr := "invalid cgroup namespace mode: invalid"
-	testCreateFailureWithCgroupNs(ctx, t, "private", errStr, container.WithCgroupnsMode("invalid"))
+	_, err := container.CreateFromConfig(ctx, apiClient, container.NewTestConfig(container.WithCgroupnsMode("invalid")))
+	assert.Check(t, is.ErrorType(err, cerrdefs.IsInvalidArgument))
+	assert.Check(t, is.ErrorContains(err, "invalid cgroup namespace mode: invalid"))
 }
 
 // Clients before 1.40 expect containers to be created in the host cgroup namespace,
