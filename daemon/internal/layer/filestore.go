@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -137,21 +138,23 @@ func (fm *fileMetadataTransaction) String() string {
 }
 
 func (fms *fileMetadataStore) GetSize(layer ChainID) (int64, error) {
-	content, err := os.ReadFile(fms.getLayerFilename(layer, "size"))
+	filename := fms.getLayerFilename(layer, "size")
+	content, err := os.ReadFile(filename)
 	if err != nil {
 		return 0, err
 	}
 
 	size, err := strconv.ParseInt(string(content), 10, 64)
 	if err != nil {
-		return 0, err
+		return 0, &os.PathError{Op: "parse", Path: filename, Err: err}
 	}
 
 	return size, nil
 }
 
 func (fms *fileMetadataStore) GetParent(layer ChainID) (ChainID, error) {
-	content, err := os.ReadFile(fms.getLayerFilename(layer, "parent"))
+	filename := fms.getLayerFilename(layer, "parent")
+	content, err := os.ReadFile(filename)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", nil
@@ -161,42 +164,45 @@ func (fms *fileMetadataStore) GetParent(layer ChainID) (ChainID, error) {
 
 	dgst, err := digest.Parse(strings.TrimSpace(string(content)))
 	if err != nil {
-		return "", err
+		return "", &os.PathError{Op: "parse", Path: filename, Err: err}
 	}
 
 	return dgst, nil
 }
 
 func (fms *fileMetadataStore) GetDiffID(layer ChainID) (DiffID, error) {
-	content, err := os.ReadFile(fms.getLayerFilename(layer, "diff"))
+	filename := fms.getLayerFilename(layer, "diff")
+	content, err := os.ReadFile(filename)
 	if err != nil {
 		return "", err
 	}
 
 	dgst, err := digest.Parse(strings.TrimSpace(string(content)))
 	if err != nil {
-		return "", err
+		return "", &os.PathError{Op: "parse", Path: filename, Err: err}
 	}
 
 	return dgst, nil
 }
 
 func (fms *fileMetadataStore) GetCacheID(layer ChainID) (string, error) {
-	contentBytes, err := os.ReadFile(fms.getLayerFilename(layer, "cache-id"))
+	filename := fms.getLayerFilename(layer, "cache-id")
+	contentBytes, err := os.ReadFile(filename)
 	if err != nil {
 		return "", err
 	}
-	content := strings.TrimSpace(string(contentBytes))
 
+	content := strings.TrimSpace(string(contentBytes))
 	if content == "" {
-		return "", errors.Errorf("invalid cache id value")
+		return "", &os.PathError{Op: "validate", Path: filename, Err: errors.New("empty cache ID")}
 	}
 
 	return content, nil
 }
 
 func (fms *fileMetadataStore) GetDescriptor(layer ChainID) (distribution.Descriptor, error) {
-	content, err := os.ReadFile(fms.getLayerFilename(layer, "descriptor.json"))
+	filename := fms.getLayerFilename(layer, "descriptor.json")
+	content, err := os.ReadFile(filename)
 	if err != nil {
 		if os.IsNotExist(err) {
 			// only return empty descriptor to represent what is stored
@@ -206,26 +212,26 @@ func (fms *fileMetadataStore) GetDescriptor(layer ChainID) (distribution.Descrip
 	}
 
 	var ref distribution.Descriptor
-	err = json.Unmarshal(content, &ref)
-	if err != nil {
-		return distribution.Descriptor{}, err
+	if err := json.Unmarshal(content, &ref); err != nil {
+		return distribution.Descriptor{}, &os.PathError{Op: "parse", Path: filename, Err: err}
 	}
-	return ref, err
+	return ref, nil
 }
 
 func (fms *fileMetadataStore) TarSplitReader(layer ChainID) (io.ReadCloser, error) {
-	fz, err := os.Open(fms.getLayerFilename(layer, "tar-split.json.gz"))
+	filename := fms.getLayerFilename(layer, "tar-split.json.gz")
+	fz, err := os.Open(filename)
 	if err != nil {
 		return nil, err
 	}
 	f, err := gzip.NewReader(fz)
 	if err != nil {
-		fz.Close()
-		return nil, err
+		_ = fz.Close()
+		return nil, &os.PathError{Op: "decompress", Path: filename, Err: err}
 	}
 
 	return ioutils.NewReadCloserWrapper(f, func() error {
-		f.Close()
+		_ = f.Close()
 		return fz.Close()
 	}), nil
 }
@@ -252,38 +258,39 @@ func (fms *fileMetadataStore) SetMountParent(mount string, parent ChainID) error
 }
 
 func (fms *fileMetadataStore) GetMountID(mount string) (string, error) {
-	contentBytes, err := os.ReadFile(fms.getMountFilename(mount, "mount-id"))
+	filename := fms.getMountFilename(mount, "mount-id")
+	contentBytes, err := os.ReadFile(filename)
 	if err != nil {
 		return "", err
 	}
-	content := strings.TrimSpace(string(contentBytes))
 
-	if !isValidID(content) {
-		return "", errors.New("invalid mount id value")
+	id, err := parseID(contentBytes)
+	if err != nil {
+		return "", &os.PathError{Op: "parse", Path: filename, Err: fmt.Errorf("invalid mount ID: %w", err)}
 	}
-
-	return content, nil
+	return id, nil
 }
 
 func (fms *fileMetadataStore) GetInitID(mount string) (string, error) {
-	contentBytes, err := os.ReadFile(fms.getMountFilename(mount, "init-id"))
+	filename := fms.getMountFilename(mount, "init-id")
+	contentBytes, err := os.ReadFile(filename)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", nil
 		}
 		return "", err
 	}
-	content := strings.TrimSpace(string(contentBytes))
 
-	if !isValidID(content) {
-		return "", errors.New("invalid init id value")
+	id, err := parseID(contentBytes)
+	if err != nil {
+		return "", &os.PathError{Op: "parse", Path: filename, Err: fmt.Errorf("invalid init ID: %w", err)}
 	}
-
-	return content, nil
+	return id, nil
 }
 
 func (fms *fileMetadataStore) GetMountParent(mount string) (ChainID, error) {
-	content, err := os.ReadFile(fms.getMountFilename(mount, "parent"))
+	filename := fms.getMountFilename(mount, "parent")
+	content, err := os.ReadFile(filename)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", nil
@@ -293,7 +300,7 @@ func (fms *fileMetadataStore) GetMountParent(mount string) (ChainID, error) {
 
 	dgst, err := digest.Parse(strings.TrimSpace(string(content)))
 	if err != nil {
-		return "", err
+		return "", &os.PathError{Op: "parse", Path: filename, Err: err}
 	}
 
 	return dgst, nil
@@ -319,7 +326,10 @@ func (fms *fileMetadataStore) getOrphan() ([]roLayer, error) {
 			nameSplit := strings.Split(fi.Name(), "-")
 			dgst := digest.NewDigestFromEncoded(algorithm, nameSplit[0])
 			if err := dgst.Validate(); err != nil {
-				log.G(context.TODO()).WithError(err).WithField("digest", string(algorithm)+":"+nameSplit[0]).Debug("ignoring invalid digest")
+				log.G(context.TODO()).WithFields(log.Fields{
+					"error":  err,
+					"digest": dgst,
+				}).Debug("ignoring invalid digest")
 				continue
 			}
 
@@ -327,21 +337,27 @@ func (fms *fileMetadataStore) getOrphan() ([]roLayer, error) {
 			contentBytes, err := os.ReadFile(chainFile)
 			if err != nil {
 				if !os.IsNotExist(err) {
-					log.G(context.TODO()).WithError(err).WithField("digest", dgst).Error("failed to read cache ID")
+					log.G(context.TODO()).WithFields(log.Fields{
+						"error":  err,
+						"digest": dgst,
+						"file":   chainFile,
+					}).Error("failed to read cache ID")
 				}
 				continue
 			}
 			cacheID := strings.TrimSpace(string(contentBytes))
 			if cacheID == "" {
-				log.G(context.TODO()).Error("invalid cache ID")
+				log.G(context.TODO()).WithFields(log.Fields{
+					"digest": dgst,
+					"file":   chainFile,
+				}).Error("empty cache ID")
 				continue
 			}
 
-			l := &roLayer{
+			orphanLayers = append(orphanLayers, roLayer{
 				chainID: dgst,
 				cacheID: cacheID,
-			}
-			orphanLayers = append(orphanLayers, *l)
+			})
 		}
 	}
 
@@ -363,7 +379,11 @@ func (fms *fileMetadataStore) List() ([]ChainID, []string, error) {
 			if fi.IsDir() && fi.Name() != "mounts" {
 				dgst := digest.NewDigestFromEncoded(algorithm, fi.Name())
 				if err := dgst.Validate(); err != nil {
-					log.G(context.TODO()).Debugf("Ignoring invalid digest %s:%s", algorithm, fi.Name())
+					log.G(context.TODO()).WithFields(log.Fields{
+						"error":  err,
+						"digest": dgst,
+						"dir":    filepath.Join(fms.root, string(algorithm), fi.Name()),
+					}).Debug("ignoring invalid digest")
 				} else {
 					ids = append(ids, dgst)
 				}
@@ -407,19 +427,24 @@ func (fms *fileMetadataStore) Remove(layer ChainID, cache string) error {
 		chainFile := filepath.Join(dir, "cache-id")
 		contentBytes, err := os.ReadFile(chainFile)
 		if err != nil {
-			log.G(context.TODO()).WithError(err).WithField("file", chainFile).Error("cannot get cache ID")
+			log.G(context.TODO()).WithFields(log.Fields{
+				"error": err,
+				"file":  chainFile,
+			}).Error("failed to read cache ID")
 			continue
 		}
 		cacheID := strings.TrimSpace(string(contentBytes))
 		if cacheID != cache {
 			continue
 		}
-		log.G(context.TODO()).Debugf("Removing folder: %s", dir)
-		err = os.RemoveAll(dir)
-		if err != nil && !os.IsNotExist(err) {
-			log.G(context.TODO()).WithError(err).WithField("name", f.Name()).Error("cannot remove layer")
+		if err := os.RemoveAll(dir); err != nil {
+			log.G(context.TODO()).WithFields(log.Fields{
+				"error": err,
+				"dir":   dir,
+			}).Error("failed to remove layer directory")
 			continue
 		}
+		log.G(context.TODO()).WithField("dir", dir).Debug("removed layer directory")
 	}
 	return nil
 }
@@ -428,17 +453,19 @@ func (fms *fileMetadataStore) RemoveMount(mount string) error {
 	return os.RemoveAll(fms.getMountDirectory(mount))
 }
 
-// isValidID checks if mount/init id is valid. It is similar to
-// regexp.MustCompile(`^[a-f0-9]{64}(-init)?$`).MatchString(id).
-func isValidID(id string) bool {
-	id = strings.TrimSuffix(id, "-init")
-	if len(id) != 64 {
-		return false
+// parseID parses a mount or init ID, ignoring surrounding whitespace.
+// A valid ID consists of 64 lowercase hexadecimal characters,
+// optionally followed by "-init".
+func parseID(content []byte) (string, error) {
+	id := strings.TrimSpace(string(content))
+	value := strings.TrimSuffix(id, "-init")
+	if len(value) != 64 {
+		return "", errors.Errorf("invalid ID length: expected 64 hexadecimal characters, got %d", len(value))
 	}
-	for _, c := range id {
+	for _, c := range value {
 		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
+			return "", errors.Errorf("invalid hexadecimal character %q in ID", c)
 		}
 	}
-	return true
+	return id, nil
 }

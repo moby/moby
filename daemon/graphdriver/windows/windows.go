@@ -804,19 +804,26 @@ func (d *Driver) importLayer(id string, layerData io.Reader, parentLayerPaths []
 			return 0, fmt.Errorf("re-exec error: %v: output: %s", err, output)
 		}
 
-		return strconv.ParseInt(output.String(), 10, 64)
+		layerSize, err := strconv.ParseInt(output.String(), 10, 64)
+		if err != nil {
+			return 0, fmt.Errorf("invalid layer size returned by re-exec: %w", err)
+		}
+		return layerSize, nil
 	}
 	return writeLayer(layerData, d.info.HomeDir, id, parentLayerPaths...)
 }
 
-// writeLayerReexec is the re-exec entry point for writing a layer from a tar file
+// writeLayerReexec is the re-exec entry point for writing a layer from a tar file.
 func writeLayerReexec() {
 	size, err := writeLayer(os.Stdin, os.Args[1], os.Args[2], os.Args[3:]...)
 	if err != nil {
-		fmt.Fprint(os.Stderr, err)
+		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	fmt.Fprint(os.Stdout, size)
+	if _, err := fmt.Fprint(os.Stdout, size); err != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "failed to write layer size: %v\n", err)
+		os.Exit(1)
+	}
 }
 
 // writeLayer writes a layer from a tar file.
