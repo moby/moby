@@ -765,7 +765,7 @@ func (d *driver) CreateNetwork(ctx context.Context, id string, option map[string
 	}
 
 	// there is no conflict, now create the network
-	if err = d.createNetwork(ctx, config); err != nil {
+	if err = d.createNetwork(ctx, config, false); err != nil {
 		return err
 	}
 
@@ -786,7 +786,10 @@ func (d *driver) checkConflict(config *networkConfiguration) error {
 	return nil
 }
 
-func (d *driver) createNetwork(ctx context.Context, config *networkConfiguration) (retErr error) {
+// createNetwork sets up a bridge network. If restoring is true, the network
+// is being restored from the store on daemon startup, rather than newly
+// created.
+func (d *driver) createNetwork(ctx context.Context, config *networkConfiguration, restoring bool) (retErr error) {
 	ctx, span := otel.Tracer("").Start(ctx, spanPrefix+".createNetwork", trace.WithAttributes(
 		attribute.Bool("bridge.enable_ipv4", config.EnableIPv4),
 		attribute.Bool("bridge.enable_ipv6", config.EnableIPv6),
@@ -819,18 +822,21 @@ func (d *driver) createNetwork(ctx context.Context, config *networkConfiguration
 
 	// On failure, clean up. Don't use deleteNetwork, because it would delete the
 	// network's config from the store. When a new network is being created, its
-	// config hasn't been stored yet. When a network is being restored from the
-	// store, keep its config so that it can be restored by a future daemon start,
-	// after the cause of the error has been fixed.
+	// config hasn't been stored yet, and its bridge device and firewall rules
+	// should be removed. When a network is being restored from the store, keep
+	// its config so that it can be restored by a future daemon start, after the
+	// cause of the error has been fixed. Also keep its bridge device and
+	// firewall rules: with live-restore enabled, containers connected to the
+	// network may still be running, and deleting the bridge would disconnect
+	// them, with no way to re-attach their veths on a later restore.
 	defer func() {
 		if retErr != nil {
 			d.mu.Lock()
 			delete(d.networks, config.ID)
 			d.mu.Unlock()
-			// TODO(robmry): When restoring networks with live-restore enabled, avoid
-			// removing the bridge as this disconnects running containers.
-			// See https://github.com/moby/moby/issues/54464.
-			d.cleanupNetwork(network)
+			if !restoring {
+				d.cleanupNetwork(network)
+			}
 		}
 	}()
 
@@ -968,11 +974,12 @@ func (d *driver) deleteNetwork(nid string) error {
 	if !ok {
 		// If the network was successfully created by an earlier incarnation of the daemon,
 		// but it failed to initialise this time, the network is still in the store (in
-		// case whatever caused the failure can be fixed for a future daemon restart). But,
-		// it's not in d.networks. To prevent the driver's state from getting out of step
-		// with its parent, make sure it's not in the store before reporting that it does
-		// not exist.
-		if err := d.storeDelete(&networkConfiguration{ID: nid}); err != nil && !errors.Is(err, datastore.ErrKeyNotFound) {
+		// case whatever caused the failure can be fixed for a future daemon restart), and
+		// its bridge device and endpoints were kept. But, it's not in d.networks. The
+		// network is now being deleted explicitly, so clean up that stored state before
+		// reporting that it does not exist, to prevent the driver's state from getting
+		// out of step with its parent.
+		if err := d.deleteStoredNetwork(nid); err != nil && !errors.Is(err, datastore.ErrKeyNotFound) {
 			log.G(context.TODO()).WithFields(log.Fields{
 				"error":   err,
 				"network": nid,

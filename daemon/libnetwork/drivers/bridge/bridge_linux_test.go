@@ -1283,7 +1283,9 @@ func TestCreateParallel(t *testing.T) {
 }
 
 // TestRestoreNetworkError checks that, when a network can't be restored from the
-// store, its config is kept in the store so that it can be restored later.
+// store, its config and endpoints are kept in the store, and its bridge device
+// is kept, so that it can be restored later without disconnecting any
+// live-restored containers.
 func TestRestoreNetworkError(t *testing.T) {
 	defer netnsutils.SetupTestOSContext(t)()
 	useStubFirewaller(t)
@@ -1291,11 +1293,12 @@ func TestRestoreNetworkError(t *testing.T) {
 	const (
 		netID  = "restorenet"
 		brName = "br-restore"
+		epID   = "restoreep"
 	)
 	store := storeutils.NewTempStore(t)
 	config := Configuration{EnableIPTables: true}
 
-	// Create a network, its config is stored.
+	// Create a network, its config is stored, along with an endpoint.
 	d, err := newDriver(store, config, &drvregistry.PortMappers{})
 	assert.NilError(t, err)
 	err = d.CreateNetwork(t.Context(), netID, map[string]any{
@@ -1303,6 +1306,7 @@ func TestRestoreNetworkError(t *testing.T) {
 	}, nil, getIPv4Data(t), nil)
 	assert.NilError(t, err)
 	assert.NilError(t, store.GetObject(&networkConfiguration{ID: netID}))
+	assert.NilError(t, store.PutObjectAtomic(&bridgeEndpoint{id: epID, nid: netID}))
 
 	// Make restoring the network fail, in a new driver using the same store.
 	t.Setenv("DOCKER_TEST_BRIDGE_INIT_ERROR", brName)
@@ -1310,32 +1314,45 @@ func TestRestoreNetworkError(t *testing.T) {
 	assert.NilError(t, err)
 	_, err = d.getNetwork(netID)
 	assert.Check(t, cerrdefs.IsNotFound(err), "expected network not to be restored, got: %v", err)
-	// The bridge device should have been deleted, but the network's config kept.
+	// The bridge device, the network's config and its endpoint should all
+	// have been kept.
 	_, err = nlwrap.LinkByName(brName)
-	assert.Check(t, errors.As(err, &netlink.LinkNotFoundError{}), "expected LinkNotFoundError, got: %v", err)
+	assert.Check(t, err)
 	assert.Check(t, store.GetObject(&networkConfiguration{ID: netID}))
+	assert.Check(t, store.GetObject(&bridgeEndpoint{id: epID}))
 
-	// A new network that fails to create should not be stored.
-	const newNetID = "newnet"
+	// A new network that fails to create should not be stored, and its
+	// bridge device should be deleted.
+	const (
+		newNetID  = "newnet"
+		newBrName = "br-newfail"
+	)
+	t.Setenv("DOCKER_TEST_BRIDGE_INIT_ERROR", newBrName)
 	err = d.CreateNetwork(t.Context(), newNetID, map[string]any{
-		netlabel.GenericData: &networkConfiguration{BridgeName: brName, EnableIPv4: true},
+		netlabel.GenericData: &networkConfiguration{BridgeName: newBrName, EnableIPv4: true},
 	}, nil, getIPv4Data(t), nil)
 	assert.Check(t, is.ErrorContains(err, "DOCKER_TEST_BRIDGE_INIT_ERROR"))
 	err = store.GetObject(&networkConfiguration{ID: newNetID})
 	assert.Check(t, is.ErrorIs(err, datastore.ErrKeyNotFound))
+	_, err = nlwrap.LinkByName(newBrName)
+	assert.Check(t, errors.As(err, &netlink.LinkNotFoundError{}), "expected LinkNotFoundError, got: %v", err)
 
-	// When the error has gone away, the network should be restored.
+	// When the error has gone away, the network and its endpoint should be
+	// restored.
 	t.Setenv("DOCKER_TEST_BRIDGE_INIT_ERROR", "")
 	d, err = newDriver(store, config, &drvregistry.PortMappers{})
 	assert.NilError(t, err)
-	_, err = d.getNetwork(netID)
+	nw, err := d.getNetwork(netID)
 	assert.Check(t, err)
+	_, ok := nw.endpoints[epID]
+	assert.Check(t, ok, "expected endpoint %s to be restored", epID)
 	_, err = nlwrap.LinkByName(brName)
 	assert.Check(t, err)
 }
 
 // TestRestoreNetworkErrorDelete checks that deleting a network that failed
-// to restore removes its config from the store.
+// to restore removes its config and endpoints from the store, and deletes
+// its bridge device.
 func TestRestoreNetworkErrorDelete(t *testing.T) {
 	defer netnsutils.SetupTestOSContext(t)()
 	useStubFirewaller(t)
@@ -1343,6 +1360,7 @@ func TestRestoreNetworkErrorDelete(t *testing.T) {
 	const (
 		netID  = "restorenet"
 		brName = "br-restore"
+		epID   = "restoreep"
 	)
 	store := storeutils.NewTempStore(t)
 	config := Configuration{EnableIPTables: true}
@@ -1353,23 +1371,32 @@ func TestRestoreNetworkErrorDelete(t *testing.T) {
 		netlabel.GenericData: &networkConfiguration{BridgeName: brName, EnableIPv4: true},
 	}, nil, getIPv4Data(t), nil)
 	assert.NilError(t, err)
+	assert.NilError(t, store.PutObjectAtomic(&bridgeEndpoint{id: epID, nid: netID}))
 
-	// Make restoring the network fail.
+	// Make restoring the network fail. Its bridge, config and endpoint are
+	// kept.
 	t.Setenv("DOCKER_TEST_BRIDGE_INIT_ERROR", brName)
 	d, err = newDriver(store, config, &drvregistry.PortMappers{})
 	assert.NilError(t, err)
 	_, err = d.getNetwork(netID)
 	assert.Assert(t, cerrdefs.IsNotFound(err))
 	assert.NilError(t, store.GetObject(&networkConfiguration{ID: netID}))
+	_, err = nlwrap.LinkByName(brName)
+	assert.NilError(t, err)
 
-	// Deleting the network must also remove its persisted configuration. The
-	// driver doesn't have the network, so it returns a maskable "does not exist"
-	// error, which libnetwork ignores.
+	// Deleting the network must also remove its persisted configuration and
+	// endpoints, and delete its bridge device. The driver doesn't have the
+	// network, so it returns a maskable "does not exist" error, which
+	// libnetwork ignores.
 	err = d.DeleteNetwork(netID)
 	var maskable types.MaskableError
 	assert.Check(t, errors.As(err, &maskable), "expected a maskable error, got: %v", err)
 	err = store.GetObject(&networkConfiguration{ID: netID})
 	assert.Check(t, is.ErrorIs(err, datastore.ErrKeyNotFound))
+	err = store.GetObject(&bridgeEndpoint{id: epID})
+	assert.Check(t, is.ErrorIs(err, datastore.ErrKeyNotFound))
+	_, err = nlwrap.LinkByName(brName)
+	assert.Check(t, errors.As(err, &netlink.LinkNotFoundError{}), "expected LinkNotFoundError, got: %v", err)
 }
 
 func useStubFirewaller(t *testing.T) {
