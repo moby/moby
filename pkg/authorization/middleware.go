@@ -3,6 +3,7 @@ package authorization
 import (
 	"context"
 	"net/http"
+	"slices"
 	"sync"
 
 	"github.com/containerd/log"
@@ -42,13 +43,12 @@ func (m *Middleware) SetPlugins(names []string) {
 func (m *Middleware) RemovePlugin(name string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	plugins := m.plugins[:0]
-	for _, authPlugin := range m.plugins {
-		if authPlugin.Name() != name {
-			plugins = append(plugins, authPlugin)
-		}
-	}
-	m.plugins = plugins
+	// Filter a copy of the slice: getAuthzPlugins hands the same slice to
+	// requests that are still being authorized, and filtering in place
+	// rewrites the elements those requests are iterating over.
+	m.plugins = slices.DeleteFunc(slices.Clone(m.plugins), func(p Plugin) bool {
+		return p.Name() == name
+	})
 }
 
 // WrapHandler returns a new handler function wrapping the previous one in the request chain.
