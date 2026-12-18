@@ -415,6 +415,7 @@ type vertexGroup struct {
 func (vg *vertexGroup) refresh() (changed, newlyStarted, newlyRevealed bool) {
 	newVtx := *vg.Vertex
 	newVtx.Cached = true
+	newVtx.Skipped = false
 	alreadyStarted := vg.isStarted()
 	wasHidden := vg.hidden
 	for _, subVtx := range vg.subVtxs {
@@ -437,8 +438,10 @@ func (vg *vertexGroup) refresh() (changed, newlyStarted, newlyRevealed bool) {
 			}
 		}
 
-		// Group is considered cached iff all subvtxs are cached
+		// Group is considered cached iff all subvtxs are cached. Skipped
+		// subvtxs are also cached for clients that don't know about Skipped.
 		newVtx.Cached = newVtx.Cached && subVtx.Cached
+		newVtx.Skipped = newVtx.Skipped || subVtx.Skipped
 
 		// Group error is set to the first error found in subvtxs, if any
 		if newVtx.Error == "" {
@@ -448,7 +451,11 @@ func (vg *vertexGroup) refresh() (changed, newlyStarted, newlyRevealed bool) {
 		}
 	}
 
-	if vg.Cached != newVtx.Cached {
+	// Group is considered skipped iff nothing in it ran, at least one subvtx
+	// was skipped and none failed.
+	newVtx.Skipped = newVtx.Skipped && newVtx.Cached && newVtx.Error == ""
+
+	if vg.Cached != newVtx.Cached || vg.Skipped != newVtx.Skipped {
 		changed = true
 	}
 	if vg.Error != newVtx.Error {
@@ -601,7 +608,7 @@ func (t *trace) triggerVertexEvent(v *client.Vertex) {
 	if v.Completed != old.Completed && v.Completed != nil {
 		changed = true
 	}
-	if v.Cached != old.Cached {
+	if v.Cached != old.Cached || v.Skipped != old.Skipped {
 		changed = true
 	}
 	if v.Error != old.Error {
@@ -844,7 +851,10 @@ func (t *trace) displayInfo() (d displayInfo) {
 			}
 		}
 		j.intervals = mergeIntervals(j.intervals)
-		if v.Error != "" {
+		if v.Skipped {
+			j.isCanceled = true
+			j.name = "SKIPPED " + j.name
+		} else if v.Error != "" {
 			if strings.HasSuffix(v.Error, context.Canceled.Error()) {
 				j.isCanceled = true
 				j.name = "CANCELED " + j.name
@@ -853,7 +863,7 @@ func (t *trace) displayInfo() (d displayInfo) {
 				j.name = "ERROR " + j.name
 			}
 		}
-		if v.Cached {
+		if v.Cached && !v.Skipped {
 			j.name = "CACHED " + j.name
 		}
 		j.name = v.indent + j.name

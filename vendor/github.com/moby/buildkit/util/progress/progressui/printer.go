@@ -180,7 +180,9 @@ func (p *textMux) printVtx(t *trace, dgst digest.Digest) {
 		if v.logsPartial {
 			fmt.Fprintln(p.w, "")
 		}
-		if v.Error != "" {
+		if v.Skipped {
+			fmt.Fprintf(p.w, "#%d SKIPPED\n", v.index)
+		} else if v.Error != "" {
 			if strings.HasSuffix(v.Error, context.Canceled.Error()) {
 				fmt.Fprintf(p.w, "#%d CANCELED\n", v.index)
 			} else {

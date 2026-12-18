@@ -16,6 +16,10 @@ type Vertex struct {
 	Cached        bool              `json:"cached,omitempty"`
 	Error         string            `json:"error,omitempty"`
 	ProgressGroup *pb.ProgressGroup `json:"progressGroup,omitempty"`
+	// Skipped is set when a vertex that depends on this one failed before
+	// this vertex was run or loaded from cache. Cached is also set on such
+	// vertices for clients that don't know about Skipped.
+	Skipped bool `json:"skipped,omitempty"`
 }
 
 type VertexStatus struct {
