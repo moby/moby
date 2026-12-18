@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	containerd "github.com/containerd/containerd/v2/client"
 	"github.com/containerd/containerd/v2/core/leases"
@@ -286,6 +287,62 @@ func TestRefCountMounterActivateFails(t *testing.T) {
 	_, err := m.Mount(nil, "ctr")
 	assert.Check(t, is.ErrorIs(err, errActivate))
 	assert.Check(t, is.DeepEqual(mm.deactivated, []string{"moby-erofs-sn-ctr"}))
+}
+
+type blockingActivationManager struct {
+	fakeMountManager
+	firstActivation chan struct{}
+	releaseFirst    chan struct{}
+	firstErr        error
+}
+
+func (m *blockingActivationManager) Activate(ctx context.Context, name string, mounts []mount.Mount, opts ...mount.ActivateOpt) (mount.ActivationInfo, error) {
+	select {
+	case <-m.firstActivation:
+		return m.fakeMountManager.Activate(ctx, name, mounts, opts...)
+	default:
+		close(m.firstActivation)
+		<-m.releaseFirst
+		return mount.ActivationInfo{}, m.firstErr
+	}
+}
+
+func TestRefCountMounterConcurrentActivateFails(t *testing.T) {
+	firstErr := errors.New("first activation failed")
+	secondErr := errors.New("second activation failed")
+	mm := &blockingActivationManager{
+		fakeMountManager: fakeMountManager{activateErr: secondErr},
+		firstActivation:  make(chan struct{}),
+		releaseFirst:     make(chan struct{}),
+		firstErr:         firstErr,
+	}
+	m := newMounter(t, t.TempDir(), currentUserIDMap(), mm)
+	first, second := make(chan error, 1), make(chan error, 1)
+	go func() {
+		_, err := m.Mount(nil, "ctr")
+		first <- err
+	}()
+	<-mm.firstActivation
+	started := make(chan struct{})
+	go func() {
+		close(started)
+		_, err := m.Mount(nil, "ctr")
+		second <- err
+	}()
+	<-started
+	// Keep the first activation pending while the second attempts Mount.
+	select {
+	case err := <-second:
+		close(mm.releaseFirst)
+		<-first
+		t.Fatalf("second Mount returned before first activation completed: %v", err)
+	case <-time.After(100 * time.Millisecond):
+		close(mm.releaseFirst)
+	}
+	assert.Check(t, is.ErrorIs(<-first, firstErr))
+	assert.Check(t, is.ErrorIs(<-second, secondErr))
+	const key = "moby-erofs-sn-ctr"
+	assert.Check(t, is.DeepEqual(mm.deactivated, []string{key, key}))
 }
 
 func TestRefCountMounterMountFails(t *testing.T) {
