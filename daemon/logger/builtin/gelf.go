@@ -1,6 +1,6 @@
-//go:build !exclude_logdriver_gelf && (linux || windows)
+//go:build !exclude_logdriver_gelf
 
-package daemon
+package builtin
 
 import (
 	// register the gelf logging driver

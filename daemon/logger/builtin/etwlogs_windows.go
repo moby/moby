@@ -1,6 +1,6 @@
-//go:build !exclude_logdriver_etwlogs && windows
+//go:build !exclude_logdriver_etwlogs
 
-package daemon
+package builtin
 
 import (
 	// register the etwlogs logging driver
