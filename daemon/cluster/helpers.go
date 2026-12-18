@@ -238,7 +238,7 @@ func getNetwork(ctx context.Context, c swarmapi.ControlClient, input string, app
 	}
 
 	if len(rl.Networks) == 0 {
-		return nil, fmt.Errorf("network %s not found", input)
+		return nil, errdefs.NotFound(fmt.Errorf("network %s not found", input))
 	}
 
 	if l := len(rl.Networks); l > 1 {
