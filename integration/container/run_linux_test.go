@@ -619,3 +619,102 @@ func TestContainerRunWithUmask(t *testing.T) {
 		}
 	}
 }
+
+func TestUsernsRemapShareNamespaces(t *testing.T) {
+	skip.If(t, testEnv.DaemonInfo.OSType != "linux")
+	skip.If(t, testEnv.IsRemoteDaemon())
+	skip.If(t, !testEnv.IsUserNamespaceInKernel())
+	skip.If(t, testEnv.IsRootless())
+
+	t.Parallel()
+
+	ctx := testutil.StartSpan(baseContext, t)
+
+	d := daemon.New(t, daemon.WithUserNsRemap("default"))
+	d.StartWithBusybox(ctx, t, "--iptables=false", "--ip6tables=false")
+	defer func() {
+		d.Stop(t)
+		d.Cleanup(t)
+	}()
+
+	apiClient := d.NewClientT(t)
+
+	withIPCMode := func(mode containertypes.IpcMode) container.ConfigOpt {
+		return func(c *container.TestContainerConfig) {
+			c.HostConfig.IpcMode = mode
+		}
+	}
+	removeContainer := func(t *testing.T, id string) {
+		t.Helper()
+		t.Cleanup(func() {
+			container.Remove(ctx, t, apiClient, id, client.ContainerRemoveOptions{Force: true})
+		})
+	}
+
+	t.Run("same container", func(t *testing.T) {
+		idA := container.Run(ctx, t, apiClient, withIPCMode(containertypes.IPCModeShareable))
+		removeContainer(t, idA)
+
+		idB := container.Run(ctx, t, apiClient,
+			container.WithNetworkMode("container:"+idA),
+			withIPCMode(containertypes.IpcMode("container:"+idA)),
+			container.WithPIDMode(containertypes.PidMode("container:"+idA)),
+		)
+		removeContainer(t, idB)
+
+		for _, ns := range []string{"user", "net", "ipc", "pid"} {
+			assert.Check(t, is.Equal(
+				container.GetContainerNS(ctx, t, apiClient, idB, ns),
+				container.GetContainerNS(ctx, t, apiClient, idA, ns),
+			))
+		}
+	})
+
+	t.Run("different containers with different userns", func(t *testing.T) {
+		idA := container.Run(ctx, t, apiClient, withIPCMode(containertypes.IPCModeShareable))
+		removeContainer(t, idA)
+
+		idB := container.Run(ctx, t, apiClient, withIPCMode(containertypes.IPCModeShareable))
+		removeContainer(t, idB)
+
+		idC := container.Create(ctx, t, apiClient,
+			container.WithNetworkMode("container:"+idA),
+			withIPCMode(containertypes.IpcMode("container:"+idB)),
+		)
+		removeContainer(t, idC)
+
+		_, err := apiClient.ContainerStart(ctx, idC, client.ContainerStartOptions{})
+		assert.Check(t, is.ErrorType(err, cerrdefs.IsInternal))
+		assert.Check(t, is.ErrorContains(err, "cannot share IPC namespace of container "+idB+": user namespace is already shared with container "+idA+" (network namespace)"))
+	})
+
+	t.Run("different containers sharing same userns", func(t *testing.T) {
+		idA := container.Run(ctx, t, apiClient, withIPCMode(containertypes.IPCModeShareable))
+		removeContainer(t, idA)
+
+		idB := container.Run(ctx, t, apiClient,
+			container.WithNetworkMode("container:"+idA),
+			withIPCMode(containertypes.IPCModeShareable),
+		)
+		removeContainer(t, idB)
+
+		idC := container.Run(ctx, t, apiClient,
+			container.WithNetworkMode("container:"+idA),
+			withIPCMode(containertypes.IpcMode("container:"+idB)),
+		)
+		removeContainer(t, idC)
+
+		assert.Check(t, is.Equal(
+			container.GetContainerNS(ctx, t, apiClient, idC, "user"),
+			container.GetContainerNS(ctx, t, apiClient, idA, "user"),
+		))
+		assert.Check(t, is.Equal(
+			container.GetContainerNS(ctx, t, apiClient, idC, "net"),
+			container.GetContainerNS(ctx, t, apiClient, idA, "net"),
+		))
+		assert.Check(t, is.Equal(
+			container.GetContainerNS(ctx, t, apiClient, idC, "ipc"),
+			container.GetContainerNS(ctx, t, apiClient, idB, "ipc"),
+		))
+	})
+}
