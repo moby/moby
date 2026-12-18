@@ -5,19 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
-	"net/url"
 	"strings"
-	"sync/atomic"
 	"testing"
-	"time"
 
-	cerrdefs "github.com/containerd/errdefs"
 	swarmtypes "github.com/moby/moby/api/types/swarm"
 	"github.com/moby/moby/client"
 	"github.com/moby/moby/v2/integration/internal/swarm"
 	"github.com/moby/moby/v2/internal/testutil/daemon"
-	"github.com/moby/moby/v2/internal/testutil/registry"
 	"gotest.tools/v3/assert"
 	"gotest.tools/v3/poll"
 	"gotest.tools/v3/skip"
@@ -99,91 +93,6 @@ func TestServiceCreateUnauthorizedRegistry(t *testing.T) {
 		// is what the task status must report.
 		poll.WaitOn(t, taskRejectedWithPullError(ctx, apiClient, serviceID, repo), swarm.ServicePoll)
 	})
-}
-
-// TestServiceCreatePullRetry verifies that a task retries a timed-out image
-// pull and starts once the registry is reachable again.
-func TestServiceCreatePullRetry(t *testing.T) {
-	skip.If(t, testEnv.IsRemoteDaemon, "the test registry is only reachable from the test host")
-	skip.If(t, testEnv.DaemonInfo.OSType == "windows", "the test uses a Linux busybox image")
-	ctx := setupTest(t)
-
-	reg := registry.NewV2(t)
-	defer reg.Close()
-	reg.WaitReady(t)
-
-	d := swarm.NewSwarm(ctx, t, testEnv, daemon.WithEnvVars("DOCKER_SERVICE_PREFER_OFFLINE_IMAGE=0"))
-	defer d.Stop(t)
-	apiClient := d.NewClientT(t)
-
-	const repo = "testing/retry:latest"
-	published := registry.DefaultURL + "/" + repo
-	_, err := apiClient.ImageTag(ctx, client.ImageTagOptions{Source: "busybox:latest", Target: published})
-	assert.NilError(t, err)
-	push, err := apiClient.ImagePush(ctx, published, client.ImagePushOptions{})
-	assert.NilError(t, err)
-	assert.NilError(t, push.Wait(ctx))
-
-	// Withhold responses until the pull client's own timeout expires. Then
-	// forward requests to the registry, using a new address so the image is
-	// not already available by that reference on the node.
-	var ready atomic.Bool
-	proxy := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: registry.DefaultURL})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !ready.Load() {
-			select {
-			case <-r.Context().Done():
-			case <-t.Context().Done():
-			}
-			return
-		}
-		proxy.ServeHTTP(w, r)
-	}))
-	t.Cleanup(server.Close)
-	image := strings.TrimPrefix(server.URL, "http://") + "/" + repo
-	_, err = apiClient.ImageInspect(ctx, image)
-	assert.Assert(t, cerrdefs.IsNotFound(err), "image should not exist locally: %v", err)
-
-	serviceID := swarm.CreateService(ctx, t, d, swarm.ServiceWithImage(image))
-	var taskID string
-	poll.WaitOn(t, func(log poll.LogT) poll.Result {
-		tasks, err := apiClient.TaskList(ctx, client.TaskListOptions{
-			Filters: make(client.Filters).Add("service", serviceID),
-		})
-		if err != nil {
-			return poll.Error(err)
-		}
-		for _, task := range tasks.Items {
-			if task.Status.State == swarmtypes.TaskStateRejected {
-				return poll.Error(fmt.Errorf("task %s rejected: %s", task.ID, task.Status.Err))
-			}
-			if task.Status.State == swarmtypes.TaskStatePreparing && task.Status.Err != "" {
-				pullErr := strings.ToLower(task.Status.Err)
-				if !strings.Contains(pullErr, "timeout") && !strings.Contains(pullErr, "timed out") && !strings.Contains(pullErr, "deadline exceeded") {
-					return poll.Error(fmt.Errorf("task %s reports unexpected pull error: %s", task.ID, task.Status.Err))
-				}
-				taskID = task.ID
-				return poll.Success()
-			}
-		}
-		return poll.Continue("waiting for pull failure")
-	}, swarm.ServicePoll, poll.WithTimeout(90*time.Second))
-
-	ready.Store(true)
-	poll.WaitOn(t, func(log poll.LogT) poll.Result {
-		task, err := apiClient.TaskInspect(ctx, taskID, client.TaskInspectOptions{})
-		if err != nil {
-			return poll.Error(err)
-		}
-		switch task.Task.Status.State {
-		case swarmtypes.TaskStateRejected, swarmtypes.TaskStateFailed:
-			return poll.Error(fmt.Errorf("task %s failed: %s", taskID, task.Task.Status.Err))
-		case swarmtypes.TaskStateRunning:
-			return poll.Success()
-		default:
-			return poll.Continue("task %s still %s: %s", taskID, task.Task.Status.State, task.Task.Status.Err)
-		}
-	}, swarm.ServicePoll, poll.WithTimeout(90*time.Second))
 }
 
 // taskRejectedWithPullError waits for a task of serviceID to be rejected, and

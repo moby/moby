@@ -14,6 +14,7 @@ import (
 	"github.com/moby/moby/api/types/network"
 	executorpkg "github.com/moby/moby/v2/daemon/cluster/executor"
 	"github.com/moby/moby/v2/daemon/libnetwork"
+	"github.com/moby/moby/v2/daemon/server/imagebackend"
 	"github.com/moby/swarmkit/v2/agent/exec"
 	"github.com/moby/swarmkit/v2/api"
 	"github.com/moby/swarmkit/v2/log"
@@ -163,9 +164,7 @@ func (r *controller) Prepare(ctx context.Context) error {
 		case <-r.pulled:
 			if r.pullErr != nil {
 				// NOTE(stevvooe): We always try to pull the image to make sure we have
-				// the most up to date version. This will return an error, but we only
-				// log it. If the image truly doesn't exist, the create below will
-				// error out.
+				// the most up to date version.
 				//
 				// This gives us some nice behavior where we use up to date versions of
 				// mutable tags, but will still run if the old image is available but a
@@ -175,19 +174,22 @@ func (r *controller) Prepare(ctx context.Context) error {
 				// immutable tag or digest.
 				log.G(ctx).WithError(r.pullErr).Error("pulling image failed")
 
-				// If the image is not available locally, the pull error is the
-				// actual cause, so return it instead of the misleading
-				// "No such image" error that would otherwise result from the
-				// container create below. If the image _is_ available, keep
-				// going: a task whose image is already on the node must not be
-				// failed just because the registry could not be reached, for
-				// example when the task carries no registry credentials.
-				if !r.adapter.imageExists(ctx) {
-					// Allow a retried Prepare to start a new pull after a failure.
-					r.cancelPull()
+				// If the image is available locally, continue even if the pull
+				// failed (for example, because the task has no registry credentials).
+				// If the image is not found, prefer the original pull error over
+				// the misleading "No such image" error. Propagate other lookup
+				// errors as-is. Reset the pull state to allow subsequent attempts
+				// to retry the pull.
+				if _, err := r.adapter.imageBackend.GetImage(ctx, r.adapter.container.image(), imagebackend.GetImageOpts{}); err != nil {
+					if cerrdefs.IsNotFound(err) {
+						err = r.pullErr
+					}
+					if r.cancelPull != nil {
+						r.cancelPull()
+					}
 					r.pulled = nil
-
-					return r.pullErr
+					r.pullErr = nil
+					return err
 				}
 			}
 		}
