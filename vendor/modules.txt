@@ -1458,8 +1458,8 @@ github.com/moby/swarmkit/v2/volumequeue
 github.com/moby/swarmkit/v2/watch
 github.com/moby/swarmkit/v2/watch/queue
 github.com/moby/swarmkit/v2/xnet
-# github.com/moby/sys/atomicwriter v0.1.0
-## explicit; go 1.18
+# github.com/moby/sys/atomicwriter v0.2.0
+## explicit; go 1.24.0
 github.com/moby/sys/atomicwriter
 # github.com/moby/sys/mount v0.3.5
 ## explicit; go 1.18
