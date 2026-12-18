@@ -501,8 +501,8 @@ github.com/moby/sys/mountinfo v0.8.0 h1:H3rzJuzuDYzxUQGOpEESXGXYQkVtifvY1djF196k
 github.com/moby/sys/mountinfo v0.8.0/go.mod h1:5BQWZsv4jjiz+PnFRoVCAWsBGaXcx6Fm6Zh18ZQV86w=
 github.com/moby/sys/reexec v0.1.0 h1:RrBi8e0EBTLEgfruBOFcxtElzRGTEUkeIFaVXgU7wok=
 github.com/moby/sys/reexec v0.1.0/go.mod h1:EqjBg8F3X7iZe5pU6nRZnYCMUTXoxsjiIfHup5wYIN8=
-github.com/moby/sys/sequential v0.7.0 h1:ASQNGNROJSuOO6LL6bPHbKvuZu6NU8P4ldPWk31zj/8=
-github.com/moby/sys/sequential v0.7.0/go.mod h1:NfSTAp6V3fw4tmkD62PEcOKeZKquXT8VKCkf7aVR79o=
+github.com/moby/sys/sequential v0.8.0 h1:ourskIk8mqe/kufj+VQq8VisLBdbpdY68m8/TdsKWcI=
+github.com/moby/sys/sequential v0.8.0/go.mod h1:4hbhZYf4lYsyJhJH+xbvfaQyl3LgVbnC+EwYMj12UAs=
 github.com/moby/sys/signal v0.7.1 h1:PrQxdvxcGijdo6UXXo/lU/TvHUWyPhj7UOpSo8tuvk0=
 github.com/moby/sys/signal v0.7.1/go.mod h1:Se1VGehYokAkrSQwL4tDzHvETwUZlnY7S5XtQ50mQp8=
 github.com/moby/sys/symlink v0.3.1 h1:x8qYXEZP7TAP4nfX78KQV7f3saHPJop3NeZRdM42c/c=
