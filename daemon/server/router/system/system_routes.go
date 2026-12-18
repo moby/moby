@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/containerd/log"
@@ -219,6 +220,18 @@ func (s *systemRouter) getDiskUsage(ctx context.Context, w http.ResponseWriter, 
 		return err
 	}
 	diskUsage.BuildCache = buildCacheUsage
+
+	if versions.LessThan(version, "1.58") && diskUsage.Containers != nil && len(diskUsage.Containers.Items) > 0 {
+		// CurrentState was added in API 1.58; clear it on a copy, as the
+		// summarised containers are shared with other, in-flight requests
+		// through the disk-usage cache.
+		containerUsage := *diskUsage.Containers
+		containerUsage.Items = slices.Clone(containerUsage.Items)
+		for i := range containerUsage.Items {
+			containerUsage.Items[i].CurrentState = nil
+		}
+		diskUsage.Containers = &containerUsage
+	}
 
 	var legacy legacyDiskUsage
 	if legacyFields {

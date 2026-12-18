@@ -103,6 +103,7 @@ type Summary struct {
 	Labels                  map[string]string
 	State                   ContainerState
 	Status                  string
+	CurrentState            *StateSummary `json:"CurrentState,omitempty"`
 	HostConfig              struct {
 		NetworkMode string            `json:",omitempty"`
 		Annotations map[string]string `json:",omitempty"`

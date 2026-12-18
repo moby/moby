@@ -13,6 +13,13 @@ keywords: "API, Docker, rcli, REST, documentation"
      will be rejected.
 -->
 
+## v1.58 API changes
+
+* `GET /containers/json` and `GET /system/df` now includes a `CurrentState` field in the container
+  summary, providing structured state information (`Status`, `OOMKilled`,
+  `ExitCode`, `StartedAt`, and `FinishedAt`). This field is omitted for API
+  versions older than 1.58.
+
 ## v1.57 API changes
 
 * `GET /events`: `die` events for containers now include a `restarting`

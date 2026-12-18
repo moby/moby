@@ -251,3 +251,41 @@ func TestContainerList_HealthSummary(t *testing.T) {
 		})
 	}
 }
+
+func TestContainerList_CurrentState(t *testing.T) {
+	ctx := setupTest(t)
+	testcases := []struct {
+		apiVersion    string
+		expectCurrent bool
+	}{
+		{apiVersion: "1.57", expectCurrent: false},
+		{apiVersion: "1.58", expectCurrent: true},
+	}
+
+	for _, tc := range testcases {
+		t.Run("run with version v"+tc.apiVersion, func(t *testing.T) {
+			if tc.expectCurrent {
+				skip.If(t, versions.LessThan(testEnv.DaemonAPIVersion(), tc.apiVersion),
+					"requires API version "+tc.apiVersion+" or newer")
+			}
+
+			apiClient := request.NewAPIClient(t, client.WithAPIVersion(tc.apiVersion))
+
+			id := container.Create(ctx, t, apiClient)
+			defer container.Remove(ctx, t, apiClient, id, client.ContainerRemoveOptions{Force: true})
+
+			list, err := apiClient.ContainerList(ctx, client.ContainerListOptions{
+				All:     true,
+				Filters: make(client.Filters).Add("id", id),
+			})
+			assert.NilError(t, err)
+			assert.Assert(t, is.Len(list.Items, 1))
+			if tc.expectCurrent {
+				assert.Assert(t, list.Items[0].CurrentState != nil)
+				assert.Equal(t, list.Items[0].CurrentState.Status, containertypes.StateCreated)
+			} else {
+				assert.Check(t, list.Items[0].CurrentState == nil)
+			}
+		})
+	}
+}
