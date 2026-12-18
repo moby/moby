@@ -183,6 +183,10 @@ func (r *controller) Prepare(ctx context.Context) error {
 				// failed just because the registry could not be reached, for
 				// example when the task carries no registry credentials.
 				if !r.adapter.imageExists(ctx) {
+					// Allow a retried Prepare to start a new pull after a failure.
+					r.cancelPull()
+					r.pulled = nil
+
 					return r.pullErr
 				}
 			}
