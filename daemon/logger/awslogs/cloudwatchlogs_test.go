@@ -64,6 +64,7 @@ func testEventBatch(events []wrappedEvent) *eventBatch {
 
 func TestNewStreamConfig(t *testing.T) {
 	tests := []struct {
+		name               string
 		logStreamName      string
 		logGroupName       string
 		logCreateGroup     string
@@ -74,47 +75,76 @@ func TestNewStreamConfig(t *testing.T) {
 		datetimeFormat     string
 		multilinePattern   string
 		shouldErr          bool
-		testName           string
 	}{
-		{"", groupName, "", "", "", "", "", "", "", false, "defaults"},
-		{"", groupName, "invalid create group", "", "", "", "", "", "", true, "invalid create group"},
-		{"", groupName, "", "", "", "invalid flush interval", "", "", "", true, "invalid flush interval"},
-		{"", groupName, "", "", "", "", "invalid max buffered events", "", "", true, "invalid max buffered events"},
-		{"", groupName, "", "", "", "", "", "", "n{1001}", true, "invalid multiline pattern"},
-		{"", groupName, "", "", "", "15", "", "", "", false, "flush interval at 15"},
-		{"", groupName, "", "", "", "", "1024", "", "", false, "max buffered events at 1024"},
+		{
+			name:         "defaults",
+			logGroupName: groupName,
+		},
+		{
+			name:           "invalid create group",
+			logGroupName:   groupName,
+			logCreateGroup: "not-a-bool",
+			shouldErr:      true,
+		},
+		{
+			name:               "invalid flush interval",
+			logGroupName:       groupName,
+			forceFlushInterval: "not-a-number",
+			shouldErr:          true,
+		},
+		{
+			name:              "invalid max buffered events",
+			logGroupName:      groupName,
+			maxBufferedEvents: "not-a-number",
+			shouldErr:         true,
+		},
+		{
+			name:             "invalid multiline pattern",
+			logGroupName:     groupName,
+			multilinePattern: "n{1001}",
+			shouldErr:        true,
+		},
+		{
+			name:               "flush interval at 15",
+			logGroupName:       groupName,
+			forceFlushInterval: "15",
+		},
+		{
+			name:              "max buffered events at 1024",
+			logGroupName:      groupName,
+			maxBufferedEvents: "1024",
+		},
 	}
 
 	for _, tc := range tests {
-		t.Run(tc.testName, func(t *testing.T) {
-			cfg := map[string]string{
-				logGroupKey:           tc.logGroupName,
-				logCreateGroupKey:     tc.logCreateGroup,
-				"mode":                tc.logNonBlocking,
-				forceFlushIntervalKey: tc.forceFlushInterval,
-				maxBufferedEventsKey:  tc.maxBufferedEvents,
-				logStreamKey:          tc.logStreamName,
-				logCreateStreamKey:    tc.logCreateStream,
-				datetimeFormatKey:     tc.datetimeFormat,
-				multilinePatternKey:   tc.multilinePattern,
-			}
-
-			info := logger.Info{
-				Config: cfg,
-			}
-			logStreamConfig, err := newStreamConfig(info)
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := newStreamConfig(logger.Info{
+				Config: map[string]string{
+					logGroupKey:           tc.logGroupName,
+					logCreateGroupKey:     tc.logCreateGroup,
+					"mode":                tc.logNonBlocking,
+					forceFlushIntervalKey: tc.forceFlushInterval,
+					maxBufferedEventsKey:  tc.maxBufferedEvents,
+					logStreamKey:          tc.logStreamName,
+					logCreateStreamKey:    tc.logCreateStream,
+					datetimeFormatKey:     tc.datetimeFormat,
+					multilinePatternKey:   tc.multilinePattern,
+				},
+			})
 			if tc.shouldErr {
 				assert.Check(t, err != nil, "Expected an error")
 			} else {
 				assert.Check(t, err == nil, "Unexpected error")
-				assert.Check(t, logStreamConfig.logGroupName == tc.logGroupName, "Unexpected logGroupName")
+				assert.Check(t, cfg.logGroupName == tc.logGroupName, "Unexpected logGroupName")
 				if tc.forceFlushInterval != "" {
-					forceFlushIntervalAsInt, _ := strconv.Atoi(info.Config[forceFlushIntervalKey])
-					assert.Check(t, logStreamConfig.forceFlushInterval == time.Duration(forceFlushIntervalAsInt)*time.Second, "Unexpected forceFlushInterval")
+					interval, err := strconv.Atoi(tc.forceFlushInterval)
+					assert.NilError(t, err)
+					assert.Check(t, cfg.forceFlushInterval == time.Duration(interval)*time.Second, "Unexpected forceFlushInterval")
 				}
 				if tc.maxBufferedEvents != "" {
-					maxBufferedEvents, _ := strconv.Atoi(info.Config[maxBufferedEventsKey])
-					assert.Check(t, logStreamConfig.maxBufferedEvents == maxBufferedEvents, "Unexpected maxBufferedEvents")
+					events, err := strconv.Atoi(tc.maxBufferedEvents)
+					assert.NilError(t, err)
+					assert.Check(t, cfg.maxBufferedEvents == events, "Unexpected maxBufferedEvents")
 				}
 			}
 		})
@@ -133,15 +163,13 @@ func TestNewAWSLogsClientUserAgentHandler(t *testing.T) {
 		}, nil
 	})
 
-	info := logger.Info{
-		Config: map[string]string{
-			regionKey:   "us-east-1",
-			endpointKey: "http://cloudwatchlogs.test",
-		},
-	}
-
 	client, err := newAWSLogsClient(
-		info,
+		logger.Info{
+			Config: map[string]string{
+				regionKey:   "us-east-1",
+				endpointKey: "http://cloudwatchlogs.test",
+			},
+		},
 		config.WithCredentialsProvider(credentials.StaticCredentialsProvider{
 			Value: aws.Credentials{AccessKeyID: "AKID", SecretAccessKey: "SECRET", SessionToken: "SESSION"},
 		}),
@@ -177,16 +205,14 @@ func TestNewAWSLogsClientLogFormatHeaderHandler(t *testing.T) {
 			}))
 			defer ts.Close()
 
-			info := logger.Info{
-				Config: map[string]string{
-					regionKey:    "us-east-1",
-					logFormatKey: tc.logFormat,
-					endpointKey:  ts.URL,
-				},
-			}
-
 			client, err := newAWSLogsClient(
-				info,
+				logger.Info{
+					Config: map[string]string{
+						regionKey:    "us-east-1",
+						logFormatKey: tc.logFormat,
+						endpointKey:  ts.URL,
+					},
+				},
 				config.WithCredentialsProvider(credentials.StaticCredentialsProvider{
 					Value: aws.Credentials{AccessKeyID: "AKID", SecretAccessKey: "SECRET", SessionToken: "SESSION"},
 				}),
@@ -209,15 +235,13 @@ func TestNewAWSLogsClientAWSLogsEndpoint(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	info := logger.Info{
-		Config: map[string]string{
-			regionKey:   "us-east-1",
-			endpointKey: ts.URL,
-		},
-	}
-
 	client, err := newAWSLogsClient(
-		info,
+		logger.Info{
+			Config: map[string]string{
+				regionKey:   "us-east-1",
+				endpointKey: ts.URL,
+			},
+		},
 		config.WithCredentialsProvider(credentials.StaticCredentialsProvider{
 			Value: aws.Credentials{AccessKeyID: "AKID", SecretAccessKey: "SECRET", SessionToken: "SESSION"},
 		}),
@@ -232,10 +256,6 @@ func TestNewAWSLogsClientAWSLogsEndpoint(t *testing.T) {
 }
 
 func TestNewAWSLogsClientRegionDetect(t *testing.T) {
-	info := logger.Info{
-		Config: map[string]string{},
-	}
-
 	mockMetadata := newMockMetadataClient()
 	newRegionFinder = func(context.Context) (regionFinder, error) {
 		return mockMetadata, nil
@@ -244,7 +264,9 @@ func TestNewAWSLogsClientRegionDetect(t *testing.T) {
 		successResult: "us-east-1",
 	}
 
-	_, err := newAWSLogsClient(info)
+	_, err := newAWSLogsClient(logger.Info{
+		Config: map[string]string{},
+	})
 	assert.NilError(t, err)
 }
 
@@ -1462,13 +1484,11 @@ func TestCollectBatchWithDuplicateTimestamps(t *testing.T) {
 }
 
 func TestParseLogOptionsMultilinePattern(t *testing.T) {
-	info := logger.Info{
+	multilinePattern, err := parseMultilineOptions(logger.Info{
 		Config: map[string]string{
 			multilinePatternKey: "^xxxx",
 		},
-	}
-
-	multilinePattern, err := parseMultilineOptions(info)
+	})
 	assert.Check(t, err, "Received unexpected error")
 	assert.Check(t, multilinePattern.MatchString("xxxx"), "No multiline pattern match found")
 }
@@ -1488,12 +1508,11 @@ func TestParseLogOptionsDatetimeFormat(t *testing.T) {
 	}
 	for _, dt := range datetimeFormatTests {
 		t.Run(dt.match, func(t *testing.T) {
-			info := logger.Info{
+			multilinePattern, err := parseMultilineOptions(logger.Info{
 				Config: map[string]string{
 					datetimeFormatKey: dt.format,
 				},
-			}
-			multilinePattern, err := parseMultilineOptions(info)
+			})
 			assert.Check(t, err, "Received unexpected error")
 			assert.Check(t, multilinePattern.MatchString(dt.match), "No multiline pattern match found")
 		})
@@ -1526,12 +1545,10 @@ func TestValidateLogOptionsForceFlushIntervalSeconds(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.input, func(t *testing.T) {
-			cfg := map[string]string{
+			err := ValidateLogOpt(map[string]string{
 				forceFlushIntervalKey: tc.input,
 				logGroupKey:           groupName,
-			}
-
-			err := ValidateLogOpt(cfg)
+			})
 			if tc.shouldErr {
 				expectedErr := "must specify a positive integer for log opt 'awslogs-force-flush-interval-seconds': " + tc.input
 				assert.Error(t, err, expectedErr)
@@ -1555,12 +1572,10 @@ func TestValidateLogOptionsMaxBufferedEvents(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.input, func(t *testing.T) {
-			cfg := map[string]string{
+			err := ValidateLogOpt(map[string]string{
 				maxBufferedEventsKey: tc.input,
 				logGroupKey:          groupName,
-			}
-
-			err := ValidateLogOpt(cfg)
+			})
 			if tc.shouldErr {
 				expectedErr := "must specify a positive integer for log opt 'awslogs-max-buffered-events': " + tc.input
 				assert.Error(t, err, expectedErr)
@@ -1573,20 +1588,40 @@ func TestValidateLogOptionsMaxBufferedEvents(t *testing.T) {
 
 func TestValidateLogOptionsFormat(t *testing.T) {
 	tests := []struct {
+		name             string
 		format           string
 		multiLinePattern string
 		datetimeFormat   string
 		expErrMsg        string
 	}{
-		{"json/emf", "", "", ""},
-		{"random", "", "", "unsupported log format 'random'"},
-		{"", "", "", ""},
-		{"json/emf", "---", "", "you cannot configure log opt 'awslogs-datetime-format' or 'awslogs-multiline-pattern' when log opt 'awslogs-format' is set to 'json/emf'"},
-		{"json/emf", "", "yyyy-dd-mm", "you cannot configure log opt 'awslogs-datetime-format' or 'awslogs-multiline-pattern' when log opt 'awslogs-format' is set to 'json/emf'"},
+		{
+			name: "default format",
+		},
+		{
+			name:   "json/emf format",
+			format: "json/emf",
+		},
+		{
+			name:      "unsupported format",
+			format:    "random",
+			expErrMsg: "unsupported log format 'random'",
+		},
+		{
+			name:             "json/emf with multiline pattern",
+			format:           "json/emf",
+			multiLinePattern: "---",
+			expErrMsg:        "you cannot configure log opt 'awslogs-datetime-format' or 'awslogs-multiline-pattern' when log opt 'awslogs-format' is set to 'json/emf'",
+		},
+		{
+			name:           "json/emf with datetime format",
+			format:         "json/emf",
+			datetimeFormat: "yyyy-dd-mm",
+			expErrMsg:      "you cannot configure log opt 'awslogs-datetime-format' or 'awslogs-multiline-pattern' when log opt 'awslogs-format' is set to 'json/emf'",
+		},
 	}
 
-	for i, tc := range tests {
-		t.Run(fmt.Sprintf("%d/%s", i, tc.format), func(t *testing.T) {
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
 			cfg := map[string]string{
 				logGroupKey:  groupName,
 				logFormatKey: tc.format,
@@ -1610,15 +1645,28 @@ func TestValidateLogOptionsFormat(t *testing.T) {
 
 func TestValidateLogOptionsCreateLogStream(t *testing.T) {
 	for _, tc := range []struct {
+		name            string
 		createLogStream string
 		shouldErr       bool
 	}{
-		{"true", false},
-		{"false", false},
-		{"", false},
-		{"invalid", true},
+		{
+			name: "default",
+		},
+		{
+			name:            "enabled",
+			createLogStream: "true",
+		},
+		{
+			name:            "disabled",
+			createLogStream: "false",
+		},
+		{
+			name:            "invalid boolean",
+			createLogStream: "invalid",
+			shouldErr:       true,
+		},
 	} {
-		t.Run(tc.createLogStream, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			cfg := map[string]string{
 				logGroupKey:        groupName,
 				logCreateStreamKey: tc.createLogStream,
@@ -1635,15 +1683,15 @@ func TestValidateLogOptionsCreateLogStream(t *testing.T) {
 
 func TestCreateTagSuccess(t *testing.T) {
 	mockClient := &mockClient{}
-	info := logger.Info{
-		ContainerName: "/test-container",
-		ContainerID:   "container-abcdefghijklmnopqrstuvwxyz01234567890",
-		Config:        map[string]string{logger.AttrLogTag: "{{.Name}}/{{.FullID}}"},
-	}
-	logStreamName, e := loggerutils.ParseLogTag(info, loggerutils.DefaultTemplate)
-	if e != nil {
-		t.Errorf("Error generating tag: %q", e)
-	}
+	logStreamName, err := loggerutils.ParseLogTag(
+		logger.Info{
+			ContainerName: "/test-container",
+			ContainerID:   "container-abcdefghijklmnopqrstuvwxyz01234567890",
+			Config:        map[string]string{logger.AttrLogTag: "{{.Name}}/{{.FullID}}"},
+		},
+		loggerutils.DefaultTemplate,
+	)
+	assert.NilError(t, err, "Error generating tag")
 	stream := &logStream{
 		client:          mockClient,
 		logGroupName:    groupName,
@@ -1656,8 +1704,7 @@ func TestCreateTagSuccess(t *testing.T) {
 		return &cloudwatchlogs.CreateLogStreamOutput{}, nil
 	}
 
-	err := stream.create()
-
+	err = stream.create()
 	assert.NilError(t, err)
 	assert.Equal(t, 1, len(calls))
 	argument := calls[0]
@@ -1857,11 +1904,10 @@ func TestNewStreamConfigEntity(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.testName, func(t *testing.T) {
-			info := logger.Info{
+			streamConfig, err := newStreamConfig(logger.Info{
 				ContainerName: tc.containerName,
 				Config:        tc.config,
-			}
-			streamConfig, err := newStreamConfig(info)
+			})
 			if tc.shouldErr {
 				assert.Check(t, err != nil, "Expected an error")
 				return
@@ -2033,14 +2079,12 @@ func TestNewAWSLogsClientCredentialEndpointDetect(t *testing.T) {
 	// set the SDKEndpoint in the driver
 	newSDKEndpoint = testServer.URL
 
-	info := logger.Info{
+	client, err := newAWSLogsClient(logger.Info{
 		Config: map[string]string{
 			endpointKey:            testServer.URL,
 			credentialsEndpointKey: "/creds",
 		},
-	}
-
-	client, err := newAWSLogsClient(info)
+	})
 	assert.Check(t, err)
 
 	_, err = client.CreateLogGroup(t.Context(), &cloudwatchlogs.CreateLogGroupInput{LogGroupName: aws.String("foo")})
