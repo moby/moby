@@ -66,7 +66,7 @@ func (d *driver) populateNetworks() error {
 	))
 	for _, kvo := range kvol {
 		ncfg := kvo.(*networkConfiguration)
-		if err = d.createNetwork(ctx, ncfg); err != nil {
+		if err = d.createNetwork(ctx, ncfg, true); err != nil {
 			log.G(context.TODO()).Warnf("could not create bridge network for id %s bridge name %s while booting up from persistent state: %v", ncfg.ID, ncfg.BridgeName, err)
 			continue
 		}
@@ -90,6 +90,17 @@ func (d *driver) populateEndpoints() error {
 		ep := kvo.(*bridgeEndpoint)
 		n, ok := d.networks[ep.nid]
 		if !ok {
+			// If the network's config is still in the store, the network
+			// failed to restore. Keep its endpoints, so that their state
+			// (port mappings, firewall rules) can be restored by a future
+			// daemon start, along with the network itself.
+			if err := d.store.GetObject(&networkConfiguration{ID: ep.nid}); err == nil {
+				log.G(context.TODO()).Debugf("Network (%.7s) not restored, keeping bridge endpoint (%.7s) in store", ep.nid, ep.id)
+				continue
+			} else if !errors.Is(err, datastore.ErrKeyNotFound) {
+				log.G(context.TODO()).WithError(err).Warnf("Failed to check stored config for network (%.7s), keeping bridge endpoint (%.7s) in store", ep.nid, ep.id)
+				continue
+			}
 			log.G(context.TODO()).Debugf("Network (%.7s) not found for restored bridge endpoint (%.7s)", ep.nid, ep.id)
 			log.G(context.TODO()).Debugf("Deleting stale bridge endpoint (%.7s) from store", ep.id)
 			if err := d.storeDelete(ep); err != nil {
@@ -110,6 +121,51 @@ func (d *driver) populateEndpoints() error {
 	}
 
 	return nil
+}
+
+// deleteStoredNetwork removes a network that is not in d.networks, but whose
+// config is still in the store because it failed to restore, along with its
+// stored endpoints and its bridge device. It returns datastore.ErrKeyNotFound
+// if the network has no stored config.
+func (d *driver) deleteStoredNetwork(nid string) error {
+	if d.store == nil {
+		return datastore.ErrKeyNotFound
+	}
+	config := &networkConfiguration{ID: nid}
+	if err := d.store.GetObject(config); err != nil {
+		return err
+	}
+
+	if kvol, err := d.store.List(&bridgeEndpoint{}); err == nil {
+		for _, kvo := range kvol {
+			ep := kvo.(*bridgeEndpoint)
+			if ep.nid != nid {
+				continue
+			}
+			if ep.srcName != "" {
+				if link, err := d.nlh.LinkByName(ep.srcName); err == nil {
+					if err := d.nlh.LinkDel(link); err != nil {
+						log.G(context.TODO()).WithError(err).Errorf("Failed to delete interface (%s)'s link on endpoint (%s) delete", ep.srcName, ep.id)
+					}
+				}
+			}
+			if err := d.storeDelete(ep); err != nil {
+				log.G(context.TODO()).Warnf("Failed to remove bridge endpoint %.7s from store: %v", ep.id, err)
+			}
+		}
+	} else if !errors.Is(err, datastore.ErrKeyNotFound) {
+		log.G(context.TODO()).WithError(err).Warnf("Failed to list bridge endpoints for network %s delete", nid)
+	}
+
+	n := &bridgeNetwork{id: nid, config: config, driver: d}
+	if config.BridgeName != "" {
+		if link, err := d.nlh.LinkByName(config.BridgeName); err == nil {
+			n.bridge = &bridgeInterface{Link: link, nlh: d.nlh}
+		}
+	}
+	d.cleanupNetwork(n)
+
+	return d.storeDelete(config)
 }
 
 func (d *driver) storeUpdate(ctx context.Context, kvObject datastore.KVObject) error {
