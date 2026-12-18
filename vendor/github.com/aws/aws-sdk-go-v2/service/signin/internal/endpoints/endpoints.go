@@ -7,6 +7,7 @@ import (
 	endpoints "github.com/aws/aws-sdk-go-v2/internal/endpoints/v2"
 	"github.com/aws/smithy-go/logging"
 	"regexp"
+	"sync"
 )
 
 // Options is the endpoint resolver configuration options
@@ -80,11 +81,11 @@ func (r *Resolver) ResolveEndpoint(region string, options Options) (endpoint aws
 // New returns a new Resolver
 func New() *Resolver {
 	return &Resolver{
-		partitions: defaultPartitions,
+		partitions: defaultPartitions(),
 	}
 }
 
-var partitionRegexp = struct {
+type partitionRegexps struct {
 	Aws      *regexp.Regexp
 	AwsCn    *regexp.Regexp
 	AwsEusc  *regexp.Regexp
@@ -93,241 +94,258 @@ var partitionRegexp = struct {
 	AwsIsoE  *regexp.Regexp
 	AwsIsoF  *regexp.Regexp
 	AwsUsGov *regexp.Regexp
-}{
-
-	Aws:      regexp.MustCompile("^(us|eu|ap|sa|ca|me|af|il|mx)\\-\\w+\\-\\d+$"),
-	AwsCn:    regexp.MustCompile("^cn\\-\\w+\\-\\d+$"),
-	AwsEusc:  regexp.MustCompile("^eusc\\-(de)\\-\\w+\\-\\d+$"),
-	AwsIso:   regexp.MustCompile("^us\\-iso\\-\\w+\\-\\d+$"),
-	AwsIsoB:  regexp.MustCompile("^us\\-isob\\-\\w+\\-\\d+$"),
-	AwsIsoE:  regexp.MustCompile("^eu\\-isoe\\-\\w+\\-\\d+$"),
-	AwsIsoF:  regexp.MustCompile("^us\\-isof\\-\\w+\\-\\d+$"),
-	AwsUsGov: regexp.MustCompile("^us\\-gov\\-\\w+\\-\\d+$"),
 }
 
-var defaultPartitions = endpoints.Partitions{
-	{
-		ID: "aws",
-		Defaults: map[endpoints.DefaultKey]endpoints.Endpoint{
+var partitionRegexpOnce sync.Once
+var partitionRegexpValue *partitionRegexps
+
+func partitionRegexp() *partitionRegexps {
+	partitionRegexpOnce.Do(func() {
+		partitionRegexpValue = &partitionRegexps{
+			Aws:      regexp.MustCompile("^(us|eu|ap|sa|ca|me|af|il|mx)\\-\\w+\\-\\d+$"),
+			AwsCn:    regexp.MustCompile("^cn\\-\\w+\\-\\d+$"),
+			AwsEusc:  regexp.MustCompile("^eusc\\-(de)\\-\\w+\\-\\d+$"),
+			AwsIso:   regexp.MustCompile("^us\\-iso\\-\\w+\\-\\d+$"),
+			AwsIsoB:  regexp.MustCompile("^us\\-isob\\-\\w+\\-\\d+$"),
+			AwsIsoE:  regexp.MustCompile("^eu\\-isoe\\-\\w+\\-\\d+$"),
+			AwsIsoF:  regexp.MustCompile("^us\\-isof\\-\\w+\\-\\d+$"),
+			AwsUsGov: regexp.MustCompile("^us\\-gov\\-\\w+\\-\\d+$"),
+		}
+	})
+	return partitionRegexpValue
+}
+
+var defaultPartitionsOnce sync.Once
+var defaultPartitionsValue endpoints.Partitions
+
+func defaultPartitions() endpoints.Partitions {
+	defaultPartitionsOnce.Do(func() {
+		defaultPartitionsValue = endpoints.Partitions{
 			{
-				Variant: endpoints.DualStackVariant,
-			}: {
-				Hostname:          "signin.{region}.api.aws",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
+				ID: "aws",
+				Defaults: map[endpoints.DefaultKey]endpoints.Endpoint{
+					{
+						Variant: endpoints.DualStackVariant,
+					}: {
+						Hostname:          "signin.{region}.api.aws",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+					{
+						Variant: endpoints.FIPSVariant,
+					}: {
+						Hostname:          "signin-fips.{region}.amazonaws.com",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+					{
+						Variant: endpoints.FIPSVariant | endpoints.DualStackVariant,
+					}: {
+						Hostname:          "signin-fips.{region}.api.aws",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+					{
+						Variant: 0,
+					}: {
+						Hostname:          "signin.{region}.amazonaws.com",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+				},
+				RegionRegex:    partitionRegexp().Aws,
+				IsRegionalized: true,
 			},
 			{
-				Variant: endpoints.FIPSVariant,
-			}: {
-				Hostname:          "signin-fips.{region}.amazonaws.com",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
+				ID: "aws-cn",
+				Defaults: map[endpoints.DefaultKey]endpoints.Endpoint{
+					{
+						Variant: endpoints.DualStackVariant,
+					}: {
+						Hostname:          "signin.{region}.api.amazonwebservices.com.cn",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+					{
+						Variant: endpoints.FIPSVariant,
+					}: {
+						Hostname:          "signin-fips.{region}.amazonaws.com.cn",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+					{
+						Variant: endpoints.FIPSVariant | endpoints.DualStackVariant,
+					}: {
+						Hostname:          "signin-fips.{region}.api.amazonwebservices.com.cn",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+					{
+						Variant: 0,
+					}: {
+						Hostname:          "signin.{region}.amazonaws.com.cn",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+				},
+				RegionRegex:    partitionRegexp().AwsCn,
+				IsRegionalized: true,
 			},
 			{
-				Variant: endpoints.FIPSVariant | endpoints.DualStackVariant,
-			}: {
-				Hostname:          "signin-fips.{region}.api.aws",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
+				ID: "aws-eusc",
+				Defaults: map[endpoints.DefaultKey]endpoints.Endpoint{
+					{
+						Variant: endpoints.DualStackVariant,
+					}: {
+						Hostname:          "signin.{region}.api.amazonwebservices.eu",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+					{
+						Variant: endpoints.FIPSVariant,
+					}: {
+						Hostname:          "signin-fips.{region}.amazonaws.eu",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+					{
+						Variant: endpoints.FIPSVariant | endpoints.DualStackVariant,
+					}: {
+						Hostname:          "signin-fips.{region}.api.amazonwebservices.eu",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+					{
+						Variant: 0,
+					}: {
+						Hostname:          "signin.{region}.amazonaws.eu",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+				},
+				RegionRegex:    partitionRegexp().AwsEusc,
+				IsRegionalized: true,
 			},
 			{
-				Variant: 0,
-			}: {
-				Hostname:          "signin.{region}.amazonaws.com",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
-			},
-		},
-		RegionRegex:    partitionRegexp.Aws,
-		IsRegionalized: true,
-	},
-	{
-		ID: "aws-cn",
-		Defaults: map[endpoints.DefaultKey]endpoints.Endpoint{
-			{
-				Variant: endpoints.DualStackVariant,
-			}: {
-				Hostname:          "signin.{region}.api.amazonwebservices.com.cn",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
-			},
-			{
-				Variant: endpoints.FIPSVariant,
-			}: {
-				Hostname:          "signin-fips.{region}.amazonaws.com.cn",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
+				ID: "aws-iso",
+				Defaults: map[endpoints.DefaultKey]endpoints.Endpoint{
+					{
+						Variant: endpoints.FIPSVariant,
+					}: {
+						Hostname:          "signin-fips.{region}.c2s.ic.gov",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+					{
+						Variant: 0,
+					}: {
+						Hostname:          "signin.{region}.c2s.ic.gov",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+				},
+				RegionRegex:    partitionRegexp().AwsIso,
+				IsRegionalized: true,
 			},
 			{
-				Variant: endpoints.FIPSVariant | endpoints.DualStackVariant,
-			}: {
-				Hostname:          "signin-fips.{region}.api.amazonwebservices.com.cn",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
+				ID: "aws-iso-b",
+				Defaults: map[endpoints.DefaultKey]endpoints.Endpoint{
+					{
+						Variant: endpoints.FIPSVariant,
+					}: {
+						Hostname:          "signin-fips.{region}.sc2s.sgov.gov",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+					{
+						Variant: 0,
+					}: {
+						Hostname:          "signin.{region}.sc2s.sgov.gov",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+				},
+				RegionRegex:    partitionRegexp().AwsIsoB,
+				IsRegionalized: true,
 			},
 			{
-				Variant: 0,
-			}: {
-				Hostname:          "signin.{region}.amazonaws.com.cn",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
-			},
-		},
-		RegionRegex:    partitionRegexp.AwsCn,
-		IsRegionalized: true,
-	},
-	{
-		ID: "aws-eusc",
-		Defaults: map[endpoints.DefaultKey]endpoints.Endpoint{
-			{
-				Variant: endpoints.DualStackVariant,
-			}: {
-				Hostname:          "signin.{region}.api.amazonwebservices.eu",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
-			},
-			{
-				Variant: endpoints.FIPSVariant,
-			}: {
-				Hostname:          "signin-fips.{region}.amazonaws.eu",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
+				ID: "aws-iso-e",
+				Defaults: map[endpoints.DefaultKey]endpoints.Endpoint{
+					{
+						Variant: endpoints.FIPSVariant,
+					}: {
+						Hostname:          "signin-fips.{region}.cloud.adc-e.uk",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+					{
+						Variant: 0,
+					}: {
+						Hostname:          "signin.{region}.cloud.adc-e.uk",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+				},
+				RegionRegex:    partitionRegexp().AwsIsoE,
+				IsRegionalized: true,
 			},
 			{
-				Variant: endpoints.FIPSVariant | endpoints.DualStackVariant,
-			}: {
-				Hostname:          "signin-fips.{region}.api.amazonwebservices.eu",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
+				ID: "aws-iso-f",
+				Defaults: map[endpoints.DefaultKey]endpoints.Endpoint{
+					{
+						Variant: endpoints.FIPSVariant,
+					}: {
+						Hostname:          "signin-fips.{region}.csp.hci.ic.gov",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+					{
+						Variant: 0,
+					}: {
+						Hostname:          "signin.{region}.csp.hci.ic.gov",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+				},
+				RegionRegex:    partitionRegexp().AwsIsoF,
+				IsRegionalized: true,
 			},
 			{
-				Variant: 0,
-			}: {
-				Hostname:          "signin.{region}.amazonaws.eu",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
+				ID: "aws-us-gov",
+				Defaults: map[endpoints.DefaultKey]endpoints.Endpoint{
+					{
+						Variant: endpoints.DualStackVariant,
+					}: {
+						Hostname:          "signin.{region}.api.aws",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+					{
+						Variant: endpoints.FIPSVariant,
+					}: {
+						Hostname:          "signin-fips.{region}.amazonaws.com",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+					{
+						Variant: endpoints.FIPSVariant | endpoints.DualStackVariant,
+					}: {
+						Hostname:          "signin-fips.{region}.api.aws",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+					{
+						Variant: 0,
+					}: {
+						Hostname:          "signin.{region}.amazonaws.com",
+						Protocols:         []string{"https"},
+						SignatureVersions: []string{"v4"},
+					},
+				},
+				RegionRegex:    partitionRegexp().AwsUsGov,
+				IsRegionalized: true,
 			},
-		},
-		RegionRegex:    partitionRegexp.AwsEusc,
-		IsRegionalized: true,
-	},
-	{
-		ID: "aws-iso",
-		Defaults: map[endpoints.DefaultKey]endpoints.Endpoint{
-			{
-				Variant: endpoints.FIPSVariant,
-			}: {
-				Hostname:          "signin-fips.{region}.c2s.ic.gov",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
-			},
-			{
-				Variant: 0,
-			}: {
-				Hostname:          "signin.{region}.c2s.ic.gov",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
-			},
-		},
-		RegionRegex:    partitionRegexp.AwsIso,
-		IsRegionalized: true,
-	},
-	{
-		ID: "aws-iso-b",
-		Defaults: map[endpoints.DefaultKey]endpoints.Endpoint{
-			{
-				Variant: endpoints.FIPSVariant,
-			}: {
-				Hostname:          "signin-fips.{region}.sc2s.sgov.gov",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
-			},
-			{
-				Variant: 0,
-			}: {
-				Hostname:          "signin.{region}.sc2s.sgov.gov",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
-			},
-		},
-		RegionRegex:    partitionRegexp.AwsIsoB,
-		IsRegionalized: true,
-	},
-	{
-		ID: "aws-iso-e",
-		Defaults: map[endpoints.DefaultKey]endpoints.Endpoint{
-			{
-				Variant: endpoints.FIPSVariant,
-			}: {
-				Hostname:          "signin-fips.{region}.cloud.adc-e.uk",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
-			},
-			{
-				Variant: 0,
-			}: {
-				Hostname:          "signin.{region}.cloud.adc-e.uk",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
-			},
-		},
-		RegionRegex:    partitionRegexp.AwsIsoE,
-		IsRegionalized: true,
-	},
-	{
-		ID: "aws-iso-f",
-		Defaults: map[endpoints.DefaultKey]endpoints.Endpoint{
-			{
-				Variant: endpoints.FIPSVariant,
-			}: {
-				Hostname:          "signin-fips.{region}.csp.hci.ic.gov",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
-			},
-			{
-				Variant: 0,
-			}: {
-				Hostname:          "signin.{region}.csp.hci.ic.gov",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
-			},
-		},
-		RegionRegex:    partitionRegexp.AwsIsoF,
-		IsRegionalized: true,
-	},
-	{
-		ID: "aws-us-gov",
-		Defaults: map[endpoints.DefaultKey]endpoints.Endpoint{
-			{
-				Variant: endpoints.DualStackVariant,
-			}: {
-				Hostname:          "signin.{region}.api.aws",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
-			},
-			{
-				Variant: endpoints.FIPSVariant,
-			}: {
-				Hostname:          "signin-fips.{region}.amazonaws.com",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
-			},
-			{
-				Variant: endpoints.FIPSVariant | endpoints.DualStackVariant,
-			}: {
-				Hostname:          "signin-fips.{region}.api.aws",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
-			},
-			{
-				Variant: 0,
-			}: {
-				Hostname:          "signin.{region}.amazonaws.com",
-				Protocols:         []string{"https"},
-				SignatureVersions: []string{"v4"},
-			},
-		},
-		RegionRegex:    partitionRegexp.AwsUsGov,
-		IsRegionalized: true,
-	},
+		}
+	})
+	return defaultPartitionsValue
 }
