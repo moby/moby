@@ -692,6 +692,7 @@ func (l *logStream) collectBatch(created chan bool) {
 				if eventBufferExpired || eventBufferNegative {
 					l.processEvent(batch, eventBuffer, eventBufferTimestamp)
 					eventBuffer = eventBuffer[:0]
+					eventBufferTimestamp = 0
 				}
 			}
 			l.publishBatch(batch)

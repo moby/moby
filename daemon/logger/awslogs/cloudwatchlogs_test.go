@@ -872,6 +872,163 @@ func TestCollectBatchMultilinePatternMaxEventAge(t *testing.T) {
 	stream.Close()
 }
 
+func TestCollectBatchMultilinePatternTimestampResetAfterFlush(t *testing.T) {
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	tLater := t0.Add(10 * time.Minute)
+
+	setup := func(t *testing.T) (*logStream, chan time.Time, chan *cloudwatchlogs.PutLogEventsInput, chan struct{}) {
+		t.Helper()
+		origNewTicker := newTicker
+		t.Cleanup(func() {
+			newTicker = origNewTicker
+		})
+
+		calls := make(chan *cloudwatchlogs.PutLogEventsInput, 10)
+		mockClient := &mockClient{
+			putLogEventsFunc: func(ctx context.Context, input *cloudwatchlogs.PutLogEventsInput, opts ...func(*cloudwatchlogs.Options)) (*cloudwatchlogs.PutLogEventsOutput, error) {
+				calls <- input
+				return &cloudwatchlogs.PutLogEventsOutput{
+					NextSequenceToken: aws.String(nextSequenceToken),
+				}, nil
+			},
+		}
+		stream := &logStream{
+			client:           mockClient,
+			logGroupName:     groupName,
+			logStreamName:    streamName,
+			multilinePattern: regexp.MustCompile("^xxxx"),
+			sequenceToken:    aws.String(sequenceToken),
+			messages:         loggerutils.NewMessageQueue(0),
+		}
+		ticks := make(chan time.Time)
+		newTicker = func(_ time.Duration) *time.Ticker {
+			return &time.Ticker{
+				C: ticks,
+			}
+		}
+
+		d := make(chan bool)
+		close(d)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			stream.collectBatch(d)
+		}()
+
+		return stream, ticks, calls, done
+	}
+
+	t.Run("max event age flush", func(t *testing.T) {
+		stream, ticks, calls, done := setup(t)
+
+		assert.NilError(t, stream.Log(&logger.Message{
+			Line:      []byte("line 1"),
+			Timestamp: t0,
+		}))
+		assert.NilError(t, stream.Log(&logger.Message{
+			Line:      []byte("line 2"),
+			Timestamp: t0.Add(time.Second),
+		}))
+
+		// Expire the first buffered event via ticker.
+		ticks <- t0.Add(defaultForceFlushInterval)
+
+		first := <-calls
+		assert.Assert(t, is.Len(first.LogEvents, 1))
+		assert.Check(t, is.Equal(aws.ToString(first.LogEvents[0].Message), "line 1\nline 2\n"))
+		assert.Check(t, is.Equal(aws.ToInt64(first.LogEvents[0].Timestamp), t0.UnixMilli()))
+
+		// Log a subsequent non-matching line much later.
+		assert.NilError(t, stream.Log(&logger.Message{
+			Line:      []byte("line 3"),
+			Timestamp: tLater,
+		}))
+
+		// A tick before defaultForceFlushInterval has elapsed since tLater must not
+		// flush the new event buffer prematurely.
+		ticks <- tLater.Add(time.Second)
+
+		assert.NilError(t, stream.Log(&logger.Message{
+			Line:      []byte("line 4"),
+			Timestamp: tLater.Add(2 * time.Second),
+		}))
+
+		// Expire the second buffered event via ticker.
+		ticks <- tLater.Add(defaultForceFlushInterval)
+
+		second := <-calls
+		assert.Assert(t, is.Len(second.LogEvents, 1))
+		assert.Check(t, is.Equal(aws.ToString(second.LogEvents[0].Message), "line 3\nline 4\n"))
+		assert.Check(t, is.Equal(aws.ToInt64(second.LogEvents[0].Timestamp), tLater.UnixMilli()))
+
+		assert.NilError(t, stream.Close())
+		<-done
+		assert.Check(t, is.Len(calls, 0))
+	})
+
+	t.Run("negative event age flush", func(t *testing.T) {
+		stream, ticks, calls, done := setup(t)
+
+		assert.NilError(t, stream.Log(&logger.Message{
+			Line:      []byte("line 1"),
+			Timestamp: t0,
+		}))
+
+		// Flush with negative event buffer age (clock moved backward).
+		ticks <- t0.Add(-time.Second)
+
+		first := <-calls
+		assert.Assert(t, is.Len(first.LogEvents, 1))
+		assert.Check(t, is.Equal(aws.ToString(first.LogEvents[0].Message), "line 1\n"))
+		assert.Check(t, is.Equal(aws.ToInt64(first.LogEvents[0].Timestamp), t0.UnixMilli()))
+
+		// A later non-matching line must use its own timestamp rather than t0.
+		assert.NilError(t, stream.Log(&logger.Message{
+			Line:      []byte("line 2"),
+			Timestamp: tLater,
+		}))
+
+		assert.NilError(t, stream.Close())
+		<-done
+
+		second := <-calls
+		assert.Assert(t, is.Len(second.LogEvents, 1))
+		assert.Check(t, is.Equal(aws.ToString(second.LogEvents[0].Message), "line 2\n"))
+		assert.Check(t, is.Equal(aws.ToInt64(second.LogEvents[0].Timestamp), tLater.UnixMilli()))
+		assert.Check(t, is.Len(calls, 0))
+	})
+
+	t.Run("matched event flushed by ticker then unmatched", func(t *testing.T) {
+		stream, ticks, calls, done := setup(t)
+
+		assert.NilError(t, stream.Log(&logger.Message{
+			Line:      []byte("xxxx matched"),
+			Timestamp: t0,
+		}))
+
+		ticks <- t0.Add(defaultForceFlushInterval)
+
+		first := <-calls
+		assert.Assert(t, is.Len(first.LogEvents, 1))
+		assert.Check(t, is.Equal(aws.ToString(first.LogEvents[0].Message), "xxxx matched\n"))
+		assert.Check(t, is.Equal(aws.ToInt64(first.LogEvents[0].Timestamp), t0.UnixMilli()))
+
+		assert.NilError(t, stream.Log(&logger.Message{
+			Line:      []byte("unmatched later"),
+			Timestamp: tLater,
+		}))
+
+		assert.NilError(t, stream.Close())
+		<-done
+
+		second := <-calls
+		assert.Assert(t, is.Len(second.LogEvents, 1))
+		assert.Check(t, is.Equal(aws.ToString(second.LogEvents[0].Message), "unmatched later\n"))
+		assert.Check(t, is.Equal(aws.ToInt64(second.LogEvents[0].Timestamp), tLater.UnixMilli()))
+		assert.Check(t, is.Len(calls, 0))
+	})
+}
+
 func TestCollectBatchMultilinePatternNegativeEventAge(t *testing.T) {
 	mockClient := &mockClient{}
 	multilinePattern := regexp.MustCompile("xxxx")
