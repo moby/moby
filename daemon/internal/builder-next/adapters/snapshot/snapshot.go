@@ -10,6 +10,7 @@ import (
 	"github.com/containerd/containerd/v2/core/mount"
 	"github.com/containerd/containerd/v2/core/snapshots"
 	cerrdefs "github.com/containerd/errdefs"
+	"github.com/containerd/log"
 	"github.com/moby/buildkit/identity"
 	"github.com/moby/buildkit/snapshot"
 	"github.com/moby/buildkit/util/leaseutil"
@@ -85,6 +86,19 @@ func NewSnapshotter(opt Opt, prevLM leases.Manager, ns string) (_ snapshot.Snaps
 		reg:               reg,
 		layerCreateLocker: locker.New(),
 	}
+	defer func() {
+		if retErr != nil {
+			// Unwind every reference acquired during restoration so that
+			// releasing the original owner still removes the layers.
+			s.mu.Lock()
+			refs := s.refs
+			s.refs = map[string]layer.Layer{}
+			s.mu.Unlock()
+			for _, l := range refs {
+				layer.ReleaseAndLog(s.opt.LayerStore, l)
+			}
+		}
+	}()
 
 	slm := newLeaseManager(s, prevLM)
 	lm := leaseutil.WithNamespace(slm, ns)
@@ -100,7 +114,15 @@ func NewSnapshotter(opt Opt, prevLM leases.Manager, ns string) (_ snapshot.Snaps
 		}
 		for _, r := range rr {
 			if r.Type == "snapshots/default" {
-				slm.addRef(l.ID, r.ID)
+				if err := slm.addRef(l.ID, r.ID); err != nil {
+					if errors.Is(err, layer.ErrLayerDoesNotExist) {
+						// Stale lease resource: skip it and let BuildKit
+						// recover, rather than failing daemon startup.
+						log.G(context.TODO()).WithError(err).Warnf("skipping stale lease %s resource %s", l.ID, r.ID)
+						continue
+					}
+					return nil, nil, errors.Wrapf(err, "failed to restore lease %s resource %s", l.ID, r.ID)
+				}
 			}
 		}
 	}
@@ -214,7 +236,14 @@ func (s *snapshotter) getLayer(key string, withCommitted bool) (layer.Layer, err
 			_, err := tx.CreateBucketIfNotExists([]byte(key))
 			return errors.WithStack(err)
 		}); err != nil {
+			// Undo the side effects of this attempt: drop the cache entry
+			// and give back the reference acquired from the layer store.
+			// Use ReleaseAndLog so that a failure to clean up the
+			// graphdriver is recorded, while the original error is still
+			// returned to the caller.
+			delete(s.refs, key)
 			s.mu.Unlock()
+			layer.ReleaseAndLog(s.opt.LayerStore, l)
 			return nil, err
 		}
 	}
