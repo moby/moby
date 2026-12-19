@@ -861,6 +861,15 @@ func releasePools(ipam ipamapi.Ipam, icList []*api.IPAMConfig, pools map[netip.P
 		if err := ipam.ReleaseAddress(pools[subnet], net.ParseIP(ic.Gateway)); err != nil {
 			log.G(context.TODO()).WithError(err).Errorf("Failed to release address %s", ic.Subnet)
 		}
+		for k, v := range ic.Reserved {
+			ip := net.ParseIP(v)
+			if ip == nil {
+				continue
+			}
+			if err := ipam.ReleaseAddress(pools[subnet], ip); err != nil && !errors.Is(err, ipamapi.ErrIPOutOfRange) {
+				log.G(context.TODO()).WithError(err).Errorf("Failed to release reserved address %s (%s) for subnet %s", k, v, ic.Subnet)
+			}
+		}
 	}
 
 	for k, p := range pools {
@@ -946,6 +955,7 @@ func (na *cnmNetworkAllocator) allocatePools(n *api.Network) (map[netip.Prefix]s
 		dOptions = setIPAMSerialAlloc(dOptions)
 		defer delete(dOptions, ipamapi.RequestAddressType)
 
+		var gwAllocated bool
 		if ic.Gateway != "" || gwIP == nil {
 			gwIP, _, err = ipam.RequestAddress(alloc.PoolID, net.ParseIP(ic.Gateway), dOptions)
 			if err != nil {
@@ -953,6 +963,7 @@ func (na *cnmNetworkAllocator) allocatePools(n *api.Network) (map[netip.Prefix]s
 				releasePools(ipam, ipamConfigs[:i], pools)
 				return nil, err
 			}
+			gwAllocated = true
 		}
 
 		// The IPAM config contain an unspecified subnet if a network with a specific prefix size
@@ -966,6 +977,49 @@ func (na *cnmNetworkAllocator) allocatePools(n *api.Network) (map[netip.Prefix]s
 			ic.Gateway = gwIP.IP.String()
 		}
 
+		// Auxiliary/reserved addresses must be part of the master address pool.
+		// If they fall into the container addressable pool, reserve them.
+		if len(ic.Reserved) > 0 {
+			allocatedReserved := make([]net.IP, 0, len(ic.Reserved))
+			rollback := func() {
+				for _, reservedIP := range allocatedReserved {
+					if err := ipam.ReleaseAddress(alloc.PoolID, reservedIP); err != nil {
+						log.G(context.TODO()).WithError(err).Errorf("Failed to release reserved address %s", reservedIP)
+					}
+				}
+				if gwAllocated {
+					if err := ipam.ReleaseAddress(alloc.PoolID, net.ParseIP(ic.Gateway)); err != nil {
+						log.G(context.TODO()).WithError(err).Errorf("Failed to release gateway address %s", ic.Gateway)
+					}
+				}
+				releasePools(ipam, ipamConfigs[:i], pools)
+			}
+
+			for k, v := range ic.Reserved {
+				addr, err := netip.ParseAddr(v)
+				if err != nil {
+					rollback()
+					return nil, fmt.Errorf("non parsable reserved ip address (%s:%s): %w", k, v, err)
+				}
+				addr = addr.Unmap()
+				if !alloc.Pool.Contains(addr) {
+					rollback()
+					return nil, fmt.Errorf("reserved address (%s:%s) must belong to the master pool: %s", k, v, alloc.Pool)
+				}
+				reservedIP := addr.AsSlice()
+				// Attempt reservation in the container addressable pool; ignore ErrIPOutOfRange
+				// if the address belongs to the master pool but outside the sub-pool.
+				_, _, err = ipam.RequestAddress(alloc.PoolID, reservedIP, nil)
+				if err != nil {
+					if errors.Is(err, ipamapi.ErrIPOutOfRange) {
+						continue
+					}
+					rollback()
+					return nil, fmt.Errorf("failed to allocate reserved ip address (%s:%s): %w", k, v, err)
+				}
+				allocatedReserved = append(allocatedReserved, reservedIP)
+			}
+		}
 	}
 
 	return pools, nil

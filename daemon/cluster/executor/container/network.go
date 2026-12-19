@@ -3,6 +3,7 @@ package container
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 
 	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/v2/daemon/internal/netiputil"
@@ -27,6 +28,20 @@ func ipamConfig(ic *api.IPAMConfig) (network.IPAMConfig, error) {
 	cfg.Gateway = gw.Unmap()
 	if err != nil {
 		errs = append(errs, fmt.Errorf("invalid gateway: %w", err))
+	}
+	if len(ic.Reserved) > 0 {
+		aux := make(map[string]netip.Addr, len(ic.Reserved))
+		for k, v := range ic.Reserved {
+			addr, err := netip.ParseAddr(v)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("invalid reserved address %q: %w", k, err))
+				continue
+			}
+			aux[k] = addr.Unmap()
+		}
+		if len(aux) > 0 {
+			cfg.AuxAddress = aux
+		}
 	}
 	return cfg, errors.Join(errs...)
 }
