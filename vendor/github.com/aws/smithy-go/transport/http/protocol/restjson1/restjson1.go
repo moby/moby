@@ -65,6 +65,9 @@ func (p *Protocol) SerializeRequest(
 	if op.Input != nil {
 		in.Serialize(serializer)
 	}
+	if err := internalserde.SerializationError(serializer); err != nil {
+		return &smithy.SerializationError{Err: err}
+	}
 
 	contentType := "application/json"
 	if op.IsInputEventStream() {
