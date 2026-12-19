@@ -932,10 +932,13 @@ func NewDaemon(ctx context.Context, config *config.Config, pluginStore *plugin.S
 		return nil, err
 	}
 
+	// EventsService must be available before the cleanup defer is installed,
+	// because initialization failures shut down the partially initialized daemon.
 	d := &Daemon{
-		PluginStore: pluginStore,
-		startupDone: make(chan struct{}),
-		apiSockets:  apisocket.NewManager(),
+		PluginStore:   pluginStore,
+		startupDone:   make(chan struct{}),
+		apiSockets:    apisocket.NewManager(),
+		EventsService: events.New(),
 	}
 	cfgStore := &configStore{
 		Config:   *config,
@@ -1158,7 +1161,6 @@ func NewDaemon(ctx context.Context, config *config.Config, pluginStore *plugin.S
 	}
 	d.statsCollector = d.newStatsCollector(1 * time.Second)
 
-	d.EventsService = events.New()
 	d.root = cfgStore.Root
 	d.idMapping = idMapping
 
