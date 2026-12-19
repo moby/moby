@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"context"
 	"testing"
 
 	"github.com/moby/moby/v2/daemon/config"
@@ -17,5 +16,5 @@ func TestShutdownWithIncompleteInitialization(t *testing.T) {
 	}
 	daemon.configStore.Store(&configStore{Config: config.Config{}})
 
-	assert.NilError(t, daemon.Shutdown(context.Background()))
+	assert.NilError(t, daemon.Shutdown(t.Context()))
 }
