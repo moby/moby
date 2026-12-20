@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/google/go-cmp/cmp/cmpopts"
@@ -122,7 +123,7 @@ func TestArgsMatchKVListEmptySources(t *testing.T) {
 		t.Fatalf("Expected true for (%v,created), got true", args)
 	}
 
-	args = Args{map[string]map[string]bool{"created": {"today": true}}}
+	args = NewArgs(Arg("created", "today"))
 	if args.MatchKVList("created", map[string]string{}) {
 		t.Fatalf("Expected false for (%v,created), got true", args)
 	}
@@ -139,13 +140,13 @@ func TestArgsMatchKVList(t *testing.T) {
 	matches := map[*Args]string{
 		{}: "field",
 		{
-			map[string]map[string]bool{
+			fields: map[string]map[string]bool{
 				"created": {"today": true},
 				"labels":  {"key1": true},
 			},
 		}: "labels",
 		{
-			map[string]map[string]bool{
+			fields: map[string]map[string]bool{
 				"created": {"today": true},
 				"labels":  {"key1=value1": true},
 			},
@@ -160,18 +161,18 @@ func TestArgsMatchKVList(t *testing.T) {
 
 	differs := map[*Args]string{
 		{
-			map[string]map[string]bool{
+			fields: map[string]map[string]bool{
 				"created": {"today": true},
 			},
 		}: "created",
 		{
-			map[string]map[string]bool{
+			fields: map[string]map[string]bool{
 				"created": {"today": true},
 				"labels":  {"key4": true},
 			},
 		}: "labels",
 		{
-			map[string]map[string]bool{
+			fields: map[string]map[string]bool{
 				"created": {"today": true},
 				"labels":  {"key1=value3": true},
 			},
@@ -186,73 +187,63 @@ func TestArgsMatchKVList(t *testing.T) {
 }
 
 func TestArgsMatch(t *testing.T) {
-	source := "today"
-
-	matches := map[*Args]string{
-		{}: "field",
-		{
-			map[string]map[string]bool{
-				"created": {"today": true},
-			},
-		}: "today",
-		{
-			map[string]map[string]bool{
-				"created": {"to*": true},
-			},
-		}: "created",
-		{
-			map[string]map[string]bool{
-				"created": {"to(.*)": true},
-			},
-		}: "created",
-		{
-			map[string]map[string]bool{
-				"created": {"tod": true},
-			},
-		}: "created",
-		{
-			map[string]map[string]bool{
-				"created": {"anything": true, "to*": true},
-			},
-		}: "created",
+	for _, tc := range []struct {
+		name   string
+		field  string
+		values []KeyValuePair
+		source string
+		want   bool
+	}{
+		{name: "no filter", field: "created", source: "today", want: true},
+		{name: "exact", field: "created", values: []KeyValuePair{Arg("created", "today")}, source: "today", want: true},
+		{name: "regex repetition", field: "created", values: []KeyValuePair{Arg("created", "to*")}, source: "today", want: true},
+		{name: "regex capture", field: "created", values: []KeyValuePair{Arg("created", "to(.*)")}, source: "today", want: true},
+		{name: "substring", field: "created", values: []KeyValuePair{Arg("created", "tod")}, source: "today", want: true},
+		{name: "one of two", field: "created", values: []KeyValuePair{Arg("created", "anything"), Arg("created", "to*")}, source: "today", want: true},
+		{name: "different literal", field: "created", values: []KeyValuePair{Arg("created", "tomorrow")}, source: "today"},
+		{name: "invalid pattern", field: "created", values: []KeyValuePair{Arg("created", "to(day")}, source: "today"},
+		{name: "invalid and valid", field: "created", values: []KeyValuePair{Arg("created", "to(day"), Arg("created", "tod")}, source: "today", want: true},
+		{name: "different regex", field: "created", values: []KeyValuePair{Arg("created", "tom(.*)")}, source: "today"},
+		{name: "different substring", field: "created", values: []KeyValuePair{Arg("created", "tom")}, source: "today"},
+		{name: "different field", field: "created", values: []KeyValuePair{Arg("created", "today1"), Arg("labels", "today")}, source: "today"},
+		{name: "empty source", field: "created", values: []KeyValuePair{Arg("created", "^$")}, source: "", want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := NewArgs(tc.values...)
+			for range 2 {
+				assert.Equal(t, args.Match(tc.field, tc.source), tc.want)
+			}
+		})
 	}
+}
 
-	for args, field := range matches {
-		assert.Check(t, args.Match(field, source), "Expected field %s to match %s", field, source)
-	}
+func TestArgsMatchAfterMutation(t *testing.T) {
+	args := NewArgs(Arg("name", "^foo$"))
+	assert.Assert(t, args.Match("name", "foo"))
+	args.Del("name", "^foo$")
+	args.Add("name", "^bar$")
+	assert.Assert(t, !args.Match("name", "foo"))
+	assert.Assert(t, args.Match("name", "bar"))
+	assert.Assert(t, args.Clone().Match("name", "bar"))
 
-	differs := map[*Args]string{
-		{
-			map[string]map[string]bool{
-				"created": {"tomorrow": true},
-			},
-		}: "created",
-		{
-			map[string]map[string]bool{
-				"created": {"to(day": true},
-			},
-		}: "created",
-		{
-			map[string]map[string]bool{
-				"created": {"tom(.*)": true},
-			},
-		}: "created",
-		{
-			map[string]map[string]bool{
-				"created": {"tom": true},
-			},
-		}: "created",
-		{
-			map[string]map[string]bool{
-				"created": {"today1": true},
-				"labels":  {"today": true},
-			},
-		}: "created",
-	}
+	decoded, err := FromJSON(`{"name":{"^bar$":true}}`)
+	assert.NilError(t, err)
+	assert.Assert(t, decoded.Match("name", "bar"))
+}
 
-	for args, field := range differs {
-		assert.Check(t, !args.Match(field, source), "Expected field %s to not match %s", field, source)
+func TestArgsMatchConcurrent(t *testing.T) {
+	args := NewArgs(Arg("name", "^container-[0-9]+$"), Arg("name", "["))
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Go(func() {
+			for range 100 {
+				if !args.Match("name", "container-123") || args.Match("name", "other") {
+					t.Error("unexpected match result")
+				}
+			}
+		})
 	}
+	wg.Wait()
 }
 
 func TestAddZeroValue(t *testing.T) {
