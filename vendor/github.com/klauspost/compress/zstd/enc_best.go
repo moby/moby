@@ -72,6 +72,8 @@ type bestFastEncoder struct {
 	longTable     [bestLongTableSize]prevEntry
 	dictTable     []prevEntry
 	dictLongTable []prevEntry
+	allDirty      bool
+	tablesDirty   bool
 }
 
 // Encode improves compression...
@@ -85,6 +87,7 @@ func (e *bestFastEncoder) Encode(blk *blockEnc, src []byte) {
 
 	// Protect against e.cur wraparound.
 	for e.cur >= e.bufferReset-int32(len(e.hist)) {
+		e.allDirty = true
 		if len(e.hist) == 0 {
 			e.table = [bestShortTableSize]prevEntry{}
 			e.longTable = [bestLongTableSize]prevEntry{}
@@ -138,6 +141,7 @@ func (e *bestFastEncoder) Encode(blk *blockEnc, src []byte) {
 	// Add block to history
 	s := e.addBlock(src)
 	blk.size = len(src)
+	blk.highRatio = true
 
 	// Check RLE first
 	if len(src) > zstdMinMatch {
@@ -155,6 +159,7 @@ func (e *bestFastEncoder) Encode(blk *blockEnc, src []byte) {
 		copy(blk.literals, src)
 		return
 	}
+	e.tablesDirty = true
 
 	// Use this to estimate literal cost.
 	// Scaled by 10 bits.
@@ -205,12 +210,8 @@ encodeLoop:
 		candidateL := e.longTable[nextHashL]
 		candidateS := e.table[nextHashS]
 
-		// Set m to a match at offset if it looks like that will improve compression.
-		improve := func(m *match, offset int32, s int32, first uint32, rep int32) {
-			delta := s - offset
-			if delta >= e.maxMatchOff || delta <= 0 || load3232(src, offset) != first {
-				return
-			}
+		// improveSlow evaluates a candidate that passed improve's checks.
+		improveSlow := func(m *match, offset int32, s int32, first uint32, rep int32) {
 			// Try to quick reject if we already have a long match.
 			if m.length > 16 {
 				left := len(src) - int(m.s+m.length)
@@ -252,6 +253,14 @@ encodeLoop:
 			cand.estBits(bitsPerByte)
 			if m.est >= highScore || cand.est-m.est+(cand.s-m.s)*bitsPerByte>>10 < 0 {
 				*m = cand
+			}
+		}
+
+		// Set m to a match at offset if it looks like that will improve compression.
+		// The reject path is kept small so it inlines at every call site.
+		improve := func(m *match, offset int32, s int32, first uint32, rep int32) {
+			if delta := s - offset; delta < e.maxMatchOff && delta > 0 && load3232(src, offset) == first {
+				improveSlow(m, offset, s, first, rep)
 			}
 		}
 
@@ -475,8 +484,12 @@ func (e *bestFastEncoder) EncodeNoHist(blk *blockEnc, src []byte) {
 
 // Reset will reset and set a dictionary if not nil
 func (e *bestFastEncoder) Reset(d *dict, singleBlock bool) {
+	hist := e.hist
+	sameHistDict := d != nil && e.histDict == d && d == e.lastDict
 	e.resetBase(d, singleBlock)
 	if d == nil {
+		e.allDirty = true
+		e.tablesDirty = false
 		return
 	}
 	dictChanged := d != e.lastDict
@@ -513,6 +526,7 @@ func (e *bestFastEncoder) Reset(d *dict, singleBlock bool) {
 				offset: i + 3,
 			}
 		}
+		e.allDirty = true
 	}
 
 	// Init or copy dict long table
@@ -542,18 +556,58 @@ func (e *bestFastEncoder) Reset(d *dict, singleBlock bool) {
 				off++
 			}
 		}
+		e.allDirty = true
 	}
 	e.lastDict = d
-	// Reset table to initial state
-	copy(e.longTable[:], e.dictLongTable)
-
 	e.cur = e.maxMatchOff
-	// Reset table to initial state
-	copy(e.table[:], e.dictTable)
+
+	if e.allDirty || !sameHistDict {
+		copy(e.longTable[:], e.dictLongTable)
+		copyTableCached(e.table[:], e.dictTable)
+	} else if e.tablesDirty {
+		start := len(d.content)
+		end := len(hist) - 8
+		n := end - start
+		const (
+			shortRehashLimit = 16 << 10
+			longRehashLimit  = 64 << 10
+		)
+		switch {
+		case n <= 0:
+		case n <= shortRehashLimit:
+			dictLong := (*[bestLongTableSize]prevEntry)(e.dictLongTable)
+			dictShort := (*[bestShortTableSize]prevEntry)(e.dictTable)
+			for i := start; i < end; i++ {
+				cv := load6432(hist, int32(i))
+				hL := hashLen(cv, bestLongTableBits, bestLongLen)
+				hS := hashLen(cv, bestShortTableBits, bestShortLen)
+				e.longTable[hL] = dictLong[hL]
+				e.table[hS] = dictShort[hS]
+			}
+		case n <= longRehashLimit:
+			copyTableCached(e.table[:], e.dictTable)
+			dictLong := (*[bestLongTableSize]prevEntry)(e.dictLongTable)
+			for i := start; i < end; i++ {
+				cv := load6432(hist, int32(i))
+				hL := hashLen(cv, bestLongTableBits, bestLongLen)
+				e.longTable[hL] = dictLong[hL]
+			}
+		default:
+			copy(e.longTable[:], e.dictLongTable)
+			copyTableCached(e.table[:], e.dictTable)
+		}
+	}
+	e.allDirty = false
+	e.tablesDirty = false
 }
 
 func (e *bestFastEncoder) ResetPrefix(prefix []byte) {
-	e.resetBasePrefix(prefix)
+	e.allDirty = true
+	e.tablesDirty = false
+	if e.resetBasePrefix(prefix) {
+		e.table = [bestShortTableSize]prevEntry{}
+		e.longTable = [bestLongTableSize]prevEntry{}
+	}
 	if len(prefix) < 8 {
 		return
 	}

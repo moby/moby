@@ -9,10 +9,13 @@ package flate
 
 import (
 	"bufio"
+	"bytes"
 	"compress/flate"
+	"errors"
 	"fmt"
 	"io"
 	"math/bits"
+	"strings"
 	"sync"
 
 	"github.com/klauspost/compress/internal/regmask"
@@ -31,23 +34,33 @@ const (
 	debugDecode = false
 )
 
-// Value of length - 3 and extra bits.
-type lengthExtra struct {
-	length, extra uint8
+// RFC 1951 length base values for codes 257..285 (extra bits use lengthExtraBits).
+var inflateLenBase = [32]uint16{
+	3, 4, 5, 6, 7, 8, 9, 10,
+	11, 13, 15, 17, 19, 23, 27, 31,
+	35, 43, 51, 59, 67, 83, 99, 115,
+	131, 163, 195, 227, 258,
 }
 
-var decCodeToLen = [32]lengthExtra{{length: 0x0, extra: 0x0}, {length: 0x1, extra: 0x0}, {length: 0x2, extra: 0x0}, {length: 0x3, extra: 0x0}, {length: 0x4, extra: 0x0}, {length: 0x5, extra: 0x0}, {length: 0x6, extra: 0x0}, {length: 0x7, extra: 0x0}, {length: 0x8, extra: 0x1}, {length: 0xa, extra: 0x1}, {length: 0xc, extra: 0x1}, {length: 0xe, extra: 0x1}, {length: 0x10, extra: 0x2}, {length: 0x14, extra: 0x2}, {length: 0x18, extra: 0x2}, {length: 0x1c, extra: 0x2}, {length: 0x20, extra: 0x3}, {length: 0x28, extra: 0x3}, {length: 0x30, extra: 0x3}, {length: 0x38, extra: 0x3}, {length: 0x40, extra: 0x4}, {length: 0x50, extra: 0x4}, {length: 0x60, extra: 0x4}, {length: 0x70, extra: 0x4}, {length: 0x80, extra: 0x5}, {length: 0xa0, extra: 0x5}, {length: 0xc0, extra: 0x5}, {length: 0xe0, extra: 0x5}, {length: 0xff, extra: 0x0}, {length: 0x0, extra: 0x0}, {length: 0x0, extra: 0x0}, {length: 0x0, extra: 0x0}}
+// RFC 1951 distance base values and extra bits for codes 0..29.
+var distBase = [32]uint16{
+	1, 2, 3, 4, 5, 7, 9, 13,
+	17, 25, 33, 49, 65, 97, 129, 193,
+	257, 385, 513, 769, 1025, 1537, 2049, 3073,
+	4097, 6145, 8193, 12289, 16385, 24577,
+}
 
-var bitMask32 = [32]uint32{
-	0, 1, 3, 7, 0xF, 0x1F, 0x3F, 0x7F, 0xFF,
-	0x1FF, 0x3FF, 0x7FF, 0xFFF, 0x1FFF, 0x3FFF, 0x7FFF, 0xFFFF,
-	0x1ffff, 0x3ffff, 0x7FFFF, 0xfFFFF, 0x1fFFFF, 0x3fFFFF, 0x7fFFFF, 0xffFFFF,
-	0x1ffFFFF, 0x3ffFFFF, 0x7ffFFFF, 0xfffFFFF, 0x1fffFFFF, 0x3fffFFFF, 0x7fffFFFF,
-} // up to 32 bits
+var distExtraBits = [32]uint8{
+	0, 0, 0, 0, 1, 1, 2, 2,
+	3, 3, 4, 4, 5, 5, 6, 6,
+	7, 7, 8, 8, 9, 9, 10, 10,
+	11, 11, 12, 12, 13, 13,
+}
 
-// Initialize the fixedHuffmanDecoder only once upon first use.
+// Initialize the fixed Huffman tables once upon first use.
 var fixedOnce sync.Once
-var fixedHuffmanDecoder huffmanDecoder
+var fixedLitTable litTable
+var fixedDistTable distTable
 
 // A CorruptInputError reports the presence of corrupt input at a given offset.
 type CorruptInputError = flate.CorruptInputError
@@ -76,208 +89,349 @@ type Resetter interface {
 	Reset(r io.Reader, dict []byte) error
 }
 
-// The data structure for decoding Huffman tables is based on that of
-// zlib. There is a lookup table of a fixed bit width (huffmanChunkBits),
-// For codes smaller than the table width, there are multiple entries
-// (each combination of trailing bits has the same value). For codes
-// larger than the table width, the table contains a link to an overflow
-// table. The width of each entry in the link table is the maximum code
-// size minus the chunk width.
+// Packed flat 32-bit Huffman decoding table constants.
 //
-// Note that you can do a lookup in the table even without all bits
-// filled. Since the extra bits are zero, and the DEFLATE Huffman codes
-// have the property that shorter codes come before longer ones, the
-// bit length estimate in the result is a lower bound on the actual
-// number of bits.
+// LitLen table (10-bit root + canonical per-prefix flat subtables;
+// max 1332 entries for 286 symbols, 1334 for 288 symbols):
+//   - Literal:  bit 31 = 1 | (sym << 16) | codeLen
+//   - Length:   bits 28..31 = 0 | (baseLen << 16) | ((codeLen+extra) << 8) | (extra << 4) | codeLen
+//   - Subtable: bit 30 = 1 | (subOffset << 16) | subMask
+//   - EOB:      bit 29 = 1 | codeLen
+//   - Invalid:  bit 28 = 1 | codeLen (0 for missing/empty, actual len for reserved syms 286..287)
 //
-// See the following:
-//	http://www.gzip.org/algorithm.txt
-
-// chunk & 15 is number of bits
-// chunk >> 4 is value, including table link
-
+// Distance table (9-bit root + canonical per-prefix flat subtables;
+// max 592 entries for 30 symbols, 594 for 32 symbols):
+//   - Valid:    bits 30..31 = 0 | (baseDist << 15) | ((codeLen+extra) << 8) | (extra << 4) | codeLen
+//   - Subtable: bit 30 = 1 | (subOffset << 15) | subMask
+//   - Invalid:  bit 31 = 1 | codeLen (0 for missing/empty, actual len for reserved syms 30..31)
 const (
-	huffmanChunkBits  = 9
-	huffmanNumChunks  = 1 << huffmanChunkBits
-	huffmanCountMask  = 15
-	huffmanValueShift = 4
+	litRootBits  = 10
+	litRootSize  = 1 << litRootBits
+	litRootMask  = litRootSize - 1
+	litTableSize = 1334
+
+	distRootBits  = 9
+	distRootSize  = 1 << distRootBits
+	distRootMask  = distRootSize - 1
+	distTableSize = 594
+
+	litEntryLiteral     = 1 << 31
+	litEntrySubtable    = 1 << 30
+	litEntryEOB         = 1 << 29
+	litEntryInvalid     = 1 << 28
+	litEntryExceptional = litEntrySubtable | litEntryEOB | litEntryInvalid
+
+	distEntrySubtable = 1 << 30
+	distEntryInvalid  = 1 << 31
 )
 
-type huffmanDecoder struct {
-	maxRead  int                       // the maximum number of bits we can read and not overread
-	chunks   *[huffmanNumChunks]uint16 // chunks as described above
-	links    [][]uint16                // overflow links
-	linkMask uint32                    // mask the width of the link table
+type litTable struct {
+	maxRead int
+	table   [litTableSize]uint32
 }
 
-// Initialize Huffman decoding tables from array of code lengths.
-// Following this function, h is guaranteed to be initialized into a complete
-// tree (i.e., neither over-subscribed nor under-subscribed). The exception is a
-// degenerate case where the tree has only a single symbol with length 1. Empty
-// trees are permitted.
-func (h *huffmanDecoder) init(lengths []int) bool {
-	// Sanity enables additional runtime tests during Huffman
-	// table construction. It's intended to be used during
-	// development to supplement the currently ad-hoc unit tests.
-	const sanity = false
+type distTable struct {
+	maxRead int
+	table   [distTableSize]uint32
+}
 
-	if h.chunks == nil {
-		h.chunks = new([huffmanNumChunks]uint16)
+// huffmanTables holds the dynamic Huffman decoding tables and code-length
+// scratch buffer, allocated lazily on the first dynamic block so stored and
+// fixed-Huffman streams avoid the 8 KiB allocation.
+type huffmanTables struct {
+	h1          litTable
+	h2          distTable
+	codeLengths [maxNumLit + maxNumDist]uint8
+}
+
+func makeLitEntry(sym, codeLen int) uint32 {
+	if sym < 256 {
+		return litEntryLiteral | uint32(sym)<<16 | uint32(codeLen)
 	}
-
-	if h.maxRead != 0 {
-		*h = huffmanDecoder{chunks: h.chunks, links: h.links}
+	if sym == 256 {
+		return litEntryEOB | uint32(codeLen)
 	}
+	if sym < maxNumLit {
+		idx := sym - 257
+		base := uint32(inflateLenBase[idx])
+		extra := uint32(lengthExtraBits[idx])
+		return base<<16 | (uint32(codeLen)+extra)<<8 | extra<<4 | uint32(codeLen)
+	}
+	return litEntryInvalid | uint32(codeLen)
+}
 
-	// Count number of codes of each length,
-	// compute maxRead and max length.
+func makeDistEntry(sym, codeLen int) uint32 {
+	if sym < maxNumDist {
+		base := uint32(distBase[sym])
+		extra := uint32(distExtraBits[sym])
+		return base<<15 | (uint32(codeLen)+extra)<<8 | extra<<4 | uint32(codeLen)
+	}
+	return distEntryInvalid | uint32(codeLen)
+}
+
+// initFlatTable builds a packed flat canonical Huffman decoding table into tab.
+// Returns (minCodeLen, true) on success, or (0, false) if lengths are
+// oversubscribed or incomplete.
+func initFlatTable(tab []uint32, lengths []uint8, rootBits int, isDist bool) (int, bool) {
 	var count [maxCodeLen]int
-	var min, max int
+	minLen, maxLen := maxCodeLen, 0
 	for _, n := range lengths {
 		if n == 0 {
 			continue
 		}
-		if min == 0 || n < min {
-			min = n
+		ni := int(n)
+		if ni < minLen {
+			minLen = ni
 		}
-		if n > max {
-			max = n
+		if ni > maxLen {
+			maxLen = ni
 		}
-		count[n&maxCodeLenMask]++
+		count[ni&maxCodeLenMask]++
 	}
 
-	// Empty tree. The decompressor.huffSym function will fail later if the tree
-	// is used. Technically, an empty tree is only valid for the HDIST tree and
-	// not the HCLEN and HLIT tree. However, a stream with an empty HCLEN tree
-	// is guaranteed to fail since it will attempt to use the tree to decode the
-	// codes for the HLIT and HDIST trees. Similarly, an empty HLIT tree is
-	// guaranteed to fail later since the compressed data section must be
-	// composed of at least one symbol (the end-of-block marker).
-	if max == 0 {
-		return true
+	rootSize := 1 << uint(rootBits)
+	invalidEntry := uint32(litEntryInvalid)
+	subFlag := uint32(litEntrySubtable)
+	subShift := uint(16)
+	if isDist {
+		invalidEntry = distEntryInvalid
+		subFlag = distEntrySubtable
+		subShift = 15
+	}
+
+	if maxLen == 0 {
+		for i := range rootSize {
+			tab[i] = invalidEntry
+		}
+		return 0, true
 	}
 
 	code := 0
-	var nextcode [maxCodeLen]int
-	for i := min; i <= max; i++ {
-		code <<= 1
-		nextcode[i&maxCodeLenMask] = code
-		code += count[i&maxCodeLenMask]
-	}
-
-	// Check that the coding is complete (i.e., that we've
-	// assigned all 2-to-the-max possible bit sequences).
-	// Exception: To be compatible with zlib, we also need to
-	// accept degenerate single-code codings. See also
-	// TestDegenerateHuffmanCoding.
-	if code != 1<<uint(max) && !(code == 1 && max == 1) {
-		if debugDecode {
-			fmt.Println("coding failed, code, max:", code, max, code == 1<<uint(max), code == 1 && max == 1, "(one should be true)")
+	for i := minLen; i <= maxLen; i++ {
+		code = (code << 1) + count[i]
+		if code > 1<<uint(i) {
+			return 0, false
 		}
-		return false
+	}
+	if code != 1<<uint(maxLen) && !(code == 1 && maxLen == 1) {
+		return 0, false
 	}
 
-	h.maxRead = min
-
-	chunks := h.chunks[:]
-	for i := range chunks {
-		chunks[i] = 0
-	}
-
-	if max > huffmanChunkBits {
-		numLinks := 1 << (uint(max) - huffmanChunkBits)
-		h.linkMask = uint32(numLinks - 1)
-
-		// create link tables
-		link := nextcode[huffmanChunkBits+1] >> 1
-		if cap(h.links) < huffmanNumChunks-link {
-			h.links = make([][]uint16, huffmanNumChunks-link)
+	// Degenerate single-symbol tree (allowed by zlib).
+	if code == 1 && maxLen == 1 {
+		var sym int
+		for i, n := range lengths {
+			if n != 0 {
+				sym = i
+				break
+			}
+		}
+		var entry uint32
+		if isDist {
+			entry = makeDistEntry(sym, 1)
 		} else {
-			h.links = h.links[:huffmanNumChunks-link]
+			entry = makeLitEntry(sym, 1)
 		}
-		for j := uint(link); j < huffmanNumChunks; j++ {
-			reverse := int(bits.Reverse16(uint16(j)))
-			reverse >>= uint(16 - huffmanChunkBits)
-			off := j - uint(link)
-			if sanity && h.chunks[reverse] != 0 {
-				panic("impossible: overwriting existing chunk")
-			}
-			h.chunks[reverse] = uint16(off<<huffmanValueShift | (huffmanChunkBits + 1))
-			if cap(h.links[off]) < numLinks {
-				h.links[off] = make([]uint16, numLinks)
-			} else {
-				h.links[off] = h.links[off][:numLinks]
-			}
+		for i := 0; i < rootSize; i += 2 {
+			tab[i] = entry
+			tab[i+1] = invalidEntry | 1
 		}
-	} else {
-		h.links = h.links[:0]
+		return minLen, true
 	}
 
-	for i, n := range lengths {
+	// Sort symbols by code length.
+	var offs [maxCodeLen]int
+	total := 0
+	for l := minLen; l <= maxLen; l++ {
+		offs[l] = total
+		total += count[l]
+	}
+	var sorted [maxNumLit + 2]uint16
+	for sym, n := range lengths {
+		if n != 0 {
+			ni := int(n) & maxCodeLenMask
+			sorted[offs[ni]] = uint16(sym)
+			offs[ni]++
+		}
+	}
+
+	// Populate root entries for codes of length <= rootBits using
+	// progressive table doubling so each symbol performs one store.
+	idx := 0
+	c := 0
+	rootMax := min(maxLen, rootBits)
+	currSize := 1 << uint(minLen)
+	for l := minLen; l <= rootMax; l++ {
+		if l > minLen {
+			copy(tab[currSize:currSize*2], tab[:currSize])
+			currSize *= 2
+		}
+		cnt := count[l]
+		if isDist {
+			for range cnt {
+				sym := int(sorted[idx])
+				idx++
+				rev := int(bits.Reverse16(uint16(c)) >> uint(16-l))
+				tab[rev] = makeDistEntry(sym, l)
+				c++
+			}
+		} else {
+			for range cnt {
+				sym := int(sorted[idx])
+				idx++
+				rev := int(bits.Reverse16(uint16(c)) >> uint(16-l))
+				tab[rev] = makeLitEntry(sym, l)
+				c++
+			}
+		}
+		c <<= 1
+	}
+	for currSize < rootSize {
+		copy(tab[currSize:currSize*2], tab[:currSize])
+		currSize *= 2
+	}
+
+	if maxLen <= rootBits {
+		return minLen, true
+	}
+
+	// Populate flat canonical subtables for codes of length > rootBits.
+	l := rootBits + 1
+	for count[l] == 0 {
+		l++
+		c <<= 1
+	}
+	rem := count[l]
+	nextFree := rootSize
+
+	for {
+		prefix := c >> uint(l-rootBits)
+		subBits := l - rootBits
+		left := 1 << uint(subBits)
+		avail := rem
+		for {
+			left -= avail
+			if left <= 0 {
+				break
+			}
+			subBits++
+			left <<= 1
+			avail = count[rootBits+subBits]
+		}
+		subSize := 1 << uint(subBits)
+		subOff := nextFree
+		nextFree += subSize
+
+		revPrefix := int(bits.Reverse16(uint16(prefix)) >> uint(16-rootBits))
+		tab[revPrefix] = subFlag | uint32(subOff)<<subShift | uint32(subSize-1)
+
+		for {
+			sym := int(sorted[idx])
+			idx++
+			subLen := l - rootBits
+			var entry uint32
+			if isDist {
+				entry = makeDistEntry(sym, subLen)
+			} else {
+				entry = makeLitEntry(sym, subLen)
+			}
+			subCode := c & ((1 << uint(subLen)) - 1)
+			revSub := int(bits.Reverse16(uint16(subCode)) >> uint(16-subLen))
+			step := 1 << uint(subLen)
+			for off := revSub; off < subSize; off += step {
+				tab[subOff+off] = entry
+			}
+			c++
+			rem--
+			if rem == 0 {
+				for {
+					l++
+					if l > maxLen {
+						return minLen, true
+					}
+					c <<= 1
+					if count[l] > 0 {
+						rem = count[l]
+						break
+					}
+				}
+			}
+			if (c >> uint(l-rootBits)) != prefix {
+				break
+			}
+		}
+	}
+}
+
+// init builds the packed flat litlen table from code lengths.
+// Returns false if the code lengths are oversubscribed or incomplete.
+func (h *litTable) init(lengths []uint8) bool {
+	maxRead, ok := initFlatTable(h.table[:], lengths, litRootBits, false)
+	h.maxRead = maxRead
+	return ok
+}
+
+// init builds the packed flat distance table from code lengths.
+// Returns false if the code lengths are oversubscribed or incomplete.
+func (h *distTable) init(lengths []uint8) bool {
+	maxRead, ok := initFlatTable(h.table[:], lengths, distRootBits, true)
+	h.maxRead = maxRead
+	return ok
+}
+
+// buildPrecodeTable builds a flat 7-bit precode lookup table (128 entries)
+// from the 19 3-bit code lengths in codebits. Each entry packs (sym<<4 | len);
+// 0 denotes an invalid code.
+func buildPrecodeTable(tab *[128]uint16, codebits *[numCodes]uint8) (minLen int, ok bool) {
+	var count [8]int
+	minLen = 8
+	maxLen := 0
+	for _, n := range codebits {
 		if n == 0 {
 			continue
 		}
-		code := nextcode[n]
-		nextcode[n]++
-		chunk := uint16(i<<huffmanValueShift | n)
-		reverse := int(bits.Reverse16(uint16(code)))
-		reverse >>= uint(16 - n)
-		if n <= huffmanChunkBits {
-			for off := reverse; off < len(h.chunks); off += 1 << uint(n) {
-				// We should never need to overwrite
-				// an existing chunk. Also, 0 is
-				// never a valid chunk, because the
-				// lower 4 "count" bits should be
-				// between 1 and 15.
-				if sanity && h.chunks[off] != 0 {
-					panic("impossible: overwriting existing chunk")
-				}
-				h.chunks[off] = chunk
-			}
-		} else {
-			j := reverse & (huffmanNumChunks - 1)
-			if sanity && h.chunks[j]&huffmanCountMask != huffmanChunkBits+1 {
-				// Longer codes should have been
-				// associated with a link table above.
-				panic("impossible: not an indirect chunk")
-			}
-			value := h.chunks[j] >> huffmanValueShift
-			linktab := h.links[value]
-			reverse >>= huffmanChunkBits
-			for off := reverse; off < len(linktab); off += 1 << uint(n-huffmanChunkBits) {
-				if sanity && linktab[off] != 0 {
-					panic("impossible: overwriting existing chunk")
-				}
-				linktab[off] = chunk
-			}
+		ni := int(n)
+		if ni < minLen {
+			minLen = ni
 		}
+		if ni > maxLen {
+			maxLen = ni
+		}
+		count[ni&7]++
+	}
+	if maxLen == 0 {
+		return 0, true
 	}
 
-	if sanity {
-		// Above we've sanity checked that we never overwrote
-		// an existing entry. Here we additionally check that
-		// we filled the tables completely.
-		for i, chunk := range h.chunks {
-			if chunk == 0 {
-				// As an exception, in the degenerate
-				// single-code case, we allow odd
-				// chunks to be missing.
-				if code == 1 && i%2 == 1 {
-					continue
-				}
-				panic("impossible: missing chunk")
-			}
-		}
-		for _, linktab := range h.links {
-			for _, chunk := range linktab {
-				if chunk == 0 {
-					panic("impossible: missing chunk")
-				}
-			}
+	code := 0
+	var nextCode [8]int
+	for i := minLen; i <= maxLen; i++ {
+		code <<= 1
+		nextCode[i] = code
+		code += count[i]
+		if code > 1<<uint(i) {
+			return 0, false
 		}
 	}
+	if code != 1<<uint(maxLen) && !(code == 1 && maxLen == 1) {
+		return 0, false
+	}
 
-	return true
+	for sym, n := range codebits {
+		if n == 0 {
+			continue
+		}
+		ni := int(n)
+		c := nextCode[ni]
+		nextCode[ni]++
+		entry := uint16(sym<<4 | ni)
+		rev := int(bits.Reverse8(uint8(c)) >> uint(8-ni))
+		step := 1 << uint(ni)
+		for off := rev; off < 128; off += step {
+			tab[off] = entry
+		}
+	}
+	return minLen, true
 }
 
 // Reader is the actual read interface needed by NewReader.
@@ -293,11 +447,8 @@ type step uint8
 const (
 	copyData step = iota + 1
 	nextBlock
-	huffmanBytesBuffer
-	huffmanBytesReader
-	huffmanBufioReader
-	huffmanStringsReader
-	huffmanGenericReader
+	huffmanFastStep
+	huffmanGenericStep
 )
 
 // flushMode tells decompressor when to return data
@@ -310,45 +461,34 @@ const (
 
 // Decompress state.
 type decompressor struct {
-	// Input source.
-	r       Reader
-	roffset int64
-
-	// Huffman decoders for literal/length, distance.
-	h1, h2 huffmanDecoder
-
-	// Length arrays used to define Huffman codes.
-	bits     *[maxNumLit + maxNumDist]int
-	codebits *[numCodes]int
+	// Pointer-bearing fields first to minimize GC scan span.
+	r      Reader
+	br     *bufio.Reader // owned bufio.Reader reused across Reset
+	inBuf  *[4096]byte   // reusable chunk buffer for bytes.Reader/strings.Reader
+	dyn    *huffmanTables
+	err    error
+	toRead []byte
+	hl     *litTable
+	hd     *distTable
+	cb     func(InflateCheckpoint)
+	cp     *InflateCheckpoint // set by WithResumeFrom, cleared after applyCP
+	cpBuf  []byte
 
 	// Output history, buffer.
 	dict dictDecoder
 
-	// Next step in the decompression,
-	// and decompression state.
-	step      step
-	stepState int
-	err       error
-	toRead    []byte
-	hl, hd    *huffmanDecoder
+	// Scalar decompression and bit-buffer state.
+	roffset   int64
 	copyLen   int
-	copyDist  int
-
-	// Temporary buffer (avoids repeated allocation).
-	buf [4]byte
-
-	// Input bits, in top of b.
-	b uint32
-
-	nb    uint
-	final bool
-
-	flushMode flushMode
-	cb        func(InflateCheckpoint)
-	cp        InflateCheckpoint
-	hasCP     bool  // WithResumeFrom was supplied
+	b         uint64 // input bit buffer (low nb bits valid)
+	nb        uint
 	uncOffset int64 // baseline uncompressed offset (from a resume checkpoint)
-	cpBuf     []byte
+
+	// Small fields packed together (7 bytes total, 1 byte tail padding).
+	buf       [4]byte
+	step      step
+	final     bool
+	flushMode flushMode
 }
 
 func (f *decompressor) nextBlock() {
@@ -370,8 +510,22 @@ func (f *decompressor) nextBlock() {
 		}
 	case 1:
 		// compressed, fixed Huffman tables
-		f.hl = &fixedHuffmanDecoder
-		f.hd = nil
+		// Empty fixed blocks (7-bit EOB code 0x00, emitted by Close) need no
+		// dictionary allocation or linearization.
+		if f.nb < 7 {
+			if f.err = f.moreBits(); f.err != nil {
+				break
+			}
+		}
+		if f.b&0x7F == 0 {
+			f.b >>= 7
+			f.nb -= 7
+			f.finishBlock()
+			break
+		}
+		f.prepareHuffman()
+		f.hl = &fixedLitTable
+		f.hd = &fixedDistTable
 		f.huffmanBlockDecoder()
 		if debugDecode {
 			fmt.Println("predefinied huffman block")
@@ -381,8 +535,12 @@ func (f *decompressor) nextBlock() {
 		if f.err = f.readHuffman(); f.err != nil {
 			break
 		}
-		f.hl = &f.h1
-		f.hd = &f.h2
+		if (f.dict.wrapped || len(f.dict.hist) == 0) && f.tryEmptyDynamic() {
+			break
+		}
+		f.prepareHuffman()
+		f.hl = &f.dyn.h1
+		f.hd = &f.dyn.h2
 		f.huffmanBlockDecoder()
 		if debugDecode {
 			fmt.Println("dynamic huffman block")
@@ -393,6 +551,81 @@ func (f *decompressor) nextBlock() {
 			fmt.Println("reserved data block encountered")
 		}
 		f.err = CorruptInputError(f.roffset)
+	}
+}
+
+// tryEmptyDynamic peeks the first symbol of a dynamic Huffman block when the
+// dictionary is unallocated or wrapped. Empty (EOB-only) blocks finish without
+// allocating or linearizing dict.hist.
+func (f *decompressor) tryEmptyDynamic() bool {
+	litTab := &f.dyn.h1.table
+	need := uint(f.dyn.h1.maxRead)
+	var entry uint32
+	var totalCodeLen uint
+	for {
+		for f.nb < need {
+			if err := f.moreBits(); err != nil {
+				f.err = err
+				return true
+			}
+		}
+		entry = litTab[f.b&litRootMask]
+		if entry&litEntrySubtable != 0 {
+			sub := litTab[((entry>>16)&0xFFF)+(uint32(f.b>>litRootBits)&(entry&0xFF))]
+			totalCodeLen = litRootBits + uint(sub&0xF)
+			if totalCodeLen <= f.nb {
+				entry = sub
+				break
+			}
+			need = totalCodeLen
+			continue
+		}
+		totalCodeLen = uint(entry & 0xF)
+		if totalCodeLen <= f.nb {
+			if totalCodeLen == 0 {
+				f.err = CorruptInputError(f.roffset)
+				return true
+			}
+			break
+		}
+		need = totalCodeLen
+	}
+	if entry&litEntryEOB != 0 {
+		f.b >>= totalCodeLen & regmask.Shift64ByUint
+		f.nb -= totalCodeLen
+		f.finishBlock()
+		return true
+	}
+	return false
+}
+
+// hintLarge reports whether the remaining compressed input is large enough
+// that Huffman output is likely to exceed a single 32 KiB window.
+// Above 8 KiB compressed (typically >32 KiB uncompressed) we allocate the full
+// 64 KiB buffer directly to avoid a 32 KiB + 64 KiB double allocation; for
+// bufio.Reader (4 KiB default buffer), a non-final block with >=3 KiB buffered
+// signals a larger multi-block stream.
+func (f *decompressor) hintLarge() bool {
+	const largeCompressed = 8 << 10
+	switch r := f.r.(type) {
+	case *bytes.Buffer:
+		return r.Len() > largeCompressed
+	case *bytes.Reader:
+		return r.Len() > largeCompressed
+	case *strings.Reader:
+		return r.Len() > largeCompressed
+	case *bufio.Reader:
+		return !f.final && r.Buffered() >= 3<<10
+	default:
+		return false
+	}
+}
+
+func (f *decompressor) prepareHuffman() {
+	if len(f.dict.hist) == 0 {
+		f.dict.prepareHuffman(f.hintLarge())
+	} else if f.dict.wrapped {
+		f.dict.linearize()
 	}
 }
 
@@ -427,11 +660,23 @@ func (f *decompressor) WriteTo(w io.Writer) (int64, error) {
 			n, err := w.Write(f.toRead)
 			total += int64(n)
 			if err != nil {
+				// f.err doubles as the end-of-stream marker and callers check
+				// it with errors.Is, so a writer's io.EOF must not be kept as
+				// is or wrapped with %w. It is not truncated input
+				// (io.ErrUnexpectedEOF) either.
 				f.err = err
+				if errors.Is(err, io.EOF) {
+					f.err = fmt.Errorf("flate: write: %v", err)
+				}
+				// A later Read must not replay bytes already handed to
+				// the writer, even when the write also returned an error.
+				f.toRead = f.toRead[:0]
 				return total, err
 			}
 			if n != len(f.toRead) {
-				return total, io.ErrShortWrite
+				f.err = io.ErrShortWrite
+				f.toRead = f.toRead[:0]
+				return total, f.err
 			}
 			f.toRead = f.toRead[:0]
 		}
@@ -459,142 +704,175 @@ func (f *decompressor) Close() error {
 }
 
 // RFC 1951 section 3.2.7.
-// Compression with dynamic Huffman codes
+// Compression with dynamic Huffman codes.
 
 var codeOrder = [...]int{16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15}
 
 func (f *decompressor) readHuffman() error {
+	b, nb := f.b, f.nb
+
 	// HLIT[5], HDIST[5], HCLEN[4].
-	for f.nb < 5+5+4 {
-		if err := f.moreBits(); err != nil {
-			return err
+	for nb < 5+5+4 {
+		c, err := f.r.ReadByte()
+		if err != nil {
+			f.b, f.nb = b, nb
+			return noEOF(err)
 		}
+		f.roffset++
+		b |= uint64(c) << (nb & regmask.Shift64ByUint)
+		nb += 8
 	}
-	nlit := int(f.b&0x1F) + 257
+	nlit := int(b&0x1F) + 257
 	if nlit > maxNumLit {
+		f.b, f.nb = b, nb
 		if debugDecode {
 			fmt.Println("nlit > maxNumLit", nlit)
 		}
 		return CorruptInputError(f.roffset)
 	}
-	f.b >>= 5
-	ndist := int(f.b&0x1F) + 1
+	b >>= 5
+	ndist := int(b&0x1F) + 1
 	if ndist > maxNumDist {
+		f.b, f.nb = b, nb
 		if debugDecode {
 			fmt.Println("ndist > maxNumDist", ndist)
 		}
 		return CorruptInputError(f.roffset)
 	}
-	f.b >>= 5
-	nclen := int(f.b&0xF) + 4
+	b >>= 5
+	nclen := int(b&0xF) + 4
 	// numCodes is 19, so nclen is always valid.
-	f.b >>= 4
-	f.nb -= 5 + 5 + 4
+	b >>= 4
+	nb -= 5 + 5 + 4
 
 	// (HCLEN+4)*3 bits: code lengths in the magic codeOrder order.
+	var codebits [numCodes]uint8
 	for i := range nclen {
-		for f.nb < 3 {
-			if err := f.moreBits(); err != nil {
-				return err
+		for nb < 3 {
+			c, err := f.r.ReadByte()
+			if err != nil {
+				f.b, f.nb = b, nb
+				return noEOF(err)
 			}
+			f.roffset++
+			b |= uint64(c) << (nb & regmask.Shift64ByUint)
+			nb += 8
 		}
-		f.codebits[codeOrder[i]] = int(f.b & 0x7)
-		f.b >>= 3
-		f.nb -= 3
+		codebits[codeOrder[i]] = uint8(b & 0x7)
+		b >>= 3
+		nb -= 3
 	}
-	for i := nclen; i < len(codeOrder); i++ {
-		f.codebits[codeOrder[i]] = 0
-	}
-	if !f.h1.init(f.codebits[0:]) {
+
+	var preTab [128]uint16
+	preMin, ok := buildPrecodeTable(&preTab, &codebits)
+	if !ok {
+		f.b, f.nb = b, nb
 		if debugDecode {
 			fmt.Println("init codebits failed")
 		}
 		return CorruptInputError(f.roffset)
 	}
 
+	if f.dyn == nil {
+		f.dyn = new(huffmanTables)
+	}
+
 	// HLIT + 257 code lengths, HDIST + 1 code lengths,
-	// using the code length Huffman code.
-	for i, n := 0, nlit+ndist; i < n; {
-		x, err := f.huffSym(&f.h1)
-		if err != nil {
-			return err
+	// using the 7-bit precode table.
+	lens := f.dyn.codeLengths[:]
+	n := nlit + ndist
+	for i := 0; i < n; {
+		need := uint(preMin)
+		var entry uint16
+		var clen uint
+		for {
+			for nb < need {
+				c, err := f.r.ReadByte()
+				if err != nil {
+					f.b, f.nb = b, nb
+					return noEOF(err)
+				}
+				f.roffset++
+				b |= uint64(c) << (nb & regmask.Shift64ByUint)
+				nb += 8
+			}
+			entry = preTab[b&0x7F]
+			clen = uint(entry & 0xF)
+			if clen <= nb {
+				if clen == 0 {
+					f.b, f.nb = b, nb
+					return CorruptInputError(f.roffset)
+				}
+				break
+			}
+			need = clen
 		}
+		b >>= clen
+		nb -= clen
+		x := uint8(entry >> 4)
 		if x < 16 {
-			// Actual length.
-			f.bits[i] = x
+			lens[i] = x
 			i++
 			continue
 		}
-		// Repeat previous length or zero.
 		var rep int
-		var nb uint
-		var b int
+		var eb uint
+		var val uint8
 		switch x {
 		default:
+			f.b, f.nb = b, nb
 			return InternalError("unexpected length code")
 		case 16:
-			rep = 3
-			nb = 2
 			if i == 0 {
-				if debugDecode {
-					fmt.Println("i==0")
-				}
+				f.b, f.nb = b, nb
 				return CorruptInputError(f.roffset)
 			}
-			b = f.bits[i-1]
+			rep = 3
+			eb = 2
+			val = lens[i-1]
 		case 17:
 			rep = 3
-			nb = 3
-			b = 0
+			eb = 3
+			val = 0
 		case 18:
 			rep = 11
-			nb = 7
-			b = 0
+			eb = 7
+			val = 0
 		}
-		for f.nb < nb {
-			if err := f.moreBits(); err != nil {
-				if debugDecode {
-					fmt.Println("morebits:", err)
-				}
-				return err
+		for nb < eb {
+			c, err := f.r.ReadByte()
+			if err != nil {
+				f.b, f.nb = b, nb
+				return noEOF(err)
 			}
+			f.roffset++
+			b |= uint64(c) << (nb & regmask.Shift64ByUint)
+			nb += 8
 		}
-		rep += int(f.b & uint32(1<<(nb&regmask.Shift32ByUint)-1))
-		f.b >>= nb & regmask.Shift32ByUint
-		f.nb -= nb
+		rep += int(b & ((uint64(1) << (eb & 7)) - 1))
+		b >>= eb & 7
+		nb -= eb
 		if i+rep > n {
-			if debugDecode {
-				fmt.Println("i+rep > n", i, rep, n)
-			}
+			f.b, f.nb = b, nb
 			return CorruptInputError(f.roffset)
 		}
-		for j := 0; j < rep; j++ {
-			f.bits[i] = b
-			i++
+		if val == 0 {
+			clear(lens[i : i+rep])
+		} else {
+			for j := range rep {
+				lens[i+j] = val
+			}
 		}
+		i += rep
 	}
+	f.b, f.nb = b, nb
 
-	if !f.h1.init(f.bits[0:nlit]) || !f.h2.init(f.bits[nlit:nlit+ndist]) {
+	if !f.dyn.h1.init(lens[0:nlit]) || !f.dyn.h2.init(lens[nlit:n]) {
 		if debugDecode {
 			fmt.Println("init2 failed")
 		}
 		return CorruptInputError(f.roffset)
 	}
-
-	// As an optimization, we can initialize the maxRead bits to read at a time
-	// for the HLIT tree to the length of the EOB marker since we know that
-	// every block must terminate with one. This preserves the property that
-	// we never read any extra bytes after the end of the DEFLATE stream.
-	if f.h1.maxRead < f.bits[endBlockMarker] {
-		f.h1.maxRead = f.bits[endBlockMarker]
-	}
-	if !f.final {
-		// If not the final block, the smallest block possible is
-		// a predefined table, BTYPE=01, with a single EOB marker.
-		// This will take up 3 + 7 bits.
-		f.h1.maxRead += 10
-	}
-
 	return nil
 }
 
@@ -602,7 +880,7 @@ func (f *decompressor) readHuffman() error {
 func (f *decompressor) dataBlock() {
 	// Uncompressed.
 	// Discard current half-byte.
-	left := (f.nb) & 7
+	left := f.nb & 7
 	f.nb -= left
 	f.b >>= left
 
@@ -613,7 +891,6 @@ func (f *decompressor) dataBlock() {
 	f.buf[2] = uint8(f.b >> 16)
 	f.buf[3] = uint8(f.b >> 24)
 
-	f.roffset += int64(offBytes)
 	f.nb, f.b = 0, 0
 
 	// Length then ones-complement of length.
@@ -647,26 +924,74 @@ func (f *decompressor) dataBlock() {
 	f.copyData()
 }
 
-// copyData copies f.copyLen bytes from the underlying reader into f.hist.
-// It pauses for reads when f.hist is full.
+// copyData copies f.copyLen bytes from the underlying reader into f.dict.
+// It pauses for reads when f.dict needs to flush.
 func (f *decompressor) copyData() {
-	buf := f.dict.writeSlice()
-	if len(buf) > f.copyLen {
-		buf = buf[:f.copyLen]
+	dd := &f.dict
+	dd.ensureStored()
+
+	// If linear history extends past winSize (after a Huffman block in a
+	// 64 KiB buffer), small stored blocks that fit before limit stay linear
+	// without copying or wrapping. Once a stored block would reach limit,
+	// flush pending output and transition to circular stored mode in hist[:winSize].
+	if !dd.wrapped && dd.wrPos > dd.winSize {
+		if dd.wrPos+f.copyLen < dd.limit {
+			cnt, err := io.ReadFull(f.r, dd.hist[dd.wrPos:dd.wrPos+f.copyLen])
+			f.roffset += int64(cnt)
+			f.copyLen -= cnt
+			dd.wrPos += cnt
+			if err != nil {
+				f.err = noEOF(err)
+				return
+			}
+			f.finishBlock()
+			return
+		}
+		if dd.availRead() > 0 {
+			f.toRead = dd.readFlush()
+			f.step = copyData
+			return
+		}
+		if f.copyLen < dd.winSize && (!f.final || f.cb != nil) {
+			copy(dd.hist[:dd.winSize], dd.hist[dd.wrPos-dd.winSize:dd.wrPos])
+			dd.wrapped = true
+		}
+		dd.wrPos = 0
+		dd.rdPos = 0
 	}
 
-	cnt, err := io.ReadFull(f.r, buf)
+	// Circular stored mode in hist[:winSize]: zero memmoves across stored
+	// blocks of any size (including 16 KiB stdlib blocks). When wrPos reaches
+	// winSize, flush and wrap to 0; linearize() restores linear order only if
+	// a Huffman block follows.
+	if dd.wrPos == dd.winSize {
+		if dd.availRead() > 0 {
+			f.toRead = dd.readFlush()
+			f.step = copyData
+			return
+		}
+		dd.wrPos = 0
+		dd.rdPos = 0
+		dd.wrapped = true
+	}
+
+	n := min(f.copyLen, dd.winSize-dd.wrPos)
+	cnt, err := io.ReadFull(f.r, dd.hist[dd.wrPos:dd.wrPos+n])
 	f.roffset += int64(cnt)
 	f.copyLen -= cnt
-	f.dict.writeMark(cnt)
+	dd.wrPos += cnt
 	if err != nil {
 		f.err = noEOF(err)
 		return
 	}
 
-	if f.dict.availWrite() == 0 || f.copyLen > 0 {
-		f.toRead = f.dict.readFlush()
-		f.step = copyData
+	if dd.wrPos == dd.winSize {
+		f.toRead = dd.readFlush()
+		if f.copyLen > 0 {
+			f.step = copyData
+			return
+		}
+		f.finishBlock()
 		return
 	}
 	f.finishBlock()
@@ -704,16 +1029,10 @@ func (f *decompressor) doStep() {
 		f.copyData()
 	case nextBlock:
 		f.nextBlock()
-	case huffmanBytesBuffer:
-		f.huffmanBytesBuffer()
-	case huffmanBytesReader:
-		f.huffmanBytesReader()
-	case huffmanBufioReader:
-		f.huffmanBufioReader()
-	case huffmanStringsReader:
-		f.huffmanStringsReader()
-	case huffmanGenericReader:
-		f.huffmanGenericReader()
+	case huffmanFastStep:
+		f.huffmanFast()
+	case huffmanGenericStep:
+		f.huffmanGeneric()
 	default:
 		panic("BUG: unexpected step state")
 	}
@@ -733,111 +1052,85 @@ func (f *decompressor) moreBits() error {
 		return noEOF(err)
 	}
 	f.roffset++
-	f.b |= uint32(c) << (f.nb & regmask.Shift32ByUint)
+	f.b |= uint64(c) << (f.nb & regmask.Shift64ByUint)
 	f.nb += 8
 	return nil
 }
 
-// Read the next Huffman-encoded symbol from f according to h.
-func (f *decompressor) huffSym(h *huffmanDecoder) (int, error) {
-	// Since a huffmanDecoder can be empty or be composed of a degenerate tree
-	// with single element, huffSym must error on these two edge cases. In both
-	// cases, the chunks slice will be 0 for the invalid sequence, leading it
-	// satisfy the n == 0 check below.
-	n := uint(h.maxRead)
-	// Optimization. Compiler isn't smart enough to keep f.b,f.nb in registers,
-	// but is smart enough to keep local variables in registers, so use nb and b,
-	// inline call to moreBits and reassign b,nb back to f on return.
-	nb, b := f.nb, f.b
-	for {
-		for nb < n {
-			c, err := f.r.ReadByte()
-			if err != nil {
-				f.b = b
-				f.nb = nb
-				return 0, noEOF(err)
-			}
-			f.roffset++
-			b |= uint32(c) << (nb & regmask.Shift32ByUint)
-			nb += 8
-		}
-		chunk := h.chunks[b&(huffmanNumChunks-1)]
-		n = uint(chunk & huffmanCountMask)
-		if n > huffmanChunkBits {
-			chunk = h.links[chunk>>huffmanValueShift][(b>>huffmanChunkBits)&h.linkMask]
-			n = uint(chunk & huffmanCountMask)
-		}
-		if n <= nb {
-			if n == 0 {
-				f.b = b
-				f.nb = nb
-				if debugDecode {
-					fmt.Println("huffsym: n==0")
-				}
-				f.err = CorruptInputError(f.roffset)
-				return 0, f.err
-			}
-			f.b = b >> (n & regmask.Shift32ByUint)
-			f.nb = nb - n
-			return int(chunk >> huffmanValueShift), nil
-		}
-	}
-}
-
-func makeReader(r io.Reader) Reader {
+func (f *decompressor) makeReader(r io.Reader) Reader {
 	if rr, ok := r.(Reader); ok {
+		if f.br != nil {
+			f.br.Reset(nil)
+		}
 		return rr
 	}
-	return bufio.NewReader(r)
+	if f.br == nil {
+		f.br = bufio.NewReader(r)
+	} else {
+		f.br.Reset(r)
+	}
+	return f.br
 }
 
 func fixedHuffmanDecoderInit() {
 	fixedOnce.Do(func() {
-		// These come from the RFC section 3.2.6.
-		var bits [288]int
+		// These come from RFC 1951 section 3.2.6.
+		var litLens [288]uint8
 		for i := range 144 {
-			bits[i] = 8
+			litLens[i] = 8
 		}
 		for i := 144; i < 256; i++ {
-			bits[i] = 9
+			litLens[i] = 9
 		}
 		for i := 256; i < 280; i++ {
-			bits[i] = 7
+			litLens[i] = 7
 		}
 		for i := 280; i < 288; i++ {
-			bits[i] = 8
+			litLens[i] = 8
 		}
-		fixedHuffmanDecoder.init(bits[:])
+		fixedLitTable.init(litLens[:])
+
+		var distLens [32]uint8
+		for i := range distLens {
+			distLens[i] = 5
+		}
+		fixedDistTable.init(distLens[:])
 	})
 }
 
+func (f *decompressor) resetState(r io.Reader) {
+	f.r = f.makeReader(r)
+	f.roffset = 0
+	f.step = nextBlock
+	f.err = nil
+	f.toRead = nil
+	f.hl = nil
+	f.hd = nil
+	f.copyLen = 0
+	f.b = 0
+	f.nb = 0
+	f.final = false
+	f.flushMode = syncFlush
+	f.cb = nil
+	f.cp = nil
+	f.uncOffset = 0
+	f.cpBuf = nil
+}
+
 func (f *decompressor) Reset(r io.Reader, dict []byte) error {
-	*f = decompressor{
-		r:        makeReader(r),
-		bits:     f.bits,
-		codebits: f.codebits,
-		h1:       f.h1,
-		h2:       f.h2,
-		dict:     f.dict,
-		step:     nextBlock,
+	f.resetState(r)
+	if len(dict) > 0 {
+		f.dict.init(maxMatchOffset, dict)
+	} else {
+		f.dict.initDeferred(maxMatchOffset)
 	}
-	f.dict.init(maxMatchOffset, dict)
 	return nil
 }
 
 // ResetCP will adjust the input to the provided checkpoint.
 // It is assumed the input stream is forwarded to cp.CompressedOffset.
 func (f *decompressor) ResetCP(r io.Reader, cp InflateCheckpoint) error {
-	*f = decompressor{
-		r:        makeReader(r),
-		bits:     f.bits,
-		codebits: f.codebits,
-		h1:       f.h1,
-		h2:       f.h2,
-		dict:     f.dict,
-		step:     nextBlock,
-		cpBuf:    f.cpBuf,
-	}
+	f.resetState(r)
 	return f.applyCP(cp)
 }
 
@@ -846,7 +1139,15 @@ func (f *decompressor) ResetCP(r io.Reader, cp InflateCheckpoint) error {
 // offsets, and skips cp.BitOffset bits into the first input byte so
 // the next decode aligns with the start of a deflate block.
 func (f *decompressor) applyCP(cp InflateCheckpoint) error {
-	f.dict.init(maxMatchOffset, cp.Window)
+	if cp.BitOffset > 7 {
+		f.err = CorruptInputError(cp.CompressedOffset)
+		return f.err
+	}
+	if len(cp.Window) > 0 {
+		f.dict.init(maxMatchOffset, cp.Window)
+	} else {
+		f.dict.initDeferred(maxMatchOffset)
+	}
 	f.roffset = cp.CompressedOffset
 	f.uncOffset = cp.UncompressedOffset
 	f.final = cp.Final
@@ -858,8 +1159,11 @@ func (f *decompressor) applyCP(cp InflateCheckpoint) error {
 			return noEOF(err)
 		}
 		f.roffset++
-		f.b = uint32(c) >> cp.BitOffset
+		f.b = uint64(c) >> cp.BitOffset
 		f.nb = 8 - uint(cp.BitOffset)
+	}
+	if cp.Final {
+		f.err = io.EOF
 	}
 	return nil
 }
@@ -877,7 +1181,11 @@ func WithPartialBlock() ReaderOpt {
 // WithDict initializes the reader with a preset dictionary
 func WithDict(dict []byte) ReaderOpt {
 	return func(f *decompressor) {
-		f.dict.init(maxMatchOffset, dict)
+		if len(dict) > 0 {
+			f.dict.init(maxMatchOffset, dict)
+		} else {
+			f.dict.initDeferred(maxMatchOffset)
+		}
 	}
 }
 
@@ -893,7 +1201,8 @@ type InflateCheckpoint struct {
 // WithEobCallback will call the provided function after each block
 // with the current gzip checkpoint.
 // After returning the provided window can no longer be referenced.
-// The callback will not be triggered after a block is marked "final".
+// The checkpoint after the final block has Final set and is the last one.
+// Resuming from it returns io.EOF without reading another block.
 // The callback is not retained after Reset.
 func WithEobCallback(cb func(InflateCheckpoint)) ReaderOpt {
 	return func(f *decompressor) {
@@ -906,8 +1215,7 @@ func WithEobCallback(cb func(InflateCheckpoint)) ReaderOpt {
 // The checkpoint is removed when Reset is called.
 func WithResumeFrom(cp InflateCheckpoint) ReaderOpt {
 	return func(f *decompressor) {
-		f.cp = cp
-		f.hasCP = true
+		f.cp = &cp
 	}
 }
 
@@ -915,24 +1223,24 @@ func WithResumeFrom(cp InflateCheckpoint) ReaderOpt {
 func NewReaderOpts(r io.Reader, opts ...ReaderOpt) io.ReadCloser {
 	fixedHuffmanDecoderInit()
 
-	var f decompressor
-	f.r = makeReader(r)
-	f.bits = new([maxNumLit + maxNumDist]int)
-	f.codebits = new([numCodes]int)
+	f := new(decompressor)
+	f.r = f.makeReader(r)
 	f.step = nextBlock
-	f.dict.init(maxMatchOffset, nil)
 
 	for _, opt := range opts {
-		opt(&f)
+		opt(f)
 	}
 
-	if f.hasCP {
-		if err := f.applyCP(f.cp); err != nil {
+	if f.cp != nil {
+		if err := f.applyCP(*f.cp); err != nil {
 			f.err = err
 		}
+		f.cp = nil
+	} else if f.dict.winSize == 0 {
+		f.dict.initDeferred(maxMatchOffset)
 	}
 
-	return &f
+	return f
 }
 
 // NewReader returns a new ReadCloser that can be used

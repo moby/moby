@@ -10,6 +10,8 @@ import (
 	"bufio"
 	"compress/gzip"
 	"encoding/binary"
+	"errors"
+	"fmt"
 	"hash/crc32"
 	"io"
 	"time"
@@ -84,6 +86,16 @@ type Reader struct {
 	multistream  bool
 }
 
+// errNilReader is the error of a Reader that was Reset with a nil reader.
+var errNilReader = errors.New("gzip: nil reader")
+
+// noSource is the source of a Reader after Reset(nil).
+// It has no state, so the flate decompressor does not wrap it in a buffer.
+type noSource struct{}
+
+func (noSource) Read([]byte) (int, error) { return 0, errNilReader }
+func (noSource) ReadByte() (byte, error)  { return 0, errNilReader }
+
 // NewReader creates a new Reader reading the given reader.
 // If r does not also implement io.ByteReader,
 // the decompressor may read more data than necessary from r.
@@ -102,14 +114,31 @@ func NewReader(r io.Reader) (*Reader, error) {
 // Reset discards the Reader z's state and makes it equivalent to the
 // result of its original state from NewReader, but reading from r instead.
 // This permits reusing a Reader rather than allocating a new one.
+//
+// Reset(nil) releases the previous reader, so a Reader kept for reuse does
+// not keep it reachable. It returns nil, and reads fail until the next Reset.
 func (z *Reader) Reset(r io.Reader) error {
 	*z = Reader{
 		decompressor: z.decompressor,
 		multistream:  true,
 		br:           z.br,
 	}
+	if r == nil {
+		z.r = noSource{}
+		if z.br != nil {
+			z.br.Reset(nil)
+		}
+		if d, ok := z.decompressor.(flate.Resetter); ok {
+			d.Reset(z.r, nil)
+		}
+		z.err = errNilReader
+		return nil
+	}
 	if rr, ok := r.(flate.Reader); ok {
 		z.r = rr
+		if z.br != nil {
+			z.br.Reset(nil)
+		}
 	} else {
 		// Reuse if we can.
 		if z.br != nil {
@@ -195,7 +224,11 @@ func (z *Reader) readHeader() (hdr Header, err error) {
 		return hdr, ErrHeader
 	}
 	flg := z.buf[3]
-	hdr.ModTime = time.Unix(int64(le.Uint32(z.buf[4:8])), 0)
+	if t := int64(le.Uint32(z.buf[4:8])); t > 0 {
+		// Section 2.3.1, the zero value for MTIME means that the
+		// modified time is not set.
+		hdr.ModTime = time.Unix(t, 0)
+	}
 	// z.buf[8] is XFL and is currently ignored.
 	hdr.OS = z.buf[9]
 	z.digest = crc32.ChecksumIEEE(z.buf[:10])
@@ -216,14 +249,14 @@ func (z *Reader) readHeader() (hdr Header, err error) {
 	var s string
 	if flg&flagName != 0 {
 		if s, err = z.readString(); err != nil {
-			return hdr, err
+			return hdr, noEOF(err)
 		}
 		hdr.Name = s
 	}
 
 	if flg&flagComment != 0 {
 		if s, err = z.readString(); err != nil {
-			return hdr, err
+			return hdr, noEOF(err)
 		}
 		hdr.Comment = s
 	}
@@ -337,8 +370,15 @@ func (z *Reader) WriteTo(w io.Writer) (int64, error) {
 		total += n
 		z.size += uint32(n)
 		if err != nil {
-			z.err = err
-			return total, z.err
+			// z.err doubles as the end-of-stream marker and callers check it
+			// with errors.Is, so a writer's io.EOF must not be wrapped with %w.
+			// It is not truncated input (io.ErrUnexpectedEOF) either.
+			if errors.Is(err, io.EOF) {
+				z.err = fmt.Errorf("gzip: write: %v", err)
+			} else {
+				z.err = fmt.Errorf("gzip: %w", err)
+			}
+			return total, err
 		}
 
 		// Finished file; check checksum + size.
@@ -360,6 +400,10 @@ func (z *Reader) WriteTo(w io.Writer) (int64, error) {
 
 		// File is ok; check if there is another.
 		if !z.multistream {
+			// Match Read: mark the reader as ended, so a later Read
+			// returns io.EOF instead of interpreting the bytes after
+			// the member as a checksum.
+			z.err = io.EOF
 			return total, nil
 		}
 		crcWriter.Reset()
@@ -377,4 +421,10 @@ func (z *Reader) WriteTo(w io.Writer) (int64, error) {
 // Close closes the Reader. It does not close the underlying io.Reader.
 // In order for the GZIP checksum to be verified, the reader must be
 // fully consumed until the io.EOF.
-func (z *Reader) Close() error { return z.decompressor.Close() }
+func (z *Reader) Close() error {
+	if z.decompressor == nil {
+		// Reset(nil) on a Reader that never had a source.
+		return nil
+	}
+	return z.decompressor.Close()
+}

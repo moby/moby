@@ -1,14 +1,24 @@
-//go:build amd64 && !appengine && !noasm && gc
+//go:build amd64 && !noasm && gc
 
 package zstd
 
 import (
+	"math"
+
 	"github.com/klauspost/compress/internal/cpuinfo"
 )
 
 // The shared decode/decodeSync/executeSimple wrappers and context structs live
 // in seqdec_asm.go; this file only declares the amd64 asm routines and the
 // dispatch helpers that pick the BMI2 / non-BMI2 (and 56-bit / safe) variant.
+
+// See seqdec_arm64.go. Disabled here: on Sapphire Rapids, Granite Rapids
+// and Zen 4 the two-pass decode costs 7-12% on real data; their caches
+// already cover the offsets involved.
+var (
+	twoPassMinFarShare     = 257 // never: the share is at most 256
+	decodeTwoPassMinWindow = math.MaxInt
+)
 
 // sequenceDecs_decode implements the main loop of sequenceDecs in x86 asm.
 //
@@ -53,10 +63,20 @@ func decodeAsm(s *sequenceDecs, br *bitReader, ctx *decodeAsmContext, lte56bits 
 //go:noescape
 func sequenceDecs_decodeSync_amd64(s *sequenceDecs, br *bitReader, ctx *decodeSyncAsmContext) int
 
+// sequenceDecs_decodeSync_56_amd64 implements the main loop of sequenceDecs.decodeSync in x86 asm.
+//
+//go:noescape
+func sequenceDecs_decodeSync_56_amd64(s *sequenceDecs, br *bitReader, ctx *decodeSyncAsmContext) int
+
 // sequenceDecs_decodeSync_bmi2 implements the main loop of sequenceDecs.decodeSync in x86 asm with BMI2 extensions.
 //
 //go:noescape
 func sequenceDecs_decodeSync_bmi2(s *sequenceDecs, br *bitReader, ctx *decodeSyncAsmContext) int
+
+// sequenceDecs_decodeSync_56_bmi2 implements the main loop of sequenceDecs.decodeSync in x86 asm with BMI2 extensions.
+//
+//go:noescape
+func sequenceDecs_decodeSync_56_bmi2(s *sequenceDecs, br *bitReader, ctx *decodeSyncAsmContext) int
 
 // sequenceDecs_decodeSync_safe_amd64 does the same as above, but does not write more than output buffer.
 //
@@ -68,16 +88,22 @@ func sequenceDecs_decodeSync_safe_amd64(s *sequenceDecs, br *bitReader, ctx *dec
 //go:noescape
 func sequenceDecs_decodeSync_safe_bmi2(s *sequenceDecs, br *bitReader, ctx *decodeSyncAsmContext) int
 
-// decodeSyncAsm runs the decodeSync loop, choosing the BMI2 / safe variant.
-func decodeSyncAsm(s *sequenceDecs, br *bitReader, ctx *decodeSyncAsmContext, safe bool) int {
+// decodeSyncAsm runs the decodeSync loop, choosing the BMI2 / 56-bit / safe variant.
+func decodeSyncAsm(s *sequenceDecs, br *bitReader, ctx *decodeSyncAsmContext, safe, lte56bits bool) int {
 	if cpuinfo.HasBMI2() {
 		if safe {
 			return sequenceDecs_decodeSync_safe_bmi2(s, br, ctx)
+		}
+		if lte56bits {
+			return sequenceDecs_decodeSync_56_bmi2(s, br, ctx)
 		}
 		return sequenceDecs_decodeSync_bmi2(s, br, ctx)
 	}
 	if safe {
 		return sequenceDecs_decodeSync_safe_amd64(s, br, ctx)
+	}
+	if lte56bits {
+		return sequenceDecs_decodeSync_56_amd64(s, br, ctx)
 	}
 	return sequenceDecs_decodeSync_amd64(s, br, ctx)
 }

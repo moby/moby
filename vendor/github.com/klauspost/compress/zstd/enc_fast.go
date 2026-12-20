@@ -9,10 +9,8 @@ import (
 )
 
 const (
-	tableBits        = 15                               // Bits used in the table
-	tableSize        = 1 << tableBits                   // Size of the table
-	tableShardCnt    = 1 << (tableBits - dictShardBits) // Number of shards in the table
-	tableShardSize   = tableSize / tableShardCnt        // Size of an individual shard
+	tableBits        = 15             // Bits used in the table
+	tableSize        = 1 << tableBits // Size of the table
 	tableFastHashLen = 6
 	tableMask        = tableSize - 1 // Mask for table indices. Redundant, but can eliminate bounds checks.
 	maxMatchLength   = 131074
@@ -30,9 +28,13 @@ type fastEncoder struct {
 
 type fastEncoderDict struct {
 	fastEncoder
-	dictTable       []tableEntry
-	tableShardDirty [tableShardCnt]bool
-	allDirty        bool
+	dictTable []tableEntry
+	allDirty  bool
+
+	// Small blocks log individual writes so Reset only restores touched slots.
+	// A full log falls back to restoring the entire table.
+	dirtyEntries    [2048]uint16
+	dirtyEntryCount int
 }
 
 // Encode mimmics functionality in zstd_fast.c
@@ -543,6 +545,7 @@ func (e *fastEncoderDict) Encode(blk *blockEnc, src []byte) {
 	}
 	// Protect against e.cur wraparound.
 	for e.cur >= e.bufferReset-int32(len(e.hist)) {
+		e.allDirty = true
 		if len(e.hist) == 0 {
 			e.table = [tableSize]tableEntry{}
 			e.cur = e.maxMatchOff
@@ -625,9 +628,9 @@ encodeLoop:
 			repIndex := s - offset1 + 2
 
 			e.table[nextHash] = tableEntry{offset: s + e.cur, val: uint32(cv)}
-			e.markShardDirty(nextHash)
+			e.markEntryDirty(nextHash)
 			e.table[nextHash2] = tableEntry{offset: s + e.cur + 1, val: uint32(cv >> 8)}
-			e.markShardDirty(nextHash2)
+			e.markEntryDirty(nextHash2)
 
 			if canRepeat && repIndex >= 0 && load3232(src, repIndex) == uint32(cv>>16) {
 				// Consider history as well.
@@ -756,7 +759,7 @@ encodeLoop:
 			// Store this, since we have it.
 			nextHash := hashLen(cv, hashLog, tableFastHashLen)
 			e.table[nextHash] = tableEntry{offset: s + e.cur, val: uint32(cv)}
-			e.markShardDirty(nextHash)
+			e.markEntryDirty(nextHash)
 			seq.matchLen = uint32(l) - zstdMinMatch
 			seq.litLen = 0
 			// Since litlen is always 0, this is offset 1.
@@ -798,9 +801,16 @@ func (e *fastEncoder) Reset(d *dict, singleBlock bool) {
 }
 
 func (e *fastEncoder) ResetPrefix(prefix []byte) {
-	e.resetBasePrefix(prefix)
+	e.resetPrefix(prefix)
+}
+
+// resetPrefix is ResetPrefix, reporting whether positions restarted.
+func (e *fastEncoder) resetPrefix(prefix []byte) (restart bool) {
+	if restart = e.resetBasePrefix(prefix); restart {
+		e.table = [tableSize]tableEntry{}
+	}
 	if len(prefix) < 8 {
-		return
+		return restart
 	}
 	end := e.cur + int32(len(prefix)) - 8
 	// Index every 4th
@@ -808,85 +818,74 @@ func (e *fastEncoder) ResetPrefix(prefix []byte) {
 		cv := load6432(prefix, i-e.cur)
 		e.table[hashLen(cv, tableBits, tableFastHashLen)] = tableEntry{val: uint32(cv), offset: i}
 	}
+	return restart
+}
+
+func initFastDictTable(dictTable []tableEntry, maxMatchOff int32, d *dict) []tableEntry {
+	if len(dictTable) != tableSize {
+		dictTable = make([]tableEntry, tableSize)
+	} else {
+		clear(dictTable)
+	}
+	end := maxMatchOff + int32(len(d.content)) - 8
+	for i := maxMatchOff; i < end; i += 2 {
+		const hashLog = tableBits
+
+		cv := load6432(d.content, i-maxMatchOff)
+		nextHash := hashLen(cv, hashLog, tableFastHashLen)     // 0 -> 6
+		nextHash1 := hashLen(cv>>8, hashLog, tableFastHashLen) // 1 -> 7
+		dictTable[nextHash] = tableEntry{
+			val:    uint32(cv),
+			offset: i,
+		}
+		dictTable[nextHash1] = tableEntry{
+			val:    uint32(cv >> 8),
+			offset: i + 1,
+		}
+	}
+	return dictTable
 }
 
 // ResetDict will reset and set a dictionary if not nil
 func (e *fastEncoderDict) Reset(d *dict, singleBlock bool) {
 	e.resetBase(d, singleBlock)
 	if d == nil {
+		e.allDirty = true
+		e.dirtyEntryCount = 0
 		return
 	}
 
 	// Init or copy dict table
 	if len(e.dictTable) != len(e.table) || d != e.lastDict {
-		if len(e.dictTable) != len(e.table) {
-			e.dictTable = make([]tableEntry, len(e.table))
-		} else {
-			clear(e.dictTable)
-		}
-		if true {
-			end := e.maxMatchOff + int32(len(d.content)) - 8
-			for i := e.maxMatchOff; i < end; i += 2 {
-				const hashLog = tableBits
-
-				cv := load6432(d.content, i-e.maxMatchOff)
-				nextHash := hashLen(cv, hashLog, tableFastHashLen)     // 0 -> 6
-				nextHash1 := hashLen(cv>>8, hashLog, tableFastHashLen) // 1 -> 7
-				e.dictTable[nextHash] = tableEntry{
-					val:    uint32(cv),
-					offset: i,
-				}
-				e.dictTable[nextHash1] = tableEntry{
-					val:    uint32(cv >> 8),
-					offset: i + 1,
-				}
-			}
-		}
+		e.dictTable = initFastDictTable(e.dictTable, e.maxMatchOff, d)
 		e.lastDict = d
 		e.allDirty = true
 	}
 
 	e.cur = e.maxMatchOff
-	dirtyShardCnt := 0
-	if !e.allDirty {
-		for i := range e.tableShardDirty {
-			if e.tableShardDirty[i] {
-				dirtyShardCnt++
-			}
-		}
-	}
-
-	const shardCnt = tableShardCnt
-	const shardSize = tableShardSize
-	if e.allDirty || dirtyShardCnt > shardCnt*4/6 {
-		//copy(e.table[:], e.dictTable)
+	// A full log may have dropped writes.
+	if e.allDirty || e.dirtyEntryCount == len(e.dirtyEntries) {
 		e.table = *(*[tableSize]tableEntry)(e.dictTable)
-		for i := range e.tableShardDirty {
-			e.tableShardDirty[i] = false
-		}
+		e.dirtyEntryCount = 0
 		e.allDirty = false
 		return
 	}
-	for i := range e.tableShardDirty {
-		if !e.tableShardDirty[i] {
-			continue
+	if e.dirtyEntryCount > 0 {
+		dictTable := (*[tableSize]tableEntry)(e.dictTable)
+		for _, idx := range e.dirtyEntries[:e.dirtyEntryCount] {
+			e.table[idx&tableMask] = dictTable[idx&tableMask]
 		}
-
-		//copy(e.table[i*shardSize:(i+1)*shardSize], e.dictTable[i*shardSize:(i+1)*shardSize])
-		*(*[shardSize]tableEntry)(e.table[i*shardSize:]) = *(*[shardSize]tableEntry)(e.dictTable[i*shardSize:])
-		e.tableShardDirty[i] = false
+		e.dirtyEntryCount = 0
 	}
-	e.allDirty = false
 }
 
 func (e *fastEncoderDict) ResetPrefix([]byte) {
 	panic("ResetPrefix not supported for dict encoders")
 }
 
-func (e *fastEncoderDict) markAllShardsDirty() {
-	e.allDirty = true
-}
-
-func (e *fastEncoderDict) markShardDirty(entryNum uint32) {
-	e.tableShardDirty[entryNum/tableShardSize] = true
+func (e *fastEncoderDict) markEntryDirty(entryNum uint32) {
+	if e.dirtyEntryCount < len(e.dirtyEntries) {
+		e.dirtyEntries[e.dirtyEntryCount] = uint16(entryNum)
+		e.dirtyEntryCount++
+	}
 }

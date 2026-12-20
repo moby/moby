@@ -13,6 +13,7 @@ import (
 	rdebug "runtime/debug"
 	"sync"
 
+	"github.com/klauspost/compress/internal/pool"
 	"github.com/klauspost/compress/zstd/internal/xxhash"
 )
 
@@ -24,7 +25,7 @@ import (
 // Use NewWriter to create a new instance.
 type Encoder struct {
 	o        encoderOptions
-	encoders chan encoder
+	encoders *pool.Bounded[encoder]
 	state    encoderState
 	init     sync.Once
 }
@@ -39,6 +40,7 @@ type encoder interface {
 	UseBlock(*blockEnc)
 	Reset(d *dict, singleBlock bool)
 	ResetPrefix(prefix []byte)
+	inPlace(b []byte)
 }
 
 type encoderState struct {
@@ -91,10 +93,10 @@ func (e *Encoder) initialize() {
 	if e.o.concurrent == 0 {
 		e.o.setDefault()
 	}
-	e.encoders = make(chan encoder, e.o.concurrent)
+	e.encoders = pool.NewBounded[encoder](e.o.concurrent)
 	for i := 0; i < e.o.concurrent; i++ {
 		enc := e.o.encoder()
-		e.encoders <- enc
+		e.encoders.Put(enc)
 	}
 }
 
@@ -106,19 +108,14 @@ func (e *Encoder) Reset(w io.Writer) {
 	if e.o.concurrentBlocks {
 		e.shutdownJobWorkers()
 		js := &s.jobs
-		js.jobSize = e.o.jobSize()
-		js.overlapSize = e.o.overlapSize()
-		// js.filling is allocated lazily on first Write/ReadFrom so callers
-		// that only use EncodeAll don't pay the (up to ~32 MB) jobSize cost.
-		js.filling = js.filling[:0]
-		if js.nextPrefix != nil {
-			js.putOverlapBuf(js.nextPrefix)
-			js.nextPrefix = nil
-		}
+		// The ring is allocated on the first Write/ReadFrom, so callers
+		// that only use EncodeAll don't pay for it.
+		js.resetRing(&e.o)
 		js.jobSeq = 0
 		js.flushedSeq = 0
 		js.flusherErr = nil
 		js.started = false
+		js.closed = false
 	}
 
 	s.wg.Wait()
@@ -161,15 +158,23 @@ func (e *Encoder) Reset(w io.Writer) {
 // as a new, independent stream.
 // Options are applied on top of the existing options.
 // Some options cannot be changed on reset and will return an error.
+// If an option fails, the encoder is left unchanged.
 func (e *Encoder) ResetWithOptions(w io.Writer, opts ...EOption) error {
-	e.o.resetOpt = true
-	defer func() { e.o.resetOpt = false }()
-	hadDict := e.o.dict != nil
+	next := e.o
+	next.resetOpt = true
 	for _, o := range opts {
-		if err := o(&e.o); err != nil {
+		if err := o(&next); err != nil {
 			return err
 		}
 	}
+	next.resetOpt = false
+
+	e.shutdownJobWorkers()
+	e.state.wg.Wait()
+	e.state.wWg.Wait()
+
+	hadDict := e.o.dict != nil
+	e.o = next
 	hasDict := e.o.dict != nil
 	if e.o.concurrentBlocks && hasDict {
 		e.o.concurrentBlocks = false
@@ -212,35 +217,25 @@ func (e *Encoder) Write(p []byte) (n int, err error) {
 }
 
 func (e *Encoder) writeJobs(p []byte) (n int, err error) {
-	s := &e.state
-	js := &s.jobs
-	jobSize := js.jobSize
-	if cap(js.filling) == 0 && len(p) > 0 {
-		js.filling = make([]byte, 0, jobSize)
+	if err := e.state.err; err != nil {
+		return 0, err
 	}
+	js := &e.state.jobs
 	for len(p) > 0 {
-		if len(p)+len(js.filling) < jobSize {
-			if e.o.crc {
-				_, _ = s.encoder.CRC().Write(p)
+		if js.end == js.limit {
+			if err := e.nextSlot(); err != nil {
+				return n, err
 			}
-			js.filling = append(js.filling, p...)
-			return n + len(p), nil
 		}
-		add := p
-		if len(p)+len(js.filling) > jobSize {
-			add = add[:jobSize-len(js.filling)]
-		}
-		if e.o.crc {
-			_, _ = s.encoder.CRC().Write(add)
-		}
-		js.filling = append(js.filling, add...)
-		p = p[len(add):]
-		n += len(add)
-		if len(js.filling) < jobSize {
-			return n, nil
-		}
-		if err := e.dispatchJob(false); err != nil {
-			return n, err
+		c := copy(js.ring[js.end:js.limit], p)
+		js.end += c
+		n += c
+		p = p[c:]
+		// A full first buffer moves to the ring instead (see nextSlot).
+		if js.end == js.limit && !js.first {
+			if err := e.dispatchJob(false); err != nil {
+				return n, err
+			}
 		}
 	}
 	return n, nil
@@ -445,6 +440,9 @@ func (e *Encoder) ReadFrom(r io.Reader) (n int64, err error) {
 	if debugEncoder {
 		println("Using ReadFrom")
 	}
+	if e.state.eofWritten {
+		return 0, ErrEncoderClosed
+	}
 
 	if e.o.concurrentBlocks {
 		return e.readFromJobs(r)
@@ -477,6 +475,8 @@ func (e *Encoder) ReadFrom(r io.Reader) (n int64, err error) {
 			if debugEncoder {
 				println("ReadFrom: got error:", err)
 			}
+			// The goroutine encoding the previous block may set err too.
+			e.state.wg.Wait()
 			e.state.err = err
 			return n, err
 		}
@@ -496,48 +496,34 @@ func (e *Encoder) ReadFrom(r io.Reader) (n int64, err error) {
 }
 
 func (e *Encoder) readFromJobs(r io.Reader) (n int64, err error) {
+	if err := e.state.err; err != nil {
+		return 0, err
+	}
 	js := &e.state.jobs
-	jobSize := js.jobSize
-
-	// Flush any current filling.
-	if len(js.filling) > 0 {
-		if err := e.dispatchJob(false); err != nil {
-			return 0, err
-		}
-	}
-
-	if cap(js.filling) < jobSize {
-		js.filling = make([]byte, 0, jobSize)
-	}
-	js.filling = js.filling[:jobSize]
-	src := js.filling
 	for {
-		n2, err := r.Read(src)
-		if e.o.crc {
-			_, _ = e.state.encoder.CRC().Write(src[:n2])
+		if js.end == js.limit {
+			if err := e.nextSlot(); err != nil {
+				return n, err
+			}
 		}
-		src = src[n2:]
+		n2, err := r.Read(js.ring[js.end:js.limit])
+		js.end += n2
 		n += int64(n2)
+		// Before err: a Reader may return its last bytes with io.EOF.
+		// A full first buffer moves to the ring instead (see nextSlot).
+		if js.end == js.limit && !js.first {
+			if err := e.dispatchJob(false); err != nil {
+				return n, err
+			}
+		}
 		switch err {
 		case io.EOF:
-			js.filling = js.filling[:len(js.filling)-len(src)]
 			return n, nil
 		case nil:
 		default:
 			e.state.err = err
 			return n, err
 		}
-		if len(src) > 0 {
-			continue
-		}
-		if err = e.dispatchJob(false); err != nil {
-			return n, err
-		}
-		if cap(js.filling) < jobSize {
-			js.filling = make([]byte, 0, jobSize)
-		}
-		js.filling = js.filling[:jobSize]
-		src = js.filling
 	}
 }
 
@@ -549,29 +535,36 @@ func (e *Encoder) Flush() error {
 	if e.o.concurrentBlocks {
 		return e.flushJobs()
 	}
+	var err error
 	if len(s.filling) > 0 {
-		err := e.nextBlock(false)
-		if err != nil {
-			if errors.Is(s.err, ErrEncoderClosed) {
-				return nil
-			}
-			return err
-		}
+		err = e.nextBlock(false)
 	}
 	s.wg.Wait()
 	s.wWg.Wait()
-	if s.err != nil {
+	if err == nil {
+		err = s.err
+	}
+	if err != nil {
 		if errors.Is(s.err, ErrEncoderClosed) {
 			return nil
 		}
-		return s.err
+		return err
 	}
 	return s.writeErr
 }
 
 func (e *Encoder) flushJobs() error {
 	js := &e.state.jobs
-	if len(js.filling) > 0 {
+	if js.closed {
+		return nil
+	}
+	// An earlier error, such as a failed read in ReadFrom, ends the stream,
+	// as without concurrent blocks.
+	if err := e.state.err; err != nil {
+		e.waitAllJobs()
+		return err
+	}
+	if js.end > js.start {
 		if err := e.dispatchJob(false); err != nil {
 			return err
 		}
@@ -580,6 +573,9 @@ func (e *Encoder) flushJobs() error {
 	js.mu.Lock()
 	fErr := js.flusherErr
 	js.mu.Unlock()
+	if fErr != nil {
+		e.state.err = fErr
+	}
 	return fErr
 }
 
@@ -602,6 +598,8 @@ func (e *Encoder) Close() error {
 	}
 
 	err := e.nextBlock(true)
+	s.wg.Wait()
+	s.wWg.Wait()
 	if err != nil {
 		if errors.Is(s.err, ErrEncoderClosed) {
 			return nil
@@ -614,10 +612,12 @@ func (e *Encoder) Close() error {
 		}
 	}
 	if e.state.fullFrameWritten {
+		if s.err == nil {
+			s.err = ErrEncoderClosed
+			return nil
+		}
 		return s.err
 	}
-	s.wg.Wait()
-	s.wWg.Wait()
 
 	if s.err != nil {
 		return s.err
@@ -655,33 +655,41 @@ func (e *Encoder) closeJobs() error {
 	s := &e.state
 	js := &s.jobs
 
-	if errors.Is(s.err, ErrEncoderClosed) {
+	if js.closed {
 		return nil
 	}
 
 	if s.w == nil {
-		if len(js.filling) == 0 && !s.headerWritten && !s.eofWritten && s.nInput == 0 {
+		if js.end == js.start && !s.headerWritten && !s.eofWritten && s.nInput == 0 {
 			return nil
 		}
 		return errors.New("zstd: encoder has no writer")
 	}
 
+	// An earlier error, such as a failed read in ReadFrom, leaves the frame
+	// unfinished, as without concurrent blocks.
+	if s.err != nil {
+		e.shutdownJobWorkers()
+		return s.err
+	}
+
+	// The errors below are kept, as the input ring is released.
 	if err := e.dispatchJob(true); err != nil {
 		e.shutdownJobWorkers()
-		if errors.Is(s.err, ErrEncoderClosed) {
-			return nil
-		}
+		s.err = err
 		return err
 	}
 
 	if s.frameContentSize > 0 && s.nInput != s.frameContentSize {
 		e.shutdownJobWorkers()
-		return fmt.Errorf("frame content size %d given, but %d bytes was written", s.frameContentSize, s.nInput)
+		s.err = fmt.Errorf("frame content size %d given, but %d bytes was written", s.frameContentSize, s.nInput)
+		return s.err
 	}
 
 	if s.fullFrameWritten {
 		e.shutdownJobWorkers()
 		s.err = ErrEncoderClosed
+		js.closed = true
 		return nil
 	}
 
@@ -700,7 +708,7 @@ func (e *Encoder) closeJobs() error {
 	// Add padding
 	if s.err == nil && e.o.pad > 0 {
 		add := calcSkippableFrame(s.nWritten, int64(e.o.pad))
-		frame, err := skippableFrame(js.filling[:0], add, rand.Reader)
+		frame, err := skippableFrame(s.filling[:0], add, rand.Reader)
 		if err != nil {
 			return err
 		}
@@ -708,6 +716,7 @@ func (e *Encoder) closeJobs() error {
 	}
 	if s.err == nil {
 		s.err = ErrEncoderClosed
+		js.closed = true
 		return nil
 	}
 	return s.err
@@ -721,9 +730,9 @@ func (e *Encoder) closeJobs() error {
 // using either a stream or DecodeAll.
 func (e *Encoder) EncodeAll(src, dst []byte) []byte {
 	e.init.Do(e.initialize)
-	enc := <-e.encoders
+	enc, _ := e.encoders.Get()
 	defer func() {
-		e.encoders <- enc
+		e.encoders.Put(enc)
 	}()
 	return e.encodeAll(enc, src, dst)
 }
