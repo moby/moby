@@ -42,6 +42,10 @@ type noBrNfConfig struct {
 	// address family.
 	gw4 netip.Addr
 	gw6 netip.Addr
+	// checkGw4 is true if gw4 is only usable when it's assigned to the bridge.
+	// When the network is configured with InhibitIPv4, the daemon doesn't
+	// assign the gateway address to the bridge, that's left to the user.
+	checkGw4 bool
 	// onLinkHosts are addresses in the network that containers must still reach
 	// directly. That's the default gateway, if it's not the host's address on
 	// the bridge (it's an aux-address, or the daemon's --default-gateway).
@@ -118,13 +122,21 @@ func (d *driver) noBrNetfilter() (bool, error) {
 // has an address on the bridge, and forwarding is enabled. If the network's
 // default gateway is not the host's address, containers route the network's
 // prefix via the host's address, but still reach the default gateway directly.
+//
+// When the network is configured with InhibitIPv4, the gateway address is not
+// assigned to the bridge by the daemon. Containers still use it as their default
+// gateway, so it's expected to be assigned by the user. If it is, when an
+// endpoint is created, the endpoint routes the network's IPv4 prefix via that
+// address. Otherwise, it gets the usual on-link route. But, if the network is
+// also internal, no gateway address is allocated (see GetSkipGwAlloc), so there's
+// nothing to route via.
 func (n *bridgeNetwork) setupNoBrNetfilter(config *networkConfiguration, i *bridgeInterface) error {
 	d := n.driver
 	var nc noBrNfConfig
 	nc.isolatePorts = !config.EnableICC
 
-	if d.config.EnableIPTables && config.EnableIPv4 && !config.InhibitIPv4 &&
-		!config.GwModeIPv4.isolated() && i.bridgeIPv4 != nil {
+	if d.config.EnableIPTables && config.EnableIPv4 &&
+		!config.GwModeIPv4.isolated() && (!config.InhibitIPv4 || !config.Internal) && i.bridgeIPv4 != nil {
 		// For IPv4, the kernel checks the setting for the interface a packet arrives on.
 		if enabled, err := getKernelBoolParam("/proc/sys/net/ipv4/conf/" + config.BridgeName + "/forwarding"); err != nil {
 			return fmt.Errorf("checking IPv4 forwarding: %w", err)
@@ -134,6 +146,7 @@ func (n *bridgeNetwork) setupNoBrNetfilter(config *networkConfiguration, i *brid
 				return fmt.Errorf("invalid bridge address %s", i.bridgeIPv4)
 			}
 			nc.gw4 = gw.Unmap()
+			nc.checkGw4 = config.InhibitIPv4
 			if err := nc.addOnLinkHost(config.DefaultGatewayIPv4, nc.gw4); err != nil {
 				return err
 			}
@@ -247,6 +260,26 @@ func (n *bridgeNetwork) setupEndpointNoBrNetfilter(nlh nlwrap.Handle, host netli
 			return fmt.Errorf("setting bridge port %s isolated: %w", host.Attrs().Name, err)
 		}
 	}
+	if nc.checkGw4 && nc.gw4.IsValid() {
+		if ok, err := n.bridgeHasAddr(nlh, nc.gw4); err != nil {
+			return err
+		} else if !ok {
+			// The gateway may be on another device attached to the bridge, that's
+			// a supported configuration. So, say what won't work rather than
+			// suggesting a fix.
+			msg := "Network has inhibit_ipv4 set, and its gateway address is not assigned to the bridge, so IPv4 traffic between containers on the network can't be routed via the host. "
+			if nc.isolatePorts {
+				msg += "Inter-container communication is disabled, so the container can't communicate with other containers on the network using IPv4"
+			} else {
+				msg += "Without br_netfilter, the container can't reach ports published by other containers on the network using IPv4"
+			}
+			log.G(context.TODO()).WithFields(log.Fields{
+				"bridge":  n.config.BridgeName,
+				"gateway": nc.gw4,
+			}).Warn(msg)
+			nc.gw4 = netip.Addr{}
+		}
+	}
 	if nc.gw4.IsValid() || nc.gw6.IsValid() {
 		ifInfo.SetPrefixGateways(nc.gw4, nc.gw6)
 		if len(nc.onLinkHosts) > 0 {
@@ -254,4 +287,26 @@ func (n *bridgeNetwork) setupEndpointNoBrNetfilter(nlh nlwrap.Handle, host netli
 		}
 	}
 	return nil
+}
+
+// bridgeHasAddr returns true if addr is assigned to the network's bridge.
+func (n *bridgeNetwork) bridgeHasAddr(nlh nlwrap.Handle, addr netip.Addr) (bool, error) {
+	link, err := nlh.LinkByName(n.config.BridgeName)
+	if err != nil {
+		return false, fmt.Errorf("finding bridge %s: %w", n.config.BridgeName, err)
+	}
+	family := netlink.FAMILY_V4
+	if addr.Is6() {
+		family = netlink.FAMILY_V6
+	}
+	addrs, err := nlh.AddrList(link, family)
+	if err != nil {
+		return false, fmt.Errorf("listing addresses on bridge %s: %w", n.config.BridgeName, err)
+	}
+	for _, a := range addrs {
+		if ba, ok := netip.AddrFromSlice(a.IP); ok && ba.Unmap() == addr {
+			return true, nil
+		}
+	}
+	return false, nil
 }

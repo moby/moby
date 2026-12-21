@@ -495,8 +495,12 @@ func (n *bridgeNetwork) newFirewallerNetwork(ctx context.Context) (_ firewaller.
 
 	// Tell the firewaller whether conntrack sees packets between containers on the
 	// network, so it knows whether DNATed packets from the network can be un-DNATed.
+	//
+	// With InhibitIPv4, endpoints only route via the host if the gateway address
+	// is on the bridge when they're created, so conntrack may not see their IPv4
+	// packets.
 	useBrNf, _, _ := n.brNetfilterMode()
-	config4.ConntrackIntraNetwork = (useBrNf && n.driver.config.EnableIPTables) || nc.gw4.IsValid()
+	config4.ConntrackIntraNetwork = (useBrNf && n.driver.config.EnableIPTables) || (nc.gw4.IsValid() && !nc.checkGw4)
 	config6.ConntrackIntraNetwork = (useBrNf && n.driver.config.EnableIP6Tables) || nc.gw6.IsValid()
 
 	// A firewalld zone applies to an interface, not to an address family. So

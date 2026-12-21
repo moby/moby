@@ -19,6 +19,7 @@ import (
 	"github.com/moby/moby/v2/daemon/libnetwork/ns"
 	"github.com/moby/moby/v2/internal/testutil/netnsutils"
 	"github.com/moby/moby/v2/internal/testutil/storeutils"
+	"github.com/vishvananda/netlink"
 	"gotest.tools/v3/assert"
 	is "gotest.tools/v3/assert/cmp"
 )
@@ -226,6 +227,105 @@ func TestNoBrNetfilter(t *testing.T) {
 			assert.Check(t, is.Equal(fwn.Config6.ConntrackIntraNetwork, tc.expPrefixGws))
 		})
 	}
+}
+
+// TestNoBrNetfilterInhibitIPv4 checks that, when a network has InhibitIPv4 set,
+// endpoints only route the network's IPv4 prefix via the gateway address if
+// it's been assigned to the bridge.
+func TestNoBrNetfilterInhibitIPv4(t *testing.T) {
+	for _, assignGw := range []bool{false, true} {
+		t.Run(fmt.Sprintf("assignGw=%v", assignGw), func(t *testing.T) {
+			defer netnsutils.SetupTestOSContext(t)()
+			useStubFirewaller(t)
+			for _, f := range []string{"/proc/sys/net/ipv4/ip_forward", "/proc/sys/net/ipv6/conf/all/forwarding"} {
+				assert.NilError(t, os.WriteFile(f, []byte("1"), 0o644))
+			}
+
+			d, err := newDriver(storeutils.NewTempStore(t), Configuration{
+				EnableIPTables:  true,
+				EnableIP6Tables: true,
+				EnableProxy:     true,
+				ProxyPath:       "/dummy/path/to/proxy",
+				NoBrNetfilter:   true,
+			}, &drvregistry.PortMappers{})
+			assert.NilError(t, err)
+
+			const brName = "br-inhibit"
+			ipd4, ipd6 := getIPv4Data(t), getIPv6Data(t)
+			err = d.CreateNetwork(t.Context(), "net1", map[string]any{
+				netlabel.GenericData: &networkConfiguration{
+					BridgeName:  brName,
+					EnableIPv4:  true,
+					EnableIPv6:  true,
+					InhibitIPv4: true,
+				},
+			}, nil, ipd4, ipd6)
+			assert.NilError(t, err)
+
+			nlh := ns.NlHandle()
+			br, err := nlh.LinkByName(brName)
+			assert.NilError(t, err)
+			addrs, err := nlh.AddrList(br, netlink.FAMILY_V4)
+			assert.NilError(t, err)
+			assert.Assert(t, is.Len(addrs, 0), "the daemon must not assign an IPv4 address to the bridge")
+			if assignGw {
+				assert.NilError(t, nlh.AddrAdd(br, &netlink.Addr{IPNet: ipd4[0].Gateway}))
+			}
+
+			te := newTestEndpoint46(ipd4[0].Pool, ipd6[0].Pool, 11)
+			err = d.CreateEndpoint(t.Context(), "net1", "ep1", te.Interface(), nil)
+			assert.NilError(t, err)
+
+			gw6, _ := netiputil.ToPrefix(ipd6[0].Gateway)
+			assert.Check(t, is.Equal(te.iface.prefixGw6, gw6.Addr()))
+			if assignGw {
+				gw4, _ := netiputil.ToPrefix(ipd4[0].Gateway)
+				assert.Check(t, is.Equal(te.iface.prefixGw4, gw4.Addr()))
+			} else {
+				assert.Check(t, is.Equal(te.iface.prefixGw4, netip.Addr{}))
+			}
+
+			// Endpoints may not route IPv4 via the host, so the firewaller mustn't
+			// assume conntrack sees IPv4 packets between containers.
+			fwn := d.firewaller.(*firewaller.StubFirewaller).Networks[brName]
+			assert.Assert(t, fwn != nil)
+			assert.Check(t, !fwn.Config4.ConntrackIntraNetwork)
+			assert.Check(t, fwn.Config6.ConntrackIntraNetwork)
+		})
+	}
+}
+
+// TestNoBrNetfilterInhibitIPv4Internal checks that an internal network with
+// InhibitIPv4 set doesn't route IPv4 via the host, because no IPv4 gateway address
+// is allocated.
+func TestNoBrNetfilterInhibitIPv4Internal(t *testing.T) {
+	defer netnsutils.SetupTestOSContext(t)()
+	useStubFirewaller(t)
+	assert.NilError(t, os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1"), 0o644))
+
+	d, err := newDriver(storeutils.NewTempStore(t), Configuration{
+		EnableIPTables: true,
+		EnableProxy:    true,
+		ProxyPath:      "/dummy/path/to/proxy",
+		NoBrNetfilter:  true,
+	}, &drvregistry.PortMappers{})
+	assert.NilError(t, err)
+
+	const brName = "br-inhibit"
+	err = d.CreateNetwork(t.Context(), "net1", map[string]any{
+		netlabel.GenericData: &networkConfiguration{
+			BridgeName:  brName,
+			EnableIPv4:  true,
+			InhibitIPv4: true,
+			Internal:    true,
+		},
+	}, nil, getIPv4Data(t), nil)
+	assert.NilError(t, err)
+
+	assert.Check(t, !d.networks["net1"].noBrNf.gw4.IsValid())
+	fwn := d.firewaller.(*firewaller.StubFirewaller).Networks[brName]
+	assert.Assert(t, fwn != nil)
+	assert.Check(t, !fwn.Config4.DropRedirects)
 }
 
 func TestBrNetfilterMode(t *testing.T) {
