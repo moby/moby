@@ -12,6 +12,7 @@ import (
 	"github.com/aws/smithy-go"
 	internalerrors "github.com/aws/smithy-go/internal/errors"
 	internales "github.com/aws/smithy-go/internal/eventstream"
+	"github.com/aws/smithy-go/internal/serde"
 	internalsync "github.com/aws/smithy-go/internal/sync"
 	smithyio "github.com/aws/smithy-go/io"
 	"github.com/aws/smithy-go/traits"
@@ -106,6 +107,9 @@ func (p *Protocol) SerializeRequest(
 
 	ss := internaljson.NewShapeSerializer()
 	in.Serialize(ss)
+	if err := serde.SerializationError(ss); err != nil {
+		return &smithy.SerializationError{Err: err}
+	}
 
 	sreq, err := req.SetStream(bytes.NewReader(ss.Bytes()))
 	if err != nil {

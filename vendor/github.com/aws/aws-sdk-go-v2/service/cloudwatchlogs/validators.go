@@ -2296,6 +2296,39 @@ func validateAddKeys(v *types.AddKeys) error {
 	}
 }
 
+func validateApiKeyAuthentication(v *types.ApiKeyAuthentication) error {
+	if v == nil {
+		return nil
+	}
+	invalidParams := smithy.InvalidParamsError{Context: "ApiKeyAuthentication"}
+	if v.HeaderName == nil {
+		invalidParams.Add(smithy.NewErrParamRequired("HeaderName"))
+	}
+	if v.SecretArn == nil {
+		invalidParams.Add(smithy.NewErrParamRequired("SecretArn"))
+	}
+	if invalidParams.Len() > 0 {
+		return invalidParams
+	} else {
+		return nil
+	}
+}
+
+func validateBearerTokenAuthentication(v *types.BearerTokenAuthentication) error {
+	if v == nil {
+		return nil
+	}
+	invalidParams := smithy.InvalidParamsError{Context: "BearerTokenAuthentication"}
+	if v.SecretArn == nil {
+		invalidParams.Add(smithy.NewErrParamRequired("SecretArn"))
+	}
+	if invalidParams.Len() > 0 {
+		return invalidParams
+	} else {
+		return nil
+	}
+}
+
 func validateCopyValue(v *types.CopyValue) error {
 	if v == nil {
 		return nil
@@ -2477,6 +2510,53 @@ func validateGrok(v *types.Grok) error {
 	invalidParams := smithy.InvalidParamsError{Context: "Grok"}
 	if v.Match == nil {
 		invalidParams.Add(smithy.NewErrParamRequired("Match"))
+	}
+	if invalidParams.Len() > 0 {
+		return invalidParams
+	} else {
+		return nil
+	}
+}
+
+func validateHttpAuthentication(v types.HttpAuthentication) error {
+	if v == nil {
+		return nil
+	}
+	invalidParams := smithy.InvalidParamsError{Context: "HttpAuthentication"}
+	switch uv := v.(type) {
+	case *types.HttpAuthenticationMemberApiKey:
+		if err := validateApiKeyAuthentication(&uv.Value); err != nil {
+			invalidParams.AddNested("[apiKey]", err.(smithy.InvalidParamsError))
+		}
+
+	case *types.HttpAuthenticationMemberBearerToken:
+		if err := validateBearerTokenAuthentication(&uv.Value); err != nil {
+			invalidParams.AddNested("[bearerToken]", err.(smithy.InvalidParamsError))
+		}
+
+	case *types.HttpAuthenticationMemberHttpBasic:
+		if err := validateHttpBasicAuthentication(&uv.Value); err != nil {
+			invalidParams.AddNested("[httpBasic]", err.(smithy.InvalidParamsError))
+		}
+
+	}
+	if invalidParams.Len() > 0 {
+		return invalidParams
+	} else {
+		return nil
+	}
+}
+
+func validateHttpBasicAuthentication(v *types.HttpBasicAuthentication) error {
+	if v == nil {
+		return nil
+	}
+	invalidParams := smithy.InvalidParamsError{Context: "HttpBasicAuthentication"}
+	if v.Username == nil {
+		invalidParams.Add(smithy.NewErrParamRequired("Username"))
+	}
+	if v.SecretArn == nil {
+		invalidParams.Add(smithy.NewErrParamRequired("SecretArn"))
 	}
 	if invalidParams.Len() > 0 {
 		return invalidParams
@@ -2676,6 +2756,25 @@ func validateOpenSearchResourceConfig(v *types.OpenSearchResourceConfig) error {
 	}
 	if v.RetentionDays == nil {
 		invalidParams.Add(smithy.NewErrParamRequired("RetentionDays"))
+	}
+	if invalidParams.Len() > 0 {
+		return invalidParams
+	} else {
+		return nil
+	}
+}
+
+func validateOtlpDestinationConfiguration(v *types.OtlpDestinationConfiguration) error {
+	if v == nil {
+		return nil
+	}
+	invalidParams := smithy.InvalidParamsError{Context: "OtlpDestinationConfiguration"}
+	if v.Authentication == nil {
+		invalidParams.Add(smithy.NewErrParamRequired("Authentication"))
+	} else if v.Authentication != nil {
+		if err := validateHttpAuthentication(v.Authentication); err != nil {
+			invalidParams.AddNested("Authentication", err.(smithy.InvalidParamsError))
+		}
 	}
 	if invalidParams.Len() > 0 {
 		return invalidParams
@@ -4470,8 +4569,10 @@ func validateOpPutSubscriptionFilterInput(v *PutSubscriptionFilterInput) error {
 	if v.FilterPattern == nil {
 		invalidParams.Add(smithy.NewErrParamRequired("FilterPattern"))
 	}
-	if v.DestinationArn == nil {
-		invalidParams.Add(smithy.NewErrParamRequired("DestinationArn"))
+	if v.OtlpDestination != nil {
+		if err := validateOtlpDestinationConfiguration(v.OtlpDestination); err != nil {
+			invalidParams.AddNested("OtlpDestination", err.(smithy.InvalidParamsError))
+		}
 	}
 	if invalidParams.Len() > 0 {
 		return invalidParams

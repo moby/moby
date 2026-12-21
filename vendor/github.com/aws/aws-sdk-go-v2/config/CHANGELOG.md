@@ -1,3 +1,35 @@
+# v1.34.2 (2026-12-17)
+
+* **Dependency Update**: Bump minimum Go version to 1.25.
+* **Dependency Update**: Update to smithy-go v1.31.2.
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v1.34.1 (2026-12-15)
+
+* **Bug Fix**: Treat a shared config or credentials file path that is a directory as a missing file, instead of failing `LoadDefaultConfig` with a `read all` error.
+* **Dependency Update**: Update to smithy-go v1.31.0.
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v1.34.0 (2026-12-14)
+
+* **Feature**: Add new cred caching refresh/invalidate behavior for in scope credential providers
+* **Dependency Update**: Update to smithy-go v1.30.0.
+* **Dependency Update**: Update to smithy-go v1.30.1.
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v1.33.30 (2026-12-10)
+
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v1.33.29 (2026-12-09)
+
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v1.33.28 (2026-12-08)
+
+* **Dependency Update**: Update to smithy-go v1.29.0.
+* **Dependency Update**: Updated to the latest SDK module versions
+
 # v1.33.27 (2026-12-07)
 
 * **Dependency Update**: Updated to the latest SDK module versions

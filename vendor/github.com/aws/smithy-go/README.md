@@ -41,7 +41,7 @@ If this is your first time using Smithy, follow the
 [Smithy Quickstart guide](https://smithy.io/2.0/quickstart.html) to learn the
 basics and create a simple Smithy model.
 
-The smithy-go runtime requires a minimum version of **Go 1.24**.
+The smithy-go runtime requires a minimum version of **Go 1.25**.
 
 ### Codegen
 
@@ -64,7 +64,7 @@ your `smithy-build.json`:
       "service": "example.weather#Weather",
       "module": "github.com/example/weather",
       "generateGoMod": true,
-      "goDirective": "1.24"
+      "goDirective": "1.25"
     }
   }
 }
