@@ -6,6 +6,7 @@ import (
 	"math"
 	"net"
 	"net/netip"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -953,6 +954,133 @@ func TestRemoveLegacyLink(t *testing.T) {
 	svrAddr := inspSvr.NetworkSettings.Networks["bridge"].IPAddress
 	res = testContainer.ExecT(ctx, t, c, clientId, []string{"wget", "-T3", "http://" + svrAddr.String()})
 	assert.Check(t, is.Contains(res.Stderr(), "download timed out"))
+}
+
+// TestLiveRestoreIccFalseToNoBrNetfilter checks that, when the daemon restarts
+// with live-restore and an icc=false network switches from br_netfilter to
+// routing traffic between containers via the host, ports of containers that
+// kept running are isolated. Without br_netfilter, they'd otherwise be able to
+// reach each other directly. Once restarted, linked containers can communicate
+// again.
+func TestLiveRestoreIccFalseToNoBrNetfilter(t *testing.T) {
+	skip.If(t, testEnv.IsRootless, "rootlesskit has its own netns")
+	skip.If(t, os.Getenv("DOCKER_BRIDGE_NO_BR_NETFILTER") == "1", "the daemon must start with br_netfilter")
+	ctx := setupTest(t)
+
+	// Tidy up after the test by starting a new daemon, which will remove the icc=false
+	// rules this test will create for the default bridge.
+	defer func() {
+		d := daemon.New(t)
+		d.StartWithBusybox(ctx, t)
+		defer d.Stop(t)
+	}()
+
+	d := daemon.New(t, daemon.WithEnvVars("DOCKER_BRIDGE_NO_BR_NETFILTER="))
+	d.StartWithBusybox(ctx, t, "--icc=false", "--live-restore")
+	defer d.Stop(t)
+	c := d.NewClientT(t)
+	defer c.Close()
+
+	// The first daemon needs br_netfilter. With icc=false, it loads the module
+	// and enables the sysctls if it can - so, check that now, rather than before
+	// the daemon starts. Then, after the restart, br_netfilter must not be
+	// enabled - otherwise it'd filter bridged packets anyway.
+	brNfParams := []string{
+		"/proc/sys/net/bridge/bridge-nf-call-iptables",
+		"/proc/sys/net/bridge/bridge-nf-call-ip6tables",
+	}
+	for _, p := range brNfParams {
+		val, err := os.ReadFile(p)
+		if err != nil || len(val) == 0 || val[0] != '1' {
+			t.Skipf("the daemon is not using br_netfilter: %s=%q, %v", p, val, err)
+		}
+		defer os.WriteFile(p, []byte{'1', '\n'}, 0o644)
+	}
+
+	// An http server, a client linked to it, and a container that's not linked.
+	const svrName = "svr"
+	svrId := testContainer.Run(ctx, t, c,
+		testContainer.WithExposedPorts("80/tcp"),
+		testContainer.WithName(svrName),
+		testContainer.WithCmd("httpd", "-f"),
+	)
+	defer testContainer.Remove(ctx, t, c, svrId, client.ContainerRemoveOptions{Force: true})
+	clientId := testContainer.Run(ctx, t, c, testContainer.WithLinks(svrName))
+	defer testContainer.Remove(ctx, t, c, clientId, client.ContainerRemoveOptions{Force: true})
+	otherId := testContainer.Run(ctx, t, c)
+	defer testContainer.Remove(ctx, t, c, otherId, client.ContainerRemoveOptions{Force: true})
+
+	nwInsp, err := c.NetworkInspect(ctx, "bridge", client.NetworkInspectOptions{})
+	assert.NilError(t, err)
+	brName := nwInsp.Network.Options[bridge.BridgeName]
+	assert.Assert(t, brName != "")
+
+	// portsIsolated returns the isolated flag for each port on the bridge.
+	portsIsolated := func() []bool {
+		t.Helper()
+		nlh, err := nlwrap.NewHandle()
+		assert.NilError(t, err)
+		defer nlh.Close()
+		br, err := nlh.LinkByName(brName)
+		assert.NilError(t, err)
+		links, err := nlh.LinkList()
+		assert.NilError(t, err)
+		var res []bool
+		for _, l := range links {
+			if l.Attrs().MasterIndex != br.Attrs().Index {
+				continue
+			}
+			pi, err := nlh.LinkGetProtinfo(l)
+			assert.NilError(t, err)
+			res = append(res, pi.Isolated)
+		}
+		return res
+	}
+	wget := func(id string, host string) string {
+		t.Helper()
+		res := testContainer.ExecT(ctx, t, c, id, []string{"wget", "-T3", "http://" + host})
+		return res.Stderr()
+	}
+	svrAddr := func() string {
+		t.Helper()
+		return testContainer.Inspect(ctx, t, c, svrId).NetworkSettings.Networks["bridge"].IPAddress.String()
+	}
+	const (
+		gotResponse = "404 Not Found" // Got a response, but the server has nothing to serve.
+		timedOut    = "download timed out"
+	)
+
+	// Using br_netfilter, ports aren't isolated, and the icc=false rules apply.
+	assert.Check(t, is.DeepEqual(portsIsolated(), []bool{false, false, false}))
+	assert.Check(t, is.Contains(wget(clientId, svrName), gotResponse))
+	assert.Check(t, is.Contains(wget(otherId, svrAddr()), timedOut))
+
+	// Restart the daemon, routing via the host instead of using br_netfilter.
+	for _, p := range brNfParams {
+		assert.NilError(t, os.WriteFile(p, []byte{'0', '\n'}, 0o644))
+	}
+	d.SetEnvVar("DOCKER_BRIDGE_NO_BR_NETFILTER", "1")
+	d.Restart(t, "--icc=false", "--live-restore")
+
+	// The containers kept running, and their ports are now isolated. So, the
+	// unlinked container still can't reach the server. Because the containers
+	// still have on-link routes, the linked client can't either.
+	assert.Check(t, is.DeepEqual(portsIsolated(), []bool{true, true, true}))
+	assert.Check(t, is.Contains(wget(otherId, svrAddr()), timedOut))
+	assert.Check(t, is.Contains(wget(clientId, svrName), timedOut))
+
+	// Once the server and client are restarted, the link works again. The
+	// unlinked container still can't reach the server.
+	// The containers' processes are PID 1, so they ignore SIGTERM. Don't wait
+	// for the stop timeout.
+	timeout := 0
+	for _, id := range []string{svrId, clientId} {
+		_, err := c.ContainerRestart(ctx, id, client.ContainerRestartOptions{Timeout: &timeout})
+		assert.NilError(t, err)
+	}
+	assert.Check(t, is.DeepEqual(portsIsolated(), []bool{true, true, true}))
+	assert.Check(t, is.Contains(wget(clientId, svrName), gotResponse))
+	assert.Check(t, is.Contains(wget(otherId, svrAddr()), timedOut))
 }
 
 // TestPortMappingRestore check that port mappings are restored when a container
