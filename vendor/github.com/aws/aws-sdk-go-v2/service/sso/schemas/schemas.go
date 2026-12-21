@@ -7,294 +7,299 @@ import (
 	smithytraits "github.com/aws/smithy-go/traits"
 )
 
-var GetRoleCredentials = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "GetRoleCredentials",
-}, smithy.ShapeTypeOperation, 0, &smithytraits.HTTP{Method: "GET",
-	URI:  "/federation/credentials",
-	Code: 200})
-
-var ListAccountRoles = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "ListAccountRoles",
-}, smithy.ShapeTypeOperation, 0, &smithytraits.HTTP{Method: "GET",
-	URI:  "/assignment/roles",
-	Code: 200})
-
-var ListAccounts = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "ListAccounts",
-}, smithy.ShapeTypeOperation, 0, &smithytraits.HTTP{Method: "GET",
-	URI:  "/assignment/accounts",
-	Code: 200})
-
-var Logout = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "Logout",
-}, smithy.ShapeTypeOperation, 0, &smithytraits.HTTP{Method: "POST",
-	URI:  "/logout",
-	Code: 200})
-
-var _SWBPortalService = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "SWBPortalService",
-}, smithy.ShapeTypeService, 0)
-
-var SWBPortalService = smithy.NewServiceSchema(_SWBPortalService, "2019-06-10")
-
-var _AccessKeyType = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "AccessKeyType",
-}, smithy.ShapeTypeString, 0)
-
-var _AccessTokenType = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "AccessTokenType",
-}, smithy.ShapeTypeString, 0, &smithytraits.Sensitive{})
-
-var _AccountIdType = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "AccountIdType",
-}, smithy.ShapeTypeString, 0)
-
-var AccountInfo = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "AccountInfo",
-}, smithy.ShapeTypeStructure, 3)
-var AccountInfo_accountId *smithy.Schema
-
-var AccountInfo_accountName *smithy.Schema
-
-var AccountInfo_emailAddress *smithy.Schema
-
-var _AccountListType = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "AccountListType",
-}, smithy.ShapeTypeList, 1)
-var _AccountListType_member *smithy.Schema
-
-var _AccountNameType = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "AccountNameType",
-}, smithy.ShapeTypeString, 0)
-
-var _EmailAddressType = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "EmailAddressType",
-}, smithy.ShapeTypeString, 0)
-
-var _ErrorDescription = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "ErrorDescription",
-}, smithy.ShapeTypeString, 0)
-
-var _ExpirationTimestampType = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "ExpirationTimestampType",
-}, smithy.ShapeTypeLong, 0)
-
-var InvalidRequestException = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "InvalidRequestException",
-}, smithy.ShapeTypeStructure, 1, &smithytraits.Error{Type: "client"},
-	&smithytraits.HTTPError{Code: 400})
-var InvalidRequestException_message *smithy.Schema
-
-var _MaxResultType = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "MaxResultType",
-}, smithy.ShapeTypeInteger, 0)
-
-var _NextTokenType = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "NextTokenType",
-}, smithy.ShapeTypeString, 0)
-
-var ResourceNotFoundException = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "ResourceNotFoundException",
-}, smithy.ShapeTypeStructure, 1, &smithytraits.Error{Type: "client"},
-	&smithytraits.HTTPError{Code: 404})
-var ResourceNotFoundException_message *smithy.Schema
-
-var RoleCredentials = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "RoleCredentials",
-}, smithy.ShapeTypeStructure, 4)
-var RoleCredentials_accessKeyId *smithy.Schema
-
-var RoleCredentials_secretAccessKey *smithy.Schema
-
-var RoleCredentials_sessionToken *smithy.Schema
-
-var RoleCredentials_expiration *smithy.Schema
-
-var RoleInfo = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "RoleInfo",
-}, smithy.ShapeTypeStructure, 2)
-var RoleInfo_roleName *smithy.Schema
-
-var RoleInfo_accountId *smithy.Schema
-
-var _RoleListType = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "RoleListType",
-}, smithy.ShapeTypeList, 1)
-var _RoleListType_member *smithy.Schema
-
-var _RoleNameType = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "RoleNameType",
-}, smithy.ShapeTypeString, 0)
-
-var _SecretAccessKeyType = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "SecretAccessKeyType",
-}, smithy.ShapeTypeString, 0, &smithytraits.Sensitive{})
-
-var _SessionTokenType = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "SessionTokenType",
-}, smithy.ShapeTypeString, 0, &smithytraits.Sensitive{})
-
-var TooManyRequestsException = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "TooManyRequestsException",
-}, smithy.ShapeTypeStructure, 1, &smithytraits.Error{Type: "client"},
-	&smithytraits.HTTPError{Code: 429})
-var TooManyRequestsException_message *smithy.Schema
-
-var UnauthorizedException = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "UnauthorizedException",
-}, smithy.ShapeTypeStructure, 1, &smithytraits.Error{Type: "client"},
-	&smithytraits.HTTPError{Code: 401})
-var UnauthorizedException_message *smithy.Schema
-
-var GetRoleCredentialsRequest = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "GetRoleCredentialsRequest",
-}, smithy.ShapeTypeStructure, 3)
-var GetRoleCredentialsRequest_roleName *smithy.Schema
-
-var GetRoleCredentialsRequest_accountId *smithy.Schema
-
-var GetRoleCredentialsRequest_accessToken *smithy.Schema
-
-var GetRoleCredentialsResponse = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "GetRoleCredentialsResponse",
-}, smithy.ShapeTypeStructure, 1)
-var GetRoleCredentialsResponse_roleCredentials *smithy.Schema
-
-var ListAccountRolesRequest = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "ListAccountRolesRequest",
-}, smithy.ShapeTypeStructure, 4)
-var ListAccountRolesRequest_nextToken *smithy.Schema
-
-var ListAccountRolesRequest_maxResults *smithy.Schema
-
-var ListAccountRolesRequest_accessToken *smithy.Schema
-
-var ListAccountRolesRequest_accountId *smithy.Schema
-
-var ListAccountRolesResponse = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "ListAccountRolesResponse",
-}, smithy.ShapeTypeStructure, 2)
-var ListAccountRolesResponse_nextToken *smithy.Schema
-
-var ListAccountRolesResponse_roleList *smithy.Schema
-
-var ListAccountsRequest = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "ListAccountsRequest",
-}, smithy.ShapeTypeStructure, 3)
-var ListAccountsRequest_nextToken *smithy.Schema
-
-var ListAccountsRequest_maxResults *smithy.Schema
-
-var ListAccountsRequest_accessToken *smithy.Schema
-
-var ListAccountsResponse = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "ListAccountsResponse",
-}, smithy.ShapeTypeStructure, 2)
-var ListAccountsResponse_nextToken *smithy.Schema
-
-var ListAccountsResponse_accountList *smithy.Schema
-
-var LogoutRequest = smithy.NewSchema(smithy.ShapeID{
-	Namespace: "com.amazonaws.sso",
-	Name:      "LogoutRequest",
-}, smithy.ShapeTypeStructure, 1)
-var LogoutRequest_accessToken *smithy.Schema
-
-// Initialize schema members after all schemas are declared to avoid
-// initialization cycles
-func init() {
-	AccountInfo_accountId = AccountInfo.AddMember("accountId", _AccountIdType)
-
-	AccountInfo_accountName = AccountInfo.AddMember("accountName", _AccountNameType)
-
-	AccountInfo_emailAddress = AccountInfo.AddMember("emailAddress", _EmailAddressType)
-
-	_AccountListType_member = _AccountListType.AddMember("member", AccountInfo)
-
-	InvalidRequestException_message = InvalidRequestException.AddMember("message", _ErrorDescription)
-
-	ResourceNotFoundException_message = ResourceNotFoundException.AddMember("message", _ErrorDescription)
-
-	RoleCredentials_accessKeyId = RoleCredentials.AddMember("accessKeyId", _AccessKeyType)
-
-	RoleCredentials_secretAccessKey = RoleCredentials.AddMember("secretAccessKey", _SecretAccessKeyType)
-
-	RoleCredentials_sessionToken = RoleCredentials.AddMember("sessionToken", _SessionTokenType)
-
-	RoleCredentials_expiration = RoleCredentials.AddMember("expiration", _ExpirationTimestampType)
-
-	RoleInfo_roleName = RoleInfo.AddMember("roleName", _RoleNameType)
-
-	RoleInfo_accountId = RoleInfo.AddMember("accountId", _AccountIdType)
-
-	_RoleListType_member = _RoleListType.AddMember("member", RoleInfo)
-
-	TooManyRequestsException_message = TooManyRequestsException.AddMember("message", _ErrorDescription)
-
-	UnauthorizedException_message = UnauthorizedException.AddMember("message", _ErrorDescription)
-
-	GetRoleCredentialsRequest_roleName = GetRoleCredentialsRequest.AddMember("roleName", _RoleNameType, &smithytraits.HTTPQuery{Name: "role_name"})
-
-	GetRoleCredentialsRequest_accountId = GetRoleCredentialsRequest.AddMember("accountId", _AccountIdType, &smithytraits.HTTPQuery{Name: "account_id"})
-
-	GetRoleCredentialsRequest_accessToken = GetRoleCredentialsRequest.AddMember("accessToken", _AccessTokenType, &smithytraits.HTTPHeader{Name: "x-amz-sso_bearer_token"})
-
-	GetRoleCredentialsResponse_roleCredentials = GetRoleCredentialsResponse.AddMember("roleCredentials", RoleCredentials)
-
-	ListAccountRolesRequest_nextToken = ListAccountRolesRequest.AddMember("nextToken", _NextTokenType, &smithytraits.HTTPQuery{Name: "next_token"})
-
-	ListAccountRolesRequest_maxResults = ListAccountRolesRequest.AddMember("maxResults", _MaxResultType, &smithytraits.HTTPQuery{Name: "max_result"})
-
-	ListAccountRolesRequest_accessToken = ListAccountRolesRequest.AddMember("accessToken", _AccessTokenType, &smithytraits.HTTPHeader{Name: "x-amz-sso_bearer_token"})
-
-	ListAccountRolesRequest_accountId = ListAccountRolesRequest.AddMember("accountId", _AccountIdType, &smithytraits.HTTPQuery{Name: "account_id"})
-
-	ListAccountRolesResponse_nextToken = ListAccountRolesResponse.AddMember("nextToken", _NextTokenType)
-
-	ListAccountRolesResponse_roleList = ListAccountRolesResponse.AddMember("roleList", _RoleListType)
-
-	ListAccountsRequest_nextToken = ListAccountsRequest.AddMember("nextToken", _NextTokenType, &smithytraits.HTTPQuery{Name: "next_token"})
-
-	ListAccountsRequest_maxResults = ListAccountsRequest.AddMember("maxResults", _MaxResultType, &smithytraits.HTTPQuery{Name: "max_result"})
-
-	ListAccountsRequest_accessToken = ListAccountsRequest.AddMember("accessToken", _AccessTokenType, &smithytraits.HTTPHeader{Name: "x-amz-sso_bearer_token"})
-
-	ListAccountsResponse_nextToken = ListAccountsResponse.AddMember("nextToken", _NextTokenType)
-
-	ListAccountsResponse_accountList = ListAccountsResponse.AddMember("accountList", _AccountListType)
-
-	LogoutRequest_accessToken = LogoutRequest.AddMember("accessToken", _AccessTokenType, &smithytraits.HTTPHeader{Name: "x-amz-sso_bearer_token"})
-
+const ns = "com.amazonaws.sso"
+
+const (
+	ki = smithy.ShapeTypeInteger
+	kL = smithy.ShapeTypeList
+	kl = smithy.ShapeTypeLong
+	kO = smithy.ShapeTypeOperation
+	kV = smithy.ShapeTypeService
+	ks = smithy.ShapeTypeString
+	kT = smithy.ShapeTypeStructure
+)
+
+func n(name string) smithy.ShapeName { return smithy.ShapeName{Namespace: ns, Name: name} }
+
+func s(id *smithy.ShapeName, ms *smithy.SchemaMembers, ts *smithy.TraitSet, t smithy.ShapeType, e *smithy.SchemaExtensions) smithy.Schema {
+	return smithy.NewStaticSchema(smithy.StaticSchema{ID: id, Members: ms, Traits: ts, Type: t, Ext: e})
 }
+
+func f(member string, id *smithy.ShapeName, ms *smithy.SchemaMembers, ts *smithy.TraitSet, t smithy.ShapeType, e *smithy.SchemaExtensions) smithy.Schema {
+	return smithy.NewStaticSchema(smithy.StaticSchema{Member: member, ID: id, Members: ms, Traits: ts, Type: t, Ext: e})
+}
+
+func l(list ...*smithy.Schema) smithy.SchemaMembers { return smithy.SchemaMembers{List: list} }
+
+var eoJwm,
+	eFLGX,
+	ee7g0,
+	edntn,
+	eJmXW,
+	ebSON,
+	efuwf,
+	eSujJ,
+	e4WOG, ekrtP, eflH8, eNim9,
+	ecyax, eRXeZ,
+	ec5KB,
+	eDXpA,
+	eEE6P,
+	eivSD,
+	eZR0K, eqwdQ,
+	enNwM,
+	ern9D,
+	evunP, ezfzD,
+	eJNA3, eiNct, eWvR5, e1k0f, eLgys,
+	eUA9e, ejh3K, e3nWg,
+	eCKfp, ekq0N,
+	enkLU,
+	eE10Z,
+	euDUO,
+	erBxz, eYs1K,
+	eZNCy, e0Bcp,
+	e7f4P, eUhR5, eNX6x, e3CTP,
+	eQonW, eP8pt,
+	e26mx, eOfYg, epvsq, eWWMj, e7Tj2,
+	ex8ew, ejUaS, edEQ0,
+	e1yIz, eobob, eczDv, eYzn2,
+	eiXS7, eX8nD, eRq2E,
+	ePuNy, eSyiS smithy.SchemaExtensions
+
+var ioJwm = n("GetRoleCredentials")
+var iFLGX = n("ListAccountRoles")
+var ie7g0 = n("ListAccounts")
+var idntn = n("Logout")
+var iJmXW = n("SWBPortalService")
+var ibSON = n("AccessKeyType")
+var ifuwf = n("AccessTokenType")
+var iSujJ = n("AccountIdType")
+var i4WOG = n("AccountInfo")
+var icyax = n("AccountListType")
+var ic5KB = n("AccountNameType")
+var iDXpA = n("EmailAddressType")
+var iEE6P = n("ErrorDescription")
+var iivSD = n("ExpirationTimestampType")
+var iZR0K = n("InvalidRequestException")
+var inNwM = n("MaxResultType")
+var irn9D = n("NextTokenType")
+var ivunP = n("ResourceNotFoundException")
+var iJNA3 = n("RoleCredentials")
+var iUA9e = n("RoleInfo")
+var iCKfp = n("RoleListType")
+var inkLU = n("RoleNameType")
+var iE10Z = n("SecretAccessKeyType")
+var iuDUO = n("SessionTokenType")
+var irBxz = n("TooManyRequestsException")
+var iZNCy = n("UnauthorizedException")
+var i7f4P = n("GetRoleCredentialsRequest")
+var iQonW = n("GetRoleCredentialsResponse")
+var i26mx = n("ListAccountRolesRequest")
+var ix8ew = n("ListAccountRolesResponse")
+var i1yIz = n("ListAccountsRequest")
+var iiXS7 = n("ListAccountsResponse")
+var iPuNy = n("LogoutRequest")
+
+var t1 = smithy.TraitSet{Indexed: []smithy.Trait{nil, &smithytraits.HTTP{Method: "GET",
+	URI:  "/federation/credentials",
+	Code: 200}}, DirectMask: 0x2}
+var t2 = smithy.TraitSet{Indexed: []smithy.Trait{nil, &smithytraits.HTTP{Method: "GET",
+	URI:  "/assignment/roles",
+	Code: 200}}, DirectMask: 0x2}
+var t3 = smithy.TraitSet{Indexed: []smithy.Trait{nil, &smithytraits.HTTP{Method: "GET",
+	URI:  "/assignment/accounts",
+	Code: 200}}, DirectMask: 0x2}
+var t4 = smithy.TraitSet{Indexed: []smithy.Trait{nil, &smithytraits.HTTP{Method: "POST",
+	URI:  "/logout",
+	Code: 200}}, DirectMask: 0x2}
+var t5 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, nil, nil, &smithytraits.Sensitive{}}, DirectMask: 0x100}
+var t6 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x40}
+var t7 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 404}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x40}
+var t8 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, nil, nil, &smithytraits.Sensitive{}}}
+var t9 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 429}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x40}
+var t10 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 401}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x40}
+var t11 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, &smithytraits.HTTPQuery{Name: "role_name"}}, DirectMask: 0x10}
+var t12 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, &smithytraits.HTTPQuery{Name: "account_id"}}, DirectMask: 0x10}
+var t13 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, nil, &smithytraits.HTTPHeader{Name: "x-amz-sso_bearer_token"}, &smithytraits.Sensitive{}}, DirectMask: 0x80}
+var t14 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, &smithytraits.HTTPQuery{Name: "next_token"}}, DirectMask: 0x10}
+var t15 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, &smithytraits.HTTPQuery{Name: "max_result"}}, DirectMask: 0x10}
+
+var m4WOG = l(&skrtP, &sflH8, &sNim9)
+var mcyax = l(&sRXeZ)
+var mZR0K = l(&sqwdQ)
+var mvunP = l(&szfzD)
+var mJNA3 = l(&siNct, &sWvR5, &s1k0f, &sLgys)
+var mUA9e = l(&sjh3K, &s3nWg)
+var mCKfp = l(&skq0N)
+var mrBxz = l(&sYs1K)
+var mZNCy = l(&s0Bcp)
+var m7f4P = l(&sUhR5, &sNX6x, &s3CTP)
+var mQonW = l(&sP8pt)
+var m26mx = l(&sOfYg, &spvsq, &sWWMj, &s7Tj2)
+var mx8ew = l(&sjUaS, &sdEQ0)
+var m1yIz = l(&sobob, &sczDv, &sYzn2)
+var miXS7 = l(&sX8nD, &sRq2E)
+var mPuNy = l(&sSyiS)
+
+var soJwm = s(&ioJwm, nil, &t1, kO, &eoJwm)
+var sFLGX = s(&iFLGX, nil, &t2, kO, &eFLGX)
+var se7g0 = s(&ie7g0, nil, &t3, kO, &ee7g0)
+var sdntn = s(&idntn, nil, &t4, kO, &edntn)
+var sJmXW = s(&iJmXW, nil, nil, kV, &eJmXW)
+var sbSON = s(&ibSON, nil, nil, ks, &ebSON)
+var sfuwf = s(&ifuwf, nil, &t5, ks, &efuwf)
+var sSujJ = s(&iSujJ, nil, nil, ks, &eSujJ)
+var s4WOG = s(&i4WOG, &m4WOG, nil, kT, &e4WOG)
+var skrtP = f("accountId", &iSujJ, nil, nil, ks, &ekrtP)
+var sflH8 = f("accountName", &ic5KB, nil, nil, ks, &eflH8)
+var sNim9 = f("emailAddress", &iDXpA, nil, nil, ks, &eNim9)
+var scyax = s(&icyax, &mcyax, nil, kL, &ecyax)
+var sRXeZ = f("member", &i4WOG, &m4WOG, nil, kT, &eRXeZ)
+var sc5KB = s(&ic5KB, nil, nil, ks, &ec5KB)
+var sDXpA = s(&iDXpA, nil, nil, ks, &eDXpA)
+var sEE6P = s(&iEE6P, nil, nil, ks, &eEE6P)
+var sivSD = s(&iivSD, nil, nil, kl, &eivSD)
+var sZR0K = s(&iZR0K, &mZR0K, &t6, kT, &eZR0K)
+var sqwdQ = f("message", &iEE6P, nil, nil, ks, &eqwdQ)
+var snNwM = s(&inNwM, nil, nil, ki, &enNwM)
+var srn9D = s(&irn9D, nil, nil, ks, &ern9D)
+var svunP = s(&ivunP, &mvunP, &t7, kT, &evunP)
+var szfzD = f("message", &iEE6P, nil, nil, ks, &ezfzD)
+var sJNA3 = s(&iJNA3, &mJNA3, nil, kT, &eJNA3)
+var siNct = f("accessKeyId", &ibSON, nil, nil, ks, &eiNct)
+var sWvR5 = f("secretAccessKey", &iE10Z, nil, &t8, ks, &eWvR5)
+var s1k0f = f("sessionToken", &iuDUO, nil, &t8, ks, &e1k0f)
+var sLgys = f("expiration", &iivSD, nil, nil, kl, &eLgys)
+var sUA9e = s(&iUA9e, &mUA9e, nil, kT, &eUA9e)
+var sjh3K = f("roleName", &inkLU, nil, nil, ks, &ejh3K)
+var s3nWg = f("accountId", &iSujJ, nil, nil, ks, &e3nWg)
+var sCKfp = s(&iCKfp, &mCKfp, nil, kL, &eCKfp)
+var skq0N = f("member", &iUA9e, &mUA9e, nil, kT, &ekq0N)
+var snkLU = s(&inkLU, nil, nil, ks, &enkLU)
+var sE10Z = s(&iE10Z, nil, &t5, ks, &eE10Z)
+var suDUO = s(&iuDUO, nil, &t5, ks, &euDUO)
+var srBxz = s(&irBxz, &mrBxz, &t9, kT, &erBxz)
+var sYs1K = f("message", &iEE6P, nil, nil, ks, &eYs1K)
+var sZNCy = s(&iZNCy, &mZNCy, &t10, kT, &eZNCy)
+var s0Bcp = f("message", &iEE6P, nil, nil, ks, &e0Bcp)
+var s7f4P = s(&i7f4P, &m7f4P, nil, kT, &e7f4P)
+var sUhR5 = f("roleName", &inkLU, nil, &t11, ks, &eUhR5)
+var sNX6x = f("accountId", &iSujJ, nil, &t12, ks, &eNX6x)
+var s3CTP = f("accessToken", &ifuwf, nil, &t13, ks, &e3CTP)
+var sQonW = s(&iQonW, &mQonW, nil, kT, &eQonW)
+var sP8pt = f("roleCredentials", &iJNA3, &mJNA3, nil, kT, &eP8pt)
+var s26mx = s(&i26mx, &m26mx, nil, kT, &e26mx)
+var sOfYg = f("nextToken", &irn9D, nil, &t14, ks, &eOfYg)
+var spvsq = f("maxResults", &inNwM, nil, &t15, ki, &epvsq)
+var sWWMj = f("accessToken", &ifuwf, nil, &t13, ks, &eWWMj)
+var s7Tj2 = f("accountId", &iSujJ, nil, &t12, ks, &e7Tj2)
+var sx8ew = s(&ix8ew, &mx8ew, nil, kT, &ex8ew)
+var sjUaS = f("nextToken", &irn9D, nil, nil, ks, &ejUaS)
+var sdEQ0 = f("roleList", &iCKfp, &mCKfp, nil, kL, &edEQ0)
+var s1yIz = s(&i1yIz, &m1yIz, nil, kT, &e1yIz)
+var sobob = f("nextToken", &irn9D, nil, &t14, ks, &eobob)
+var sczDv = f("maxResults", &inNwM, nil, &t15, ki, &eczDv)
+var sYzn2 = f("accessToken", &ifuwf, nil, &t13, ks, &eYzn2)
+var siXS7 = s(&iiXS7, &miXS7, nil, kT, &eiXS7)
+var sX8nD = f("nextToken", &irn9D, nil, nil, ks, &eX8nD)
+var sRq2E = f("accountList", &icyax, &mcyax, nil, kL, &eRq2E)
+var sPuNy = s(&iPuNy, &mPuNy, nil, kT, &ePuNy)
+var sSyiS = f("accessToken", &ifuwf, nil, &t13, ks, &eSyiS)
+
+var GetRoleCredentials = &soJwm
+
+var ListAccountRoles = &sFLGX
+
+var ListAccounts = &se7g0
+
+var Logout = &sdntn
+
+var _SWBPortalService = &sJmXW
+
+var _AccessKeyType = &sbSON
+
+var _AccessTokenType = &sfuwf
+
+var _AccountIdType = &sSujJ
+
+var AccountInfo = &s4WOG
+var AccountInfo_accountId = &skrtP
+var AccountInfo_accountName = &sflH8
+var AccountInfo_emailAddress = &sNim9
+
+var _AccountListType = &scyax
+var _AccountListType_member = &sRXeZ
+
+var _AccountNameType = &sc5KB
+
+var _EmailAddressType = &sDXpA
+
+var _ErrorDescription = &sEE6P
+
+var _ExpirationTimestampType = &sivSD
+
+var InvalidRequestException = &sZR0K
+var InvalidRequestException_message = &sqwdQ
+
+var _MaxResultType = &snNwM
+
+var _NextTokenType = &srn9D
+
+var ResourceNotFoundException = &svunP
+var ResourceNotFoundException_message = &szfzD
+
+var RoleCredentials = &sJNA3
+var RoleCredentials_accessKeyId = &siNct
+var RoleCredentials_secretAccessKey = &sWvR5
+var RoleCredentials_sessionToken = &s1k0f
+var RoleCredentials_expiration = &sLgys
+
+var RoleInfo = &sUA9e
+var RoleInfo_roleName = &sjh3K
+var RoleInfo_accountId = &s3nWg
+
+var _RoleListType = &sCKfp
+var _RoleListType_member = &skq0N
+
+var _RoleNameType = &snkLU
+
+var _SecretAccessKeyType = &sE10Z
+
+var _SessionTokenType = &suDUO
+
+var TooManyRequestsException = &srBxz
+var TooManyRequestsException_message = &sYs1K
+
+var UnauthorizedException = &sZNCy
+var UnauthorizedException_message = &s0Bcp
+
+var GetRoleCredentialsRequest = &s7f4P
+var GetRoleCredentialsRequest_roleName = &sUhR5
+var GetRoleCredentialsRequest_accountId = &sNX6x
+var GetRoleCredentialsRequest_accessToken = &s3CTP
+
+var GetRoleCredentialsResponse = &sQonW
+var GetRoleCredentialsResponse_roleCredentials = &sP8pt
+
+var ListAccountRolesRequest = &s26mx
+var ListAccountRolesRequest_nextToken = &sOfYg
+var ListAccountRolesRequest_maxResults = &spvsq
+var ListAccountRolesRequest_accessToken = &sWWMj
+var ListAccountRolesRequest_accountId = &s7Tj2
+
+var ListAccountRolesResponse = &sx8ew
+var ListAccountRolesResponse_nextToken = &sjUaS
+var ListAccountRolesResponse_roleList = &sdEQ0
+
+var ListAccountsRequest = &s1yIz
+var ListAccountsRequest_nextToken = &sobob
+var ListAccountsRequest_maxResults = &sczDv
+var ListAccountsRequest_accessToken = &sYzn2
+
+var ListAccountsResponse = &siXS7
+var ListAccountsResponse_nextToken = &sX8nD
+var ListAccountsResponse_accountList = &sRq2E
+
+var LogoutRequest = &sPuNy
+var LogoutRequest_accessToken = &sSyiS
+
+var SWBPortalService = &smithy.ServiceSchema{Schema: &sJmXW, Version: "2019-06-10"}

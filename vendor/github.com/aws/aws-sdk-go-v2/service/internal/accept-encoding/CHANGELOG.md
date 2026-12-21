@@ -1,3 +1,21 @@
+# v1.13.31 (2026-12-17)
+
+* **Dependency Update**: Bump minimum Go version to 1.25.
+* **Dependency Update**: Update to smithy-go v1.31.2.
+
+# v1.13.30 (2026-12-15)
+
+* **Dependency Update**: Update to smithy-go v1.31.0.
+
+# v1.13.29 (2026-12-14)
+
+* **Dependency Update**: Update to smithy-go v1.30.0.
+* **Dependency Update**: Update to smithy-go v1.30.1.
+
+# v1.13.28 (2026-12-08)
+
+* **Dependency Update**: Update to smithy-go v1.29.0.
+
 # v1.13.27 (2026-11-27)
 
 * **Dependency Update**: Update smithy-go to v1.28.11

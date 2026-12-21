@@ -7,3 +7,6 @@
 
   [modules."codegen/smithy-go-codegen/build/test-generated/go/internal/testmodule"]
     no_tag = true
+
+  [modules."internal/kitchensinktest/rpcv2cbor"]
+    no_tag = true

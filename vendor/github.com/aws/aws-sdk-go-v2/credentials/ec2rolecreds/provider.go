@@ -232,6 +232,9 @@ func requestCred(ctx context.Context, client GetMetadataAPIClient, credsName str
 	return respCreds, nil
 }
 
+// UsesRefreshLifecycle reports that this provider uses the credential refresh lifecycle.
+func (p *Provider) UsesRefreshLifecycle() bool { return true }
+
 // ProviderSources returns the credential chain that was used to construct this provider
 func (p *Provider) ProviderSources() []aws.CredentialSource {
 	if p.options.CredentialSources == nil {
