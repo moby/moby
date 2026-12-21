@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"strings"
 
 	"github.com/containerd/log"
 	"github.com/moby/moby/v2/daemon/libnetwork/driverapi"
 	"github.com/moby/moby/v2/daemon/libnetwork/nlwrap"
 	"github.com/moby/moby/v2/pkg/parsers/kernel"
 	"github.com/vishvananda/netlink"
+	"golang.org/x/sys/unix"
 )
 
 // noBrNfConfig describes how a network routes traffic between its containers
@@ -130,7 +132,7 @@ func (d *driver) noBrNetfilter() (bool, error) {
 // address. Otherwise, it gets the usual on-link route. But, if the network is
 // also internal, no gateway address is allocated (see GetSkipGwAlloc), so there's
 // nothing to route via.
-func (n *bridgeNetwork) setupNoBrNetfilter(config *networkConfiguration, i *bridgeInterface) error {
+func (n *bridgeNetwork) setupNoBrNetfilter(config *networkConfiguration, i *bridgeInterface, bridgeExisted bool) error {
 	d := n.driver
 	var nc noBrNfConfig
 	nc.isolatePorts = !config.EnableICC
@@ -170,6 +172,15 @@ func (n *bridgeNetwork) setupNoBrNetfilter(config *networkConfiguration, i *brid
 		}
 	}
 
+	if nc.isolatePorts {
+		// A new bridge has no ports yet.
+		if bridgeExisted {
+			if err := isolateExistingPorts(i); err != nil {
+				return err
+			}
+		}
+	}
+
 	log.G(context.TODO()).WithFields(log.Fields{
 		"bridge":       config.BridgeName,
 		"isolatePorts": nc.isolatePorts,
@@ -182,6 +193,55 @@ func (n *bridgeNetwork) setupNoBrNetfilter(config *networkConfiguration, i *brid
 	n.noBrNf = nc
 	n.Unlock()
 	n.warnIfBrNetfilterActive(nc)
+	return nil
+}
+
+// isolateExistingPorts isolates veth ports that are already attached to the
+// bridge, when a network is restored.
+//
+// If containers kept running while the daemon restarted (live-restore), and the
+// network didn't route traffic via the host before the restart, the containers
+// still have on-link routes to the network's prefix, and their ports aren't
+// isolated. So, without br_netfilter, they could reach other containers on the
+// network directly, ignoring icc=false. Isolating their ports means they can't.
+// But, because replies are sent directly too, they can't communicate with other
+// containers on the network at all (except via the userland proxy) until they're
+// restarted, and get new endpoints.
+func isolateExistingPorts(i *bridgeInterface) error {
+	if i.Link == nil {
+		return nil
+	}
+	links, err := i.nlh.LinkList()
+	if err != nil {
+		return fmt.Errorf("listing links to isolate bridge ports: %w", err)
+	}
+	var isolated []string
+	for _, l := range links {
+		// Only isolate ports that look like they were created by the daemon,
+		// in case something else has attached interfaces to a user-managed bridge.
+		name := l.Attrs().Name
+		if l.Attrs().MasterIndex != i.Link.Attrs().Index || l.Type() != "veth" ||
+			len(name) != vethLen || !strings.HasPrefix(name, vethPrefix) {
+			continue
+		}
+		if pi, err := i.nlh.LinkGetProtinfo(l); err == nil && pi.Isolated {
+			continue
+		}
+		if err := i.nlh.LinkSetIsolated(l, true); err != nil {
+			// The container may have exited since the links were listed.
+			if errors.Is(err, unix.ENODEV) {
+				continue
+			}
+			return fmt.Errorf("setting bridge port %s isolated: %w", name, err)
+		}
+		isolated = append(isolated, name)
+	}
+	if len(isolated) > 0 {
+		log.G(context.TODO()).WithFields(log.Fields{
+			"bridge": i.Link.Attrs().Name,
+			"ports":  isolated,
+		}).Warn("Isolated bridge ports of containers that were running before the daemon restarted, because inter-container communication is disabled and the network now routes traffic between containers via the host. Restart those containers to restore communication with other containers on the network")
+	}
 	return nil
 }
 

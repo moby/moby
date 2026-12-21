@@ -328,6 +328,54 @@ func TestNoBrNetfilterInhibitIPv4Internal(t *testing.T) {
 	assert.Check(t, !fwn.Config4.DropRedirects)
 }
 
+// TestNoBrNetfilterIsolateExistingPorts checks that, when an ICC-disabled
+// network that routes via the host is created on a bridge that already has
+// container ports (restored after a live-restore), those ports are isolated.
+func TestNoBrNetfilterIsolateExistingPorts(t *testing.T) {
+	defer netnsutils.SetupTestOSContext(t)()
+	useStubFirewaller(t)
+	assert.NilError(t, os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1"), 0o644))
+
+	nlh := ns.NlHandle()
+	const brName = "br-restored"
+	assert.NilError(t, nlh.LinkAdd(&netlink.Bridge{LinkAttrs: netlink.LinkAttrs{Name: brName}}))
+	br, err := nlh.LinkByName(brName)
+	assert.NilError(t, err)
+
+	// A port that looks like it was created by the daemon, and one that doesn't.
+	ports := map[string]bool{"veth1234567": true, "other0": false}
+	for name := range ports {
+		assert.NilError(t, nlh.LinkAdd(&netlink.Veth{
+			LinkAttrs: netlink.LinkAttrs{Name: name, MasterIndex: br.Attrs().Index},
+			PeerName:  name + "p",
+		}))
+	}
+
+	d, err := newDriver(storeutils.NewTempStore(t), Configuration{
+		EnableIPTables: true,
+		EnableProxy:    true,
+		ProxyPath:      "/dummy/path/to/proxy",
+		NoBrNetfilter:  true,
+	}, &drvregistry.PortMappers{})
+	assert.NilError(t, err)
+
+	err = d.CreateNetwork(t.Context(), "net1", map[string]any{
+		netlabel.GenericData: &networkConfiguration{
+			BridgeName: brName,
+			EnableIPv4: true,
+		},
+	}, nil, getIPv4Data(t), nil)
+	assert.NilError(t, err)
+
+	for name, expIsolated := range ports {
+		l, err := nlh.LinkByName(name)
+		assert.NilError(t, err)
+		pi, err := nlh.LinkGetProtinfo(l)
+		assert.NilError(t, err)
+		assert.Check(t, is.Equal(pi.Isolated, expIsolated), "port %s", name)
+	}
+}
+
 func TestBrNetfilterMode(t *testing.T) {
 	testcases := []struct {
 		icc, proxy, noBrNf bool

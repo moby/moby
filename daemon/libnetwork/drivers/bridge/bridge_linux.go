@@ -967,7 +967,9 @@ func (d *driver) createNetwork(ctx context.Context, config *networkConfiguration
 		// Configure bridge networking filtering if needed and IP tables are enabled
 		{enableBrNfCallIptables && d.config.EnableIPTables, "setupIPv4BridgeNetFiltering", setupIPv4BridgeNetFiltering},
 		{enableBrNfCallIptables && d.config.EnableIP6Tables, "setupIPv6BridgeNetFiltering", setupIPv6BridgeNetFiltering},
-		{useNoBrNf && (d.config.EnableIPTables || d.config.EnableIP6Tables), "setupNoBrNetfilter", network.setupNoBrNetfilter},
+		{useNoBrNf && (d.config.EnableIPTables || d.config.EnableIP6Tables), "setupNoBrNetfilter", func(c *networkConfiguration, i *bridgeInterface) error {
+			return network.setupNoBrNetfilter(c, i, bridgeAlreadyExists)
+		}},
 	} {
 		if step.Condition {
 			bridgeSetup.queueStep(step.StepName, step.StepFn)
