@@ -10,16 +10,20 @@ import (
 	"github.com/moby/extensions/clientpoint"
 	"github.com/moby/extensions/serverpoint"
 	"github.com/moby/moby/v2/daemon/config"
+	buildkit "github.com/moby/moby/v2/daemon/internal/builder-next"
 	"github.com/moby/moby/v2/daemon/internal/extensionapi"
 	"github.com/moby/moby/v2/daemon/internal/extensionconfig"
 	"github.com/moby/moby/v2/daemon/internal/extensionstorage/bbolt"
 	"github.com/moby/moby/v2/daemon/internal/jobs"
+	"github.com/moby/moby/v2/daemon/internal/otlp"
 
 	containernamegeneratorpb "github.com/moby/moby/extpoints/containernamegenerator/v0/protogen"
 	containerstatepb "github.com/moby/moby/extpoints/containerstate/v0/protogen"
 	daemonapipb "github.com/moby/moby/extpoints/daemonapi/v0/protogen"
 	daemonconfigpb "github.com/moby/moby/extpoints/daemonconfig/v0/protogen"
 	jobspb "github.com/moby/moby/extpoints/jobs/api/v0/protogen"
+	otelmetricscollector "github.com/moby/moby/extpoints/otel/collector/metrics/v0"
+	oteltracecollector "github.com/moby/moby/extpoints/otel/collector/trace/v0"
 	servicenamegeneratorpb "github.com/moby/moby/extpoints/servicenamegenerator/v0/protogen"
 	storagepb "github.com/moby/moby/extpoints/storage/kv/v0/protogen"
 	namesgeneratorlegacy "github.com/moby/moby/v2/internal/namesgenerator/legacy"
@@ -27,14 +31,18 @@ import (
 
 // builtinExtensions lists in-tree extensions that should be available in the
 // engine by default.
-var builtinExtensions = []extensions.Extension{
-	namesgeneratorlegacy.Extension,
-	bbolt.Extension,
+func builtinExtensions() []extensions.Extension {
+	return []extensions.Extension{
+		namesgeneratorlegacy.Extension,
+		bbolt.Extension,
+		buildkit.Extension,
+		otlp.NewExtension(),
+	}
 }
 
 // optionalExtensions lists built-ins that remain inactive until explicitly
 // enabled through extensions.enable.
-func (daemon *Daemon) optionalExtensions() []extensions.Extension {
+func optionalExtensions() []extensions.Extension {
 	return []extensions.Extension{
 		jobs.NewExtension(),
 	}
@@ -92,6 +100,8 @@ func clientProviders() []clientpoint.Registration {
 	return []clientpoint.Registration{
 		containernamegeneratorpb.ClientPoint,
 		servicenamegeneratorpb.ClientPoint,
+		oteltracecollector.ClientPoint,
+		otelmetricscollector.ClientPoint,
 	}
 }
 
