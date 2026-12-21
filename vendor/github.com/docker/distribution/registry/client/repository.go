@@ -16,6 +16,7 @@ import (
 
 	"github.com/distribution/reference"
 	"github.com/docker/distribution"
+	"github.com/docker/distribution/manifest/schema1"
 	v2 "github.com/docker/distribution/registry/api/v2"
 	"github.com/docker/distribution/registry/client/transport"
 	"github.com/docker/distribution/registry/storage/cache"
@@ -135,16 +136,14 @@ func NewRepository(name reference.Named, baseURL string, transport http.RoundTri
 		return nil, err
 	}
 
-	client := &http.Client{
-		Transport:     transport,
-		CheckRedirect: checkHTTPRedirect,
-		// TODO(dmcgowan): create cookie jar
-	}
-
 	return &repository{
-		client: client,
-		ub:     ub,
-		name:   name,
+		client: &http.Client{
+			Transport:     transport,
+			CheckRedirect: checkHTTPRedirect,
+			// TODO(dmcgowan): create cookie jar
+		},
+		ub:   ub,
+		name: name,
 	}, nil
 }
 
@@ -159,16 +158,15 @@ func (r *repository) Named() reference.Named {
 }
 
 func (r *repository) Blobs(ctx context.Context) distribution.BlobStore {
-	statter := &blobStatter{
+	return &blobs{
 		name:   r.name,
 		ub:     r.ub,
 		client: r.client,
-	}
-	return &blobs{
-		name:    r.name,
-		ub:      r.ub,
-		client:  r.client,
-		statter: cache.NewCachedBlobStatter(memory.NewInMemoryBlobDescriptorCacheProvider(), statter),
+		statter: cache.NewCachedBlobStatter(memory.NewInMemoryBlobDescriptorCacheProvider(), &blobStatter{
+			name:   r.name,
+			ub:     r.ub,
+			client: r.client,
+		}),
 	}
 }
 
@@ -448,6 +446,10 @@ func (ms *manifests) Get(ctx context.Context, dgst digest.Digest, options ...dis
 		}
 	}
 
+	// byDigest records whether the caller pinned the manifest by digest (as
+	// opposed to fetching by tag). When true, the returned content must hash to
+	// the requested digest.
+	byDigest := digestOrTag == ""
 	if digestOrTag == "" {
 		digestOrTag = dgst.String()
 		ref, err = reference.WithDigest(ms.name, dgst)
@@ -502,6 +504,36 @@ func (ms *manifests) Get(ctx context.Context, dgst digest.Digest, options ...dis
 		if err != nil {
 			return nil, err
 		}
+
+		// When the manifest was requested by digest, verify that the content the
+		// registry returned actually hashes to that digest. The server-supplied
+		// Docker-Content-Digest header is not trustworthy: a malicious registry or
+		// a MITM can forge it while serving arbitrary bytes. Without this check,
+		// digest pinning provides no integrity guarantee.
+		if byDigest {
+			// Reject a digest whose algorithm is unsupported/unavailable rather
+			// than letting dgst.Verifier() panic; such a digest cannot be
+			// verified, so fail closed.
+			if err := dgst.Validate(); err != nil {
+				return nil, err
+			}
+			// A schema1 signed manifest is content-addressed by its canonical
+			// (signature-stripped) representation, not by the raw signed bytes
+			// on the wire; hash that form for the comparison. All other manifest
+			// types are addressed by their exact payload bytes.
+			verifyBytes := body
+			if sm, ok := m.(*schema1.SignedManifest); ok {
+				verifyBytes = sm.Canonical
+			}
+			verifier := dgst.Verifier()
+			if _, err := verifier.Write(verifyBytes); err != nil {
+				return nil, err
+			}
+			if !verifier.Verified() {
+				return nil, fmt.Errorf("manifest digest mismatch: requested %s but received content does not match", dgst)
+			}
+		}
+
 		return m, nil
 	}
 	return nil, HandleErrorResponse(resp)
@@ -635,17 +667,46 @@ func (bs *blobs) Stat(ctx context.Context, dgst digest.Digest) (distribution.Des
 
 }
 
+// Get fetches the blob for dgst and verifies that the returned content hashes
+// to it. Because the blob is content-addressed, a malicious registry or a MITM
+// can serve arbitrary bytes for a digest-pinned request; buffering and hashing
+// the whole body is what makes digest pinning meaningful. Callers that need an
+// integrity guarantee should use Get rather than Open (see Open).
 func (bs *blobs) Get(ctx context.Context, dgst digest.Digest) ([]byte, error) {
+	// Reject a digest whose algorithm is unsupported/unavailable rather than
+	// letting dgst.Verifier() panic; such a digest cannot be verified, so fail
+	// closed.
+	if err := dgst.Validate(); err != nil {
+		return nil, err
+	}
 	reader, err := bs.Open(ctx, dgst)
 	if err != nil {
 		return nil, err
 	}
 	defer reader.Close()
 
-	return ioutil.ReadAll(reader)
+	body, err := ioutil.ReadAll(reader)
+	if err != nil {
+		return nil, err
+	}
+
+	verifier := dgst.Verifier()
+	if _, err := verifier.Write(body); err != nil {
+		return nil, err
+	}
+	if !verifier.Verified() {
+		return nil, fmt.Errorf("blob digest mismatch: requested %s but received content does not match", dgst)
+	}
+	return body, nil
 }
 
-func (bs *blobs) Open(ctx context.Context, dgst digest.Digest) (distribution.ReadSeekCloser, error) {
+// Open returns a reader that streams the blob for dgst. The returned content is
+// NOT verified against dgst: a content digest can only be checked once the whole
+// blob has been read, but Open hands bytes to the caller as they stream (and a
+// caller may read only part of the blob or seek), so verification cannot be
+// guaranteed in a single pass. Callers that rely on the digest for integrity
+// must use Get, which buffers and verifies the entire blob before returning it.
+func (bs *blobs) Open(ctx context.Context, dgst digest.Digest) (io.ReadSeekCloser, error) {
 	ref, err := reference.WithDigest(bs.name, dgst)
 	if err != nil {
 		return nil, err
@@ -655,13 +716,12 @@ func (bs *blobs) Open(ctx context.Context, dgst digest.Digest) (distribution.Rea
 		return nil, err
 	}
 
-	return transport.NewHTTPReadSeeker(bs.client, blobURL,
-		func(resp *http.Response) error {
-			if resp.StatusCode == http.StatusNotFound {
-				return distribution.ErrBlobUnknown
-			}
-			return HandleErrorResponse(resp)
-		}), nil
+	return transport.NewHTTPReadSeeker(bs.client, blobURL, func(resp *http.Response) error {
+		if resp.StatusCode == http.StatusNotFound {
+			return distribution.ErrBlobUnknown
+		}
+		return HandleErrorResponse(resp)
+	}), nil
 }
 
 func (bs *blobs) ServeBlob(ctx context.Context, w http.ResponseWriter, r *http.Request, dgst digest.Digest) error {

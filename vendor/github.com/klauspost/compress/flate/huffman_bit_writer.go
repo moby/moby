@@ -236,7 +236,11 @@ func (w *huffmanBitWriter) write(b []byte) {
 	if w.err != nil {
 		return
 	}
-	_, w.err = w.writer.Write(b)
+	n, err := w.writer.Write(b)
+	if err == nil && n != len(b) {
+		err = io.ErrShortWrite
+	}
+	w.err = err
 }
 
 func (w *huffmanBitWriter) writeBits(b int32, nb uint8) {
@@ -627,6 +631,53 @@ func (w *huffmanBitWriter) writeBlock(tokens *tokens, eof bool, input []byte) {
 	w.writeTokens(tokens.Slice(), literalEncoding.codes, offsetEncoding.codes)
 }
 
+// writeBlockUltra writes the tokens, which encode input, as the smallest of
+// a stored, a fixed and a dynamic block, comparing exact sizes.
+// It never leaves the block open for reuse.
+func (w *huffmanBitWriter) writeBlockUltra(tokens *tokens, eof bool, input []byte) {
+	if w.err != nil {
+		return
+	}
+	noOffsets := tokens.offHist == [32]uint16{}
+	tokens.AddEOB()
+	numLiterals, numOffsets := w.indexTokens(tokens, false)
+	w.generate()
+	extraBits := w.extraBitSize()
+	w.generateCodegen(numLiterals, numOffsets, w.literalEncoding, w.offsetEncoding)
+	w.codegenEncoding.generate(w.codegenFreq[:], 7)
+	dynSize, numCodegens := w.dynamicSize(w.literalEncoding, w.offsetEncoding, extraBits)
+	fixedSize := w.fixedSize(extraBits)
+	if noOffsets {
+		// indexTokens counts one offset so that a dynamic table can be
+		// written, but none is emitted.
+		fixedSize -= int(fixedOffsetEncoding.codes[0].len())
+		dynSize -= int(w.offsetEncoding.codes[0].len())
+	}
+	// Stored blocks are byte aligned after their 3 bit header,
+	// and hold at most maxStoreBlockSize bytes each.
+	storedSize := math.MaxInt
+	if input != nil {
+		storedSize = 3 + int(-(w.nbits+3)&7) + 32 + 8*len(input) + 40*((len(input)-1)/maxStoreBlockSize)
+	}
+
+	switch {
+	case storedSize <= min(fixedSize, dynSize):
+		for len(input) > maxStoreBlockSize {
+			w.writeStoredHeader(maxStoreBlockSize, false)
+			w.writeBytes(input[:maxStoreBlockSize])
+			input = input[maxStoreBlockSize:]
+		}
+		w.writeStoredHeader(len(input), eof)
+		w.writeBytes(input)
+	case fixedSize <= dynSize:
+		w.writeFixedHeader(eof)
+		w.writeTokens(tokens.Slice(), fixedLiteralEncoding.codes, fixedOffsetEncoding.codes)
+	default:
+		w.writeDynamicHeader(numLiterals, numOffsets, numCodegens, eof)
+		w.writeTokens(tokens.Slice(), w.literalEncoding.codes, w.offsetEncoding.codes)
+	}
+}
+
 // writeBlockDynamic encodes a block using a dynamic Huffman table.
 // This should be used if the symbols used have a disproportionate
 // histogram distribution.
@@ -866,7 +917,11 @@ func (w *huffmanBitWriter) writeTokens(tokens []token, leCodes, oeCodes []hcode)
 	bits >>= nbits & 56
 	nbits &= 7
 	if nbytes >= bufferFlushSize {
-		_, w.err = w.writer.Write(w.bytes[:nbytes])
+		n, err := w.writer.Write(w.bytes[:nbytes])
+		if err == nil && n != int(nbytes) {
+			err = io.ErrShortWrite
+		}
+		w.err = err
 		nbytes = 0
 		if w.err != nil {
 			return
@@ -924,7 +979,11 @@ func (w *huffmanBitWriter) writeTokens(tokens []token, leCodes, oeCodes []hcode)
 				nbytes = 0
 				return
 			}
-			_, w.err = w.writer.Write(w.bytes[:nbytes])
+			n, err := w.writer.Write(w.bytes[:nbytes])
+			if err == nil && n != int(nbytes) {
+				err = io.ErrShortWrite
+			}
+			w.err = err
 			nbytes = 0
 		}
 	}
@@ -1021,7 +1080,8 @@ func (w *huffmanBitWriter) writeBlockHuff(eof bool, input []byte, sync bool) {
 	if w.lastHeader > 0 {
 		reuseSize := w.literalEncoding.canReuseBits(w.literalFreq[:256])
 
-		if estBits < reuseSize {
+		// The open block isn't final, so the last block can't reuse it.
+		if eof || estBits < reuseSize {
 			if debugDeflate {
 				fmt.Println("NOT reusing, reuse:", reuseSize/8, "> new:", estBits/8, "header est:", w.lastHeader/8, "bytes")
 			}
@@ -1079,7 +1139,11 @@ func (w *huffmanBitWriter) writeBlockHuff(eof bool, input []byte, sync bool) {
 			if debugDeflate {
 				count += int(nbytes) * 8
 			}
-			_, w.err = w.writer.Write(w.bytes[:nbytes])
+			n, err := w.writer.Write(w.bytes[:nbytes])
+			if err == nil && n != int(nbytes) {
+				err = io.ErrShortWrite
+			}
+			w.err = err
 			nbytes = 0
 		}
 		a, b, c := encoding[input[0]], encoding[input[1]], encoding[input[2]]
@@ -1107,7 +1171,11 @@ func (w *huffmanBitWriter) writeBlockHuff(eof bool, input []byte, sync bool) {
 				if debugDeflate {
 					count += int(nbytes) * 8
 				}
-				_, w.err = w.writer.Write(w.bytes[:nbytes])
+				n, err := w.writer.Write(w.bytes[:nbytes])
+				if err == nil && n != int(nbytes) {
+					err = io.ErrShortWrite
+				}
+				w.err = err
 				nbytes = 0
 			}
 		}

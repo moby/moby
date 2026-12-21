@@ -5,14 +5,18 @@
 package zstd
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
+	"math"
 	"sync"
 	"sync/atomic"
 
+	"github.com/klauspost/compress/internal/pool"
 	"github.com/klauspost/compress/zstd/internal/xxhash"
 )
 
@@ -27,7 +31,7 @@ type Decoder struct {
 	publishedOptions atomic.Pointer[decoderOptions]
 
 	// Unreferenced decoders, ready for use.
-	decoders chan *blockDec
+	decoders *pool.Bounded[*blockDec]
 
 	// Current read position used for Reader functionality.
 	current decoderState
@@ -42,6 +46,9 @@ type Decoder struct {
 	}
 
 	frame *frameDec
+
+	// Buffers for frames decoded concurrently.
+	frameBufs, frameIn bufCache
 
 	// streamWg is the waitgroup for all streams
 	streamWg sync.WaitGroup
@@ -61,6 +68,9 @@ type decoderState struct {
 
 	// crc of current frame
 	crc *xxhash.Digest
+
+	// frameBuf is the buffer of the current concurrently decoded frame.
+	frameBuf []byte
 
 	flushed bool
 }
@@ -82,6 +92,10 @@ var (
 // Only a single stream can be decoded concurrently, but the same decoder
 // can run multiple concurrent stateless decodes. It is even possible to
 // use stateless decodes while a stream is being decoded.
+//
+// Using one Decoder for a stream and DecodeAll at the same time can crash
+// or hang when either runs in a testing/synctest bubble; use separate Decoders.
+// Finish a stream (read to EOF, Reset or Close) in the bubble that started it.
 //
 // The Reset function can be used to initiate a new stream, which will considerably
 // reduce the allocations normally caused by NewReader.
@@ -109,13 +123,15 @@ func NewReader(r io.Reader, opts ...DOption) (*Decoder, error) {
 	}
 
 	// Create decoders
-	d.decoders = make(chan *blockDec, o.concurrent)
+	d.decoders = pool.NewBounded[*blockDec](o.concurrent)
 	for i := 0; i < o.concurrent; i++ {
 		dec := newBlockDec(o.lowMem)
 		dec.localFrame = newFrameDec(o)
 		dec.localFrame.o.dicts = nil
-		d.decoders <- dec
+		d.decoders.Put(dec)
 	}
+	d.frameBufs.max = o.concurrent + 2
+	d.frameIn.max = o.concurrent
 	d.publishedOptions.Store(&o)
 
 	if r == nil {
@@ -160,7 +176,7 @@ func (d *Decoder) Read(p []byte) (int, error) {
 		d.drainOutput()
 	}
 	if debugDecoder {
-		println("returning", n, d.current.err, len(d.decoders))
+		println("returning", n, d.current.err, d.decoders.Len())
 	}
 	return n, d.current.err
 }
@@ -180,6 +196,7 @@ func (d *Decoder) Reset(r io.Reader) error {
 	d.syncStream.br.r = nil
 	if d.frame != nil {
 		d.frame.o.dicts = nil
+		d.frame.rawInput = nil
 	}
 	if r == nil {
 		d.current.err = ErrDecoderNilInput
@@ -187,10 +204,17 @@ func (d *Decoder) Reset(r io.Reader) error {
 			d.current.b = d.current.b[:0]
 		}
 		d.current.flushed = true
+		d.frameBufs.clear()
+		d.frameIn.clear()
 		return nil
 	}
 
 	o := *d.publishedOptions.Load()
+	if o.frameConcurrentMax == 0 {
+		// Drop buffers kept for concurrently decoded frames.
+		d.frameBufs.clear()
+		d.frameIn.clear()
+	}
 
 	// If bytes buffer and < 5MB, do sync decoding anyway.
 	if bb, ok := r.(byter); ok && bb.Len() < o.decodeBufsBelow && !o.limitToCap {
@@ -205,28 +229,25 @@ func (d *Decoder) Reset(r io.Reader) error {
 		}
 
 		dst, err := d.DecodeAll(b, dst)
-		if !errors.Is(err, ErrDecoderSizeExceeded) {
-			if err == nil {
-				err = io.EOF
+		if err == nil {
+			// Consume the input, as streaming from the buffer would.
+			if buf, ok := r.(*bytes.Buffer); ok {
+				buf.Next(len(b))
 			}
-			// Save output buffer
+			// Save output buffer.
 			d.syncStream.dstBuf = dst
 			d.current.b = dst
-			d.current.err = err
+			d.current.err = io.EOF
 			d.current.flushed = true
 			if debugDecoder {
 				println("sync decode to", len(dst), "bytes, err:", err)
 			}
 			return nil
 		}
-		// The output does not fit WithDecoderMaxMemory, which caps the total
-		// decoded size when decoding in memory. A Reader follows the
-		// streaming contract, where the option caps the window instead, so
-		// decode this input as a stream after all; the shortcut has not
-		// consumed the reader. Drop the oversized buffer rather than keep it
-		// for reuse.
+		// Decode as a stream instead; the shortcut has not consumed the reader.
+		// Drop the failed decode rather than keep it for reuse.
 		if debugDecoder {
-			println("sync decode exceeded max memory after", len(dst), "bytes; streaming instead")
+			println("sync decode failed after", len(dst), "bytes; streaming instead:", err)
 		}
 		d.syncStream.dstBuf = nil
 	}
@@ -250,10 +271,16 @@ func (d *Decoder) Reset(r io.Reader) error {
 		return d.startSyncDecoder(r)
 	}
 
-	d.current.output = make(chan decodeOutput, o.concurrent)
 	ctx, cancel := context.WithCancel(context.Background())
 	d.current.cancel = cancel
 	d.streamWg.Add(1)
+	if o.frameConcurrentMax > 0 {
+		// Frames are large, so only buffer one decoded frame.
+		d.current.output = make(chan decodeOutput, 1)
+		go d.startFrameDecoder(ctx, r, d.current.output, o)
+		return nil
+	}
+	d.current.output = make(chan decodeOutput, o.concurrent)
 	go d.startStreamDecoder(ctx, r, d.current.output)
 
 	return nil
@@ -293,10 +320,16 @@ func (d *Decoder) drainOutput() {
 	}
 	if d.current.d != nil {
 		if debugDecoder {
-			printf("re-adding current decoder %p, decoders: %d", d.current.d, len(d.decoders))
+			printf("re-adding current decoder %p, decoders: %d", d.current.d, d.decoders.Len())
 		}
-		d.decoders <- d.current.d
+		d.decoders.Put(d.current.d)
 		d.current.d = nil
+		d.current.b = nil
+	}
+	if d.current.frameBuf != nil {
+		// A whole frame from the concurrent frame decoder.
+		d.frameBufs.put(d.current.frameBuf)
+		d.current.frameBuf = nil
 		d.current.b = nil
 	}
 	if d.current.output == nil || d.current.flushed {
@@ -308,11 +341,13 @@ func (d *Decoder) drainOutput() {
 			if debugDecoder {
 				printf("re-adding decoder %p", v.d)
 			}
-			d.decoders <- v.d
+			d.decoders.Put(v.d)
 		}
 	}
 	d.current.output = nil
 	d.current.flushed = true
+	// Release streamWg in the bubble that started the stream, if any.
+	d.streamWg.Wait()
 }
 
 // WriteTo writes data to w until there's no more data to write or when an error occurs.
@@ -325,6 +360,11 @@ func (d *Decoder) WriteTo(w io.Writer) (int64, error) {
 			n2, err2 := w.Write(d.current.b)
 			n += int64(n2)
 			if err2 != nil && (d.current.err == nil || d.current.err == io.EOF) {
+				if errors.Is(err2, io.EOF) {
+					// d.current.err doubles as the end-of-stream marker, and
+					// callers check it with errors.Is, so don't wrap with %w.
+					err2 = fmt.Errorf("zstd: write: %v", err2)
+				}
 				d.current.err = err2
 			} else if n2 != len(d.current.b) {
 				d.current.err = io.ErrShortWrite
@@ -354,25 +394,35 @@ func (d *Decoder) DecodeAll(input, dst []byte) ([]byte, error) {
 	if d.decoders == nil {
 		return dst, ErrDecoderClosed
 	}
+	return d.decodeAll(input, dst, *d.publishedOptions.Load())
+}
 
+// decodeAll is DecodeAll with the given options.
+func (d *Decoder) decodeAll(input, dst []byte, o decoderOptions) ([]byte, error) {
 	// Grab a block decoder and frame decoder.
-	block := <-d.decoders
+	block, ok := d.decoders.Get()
+	if !ok {
+		return dst, ErrDecoderClosed
+	}
 	frame := block.localFrame
-	o := *d.publishedOptions.Load()
 	frame.setOptions(o)
 	initialSize := len(dst)
 	defer func() {
 		if debugDecoder {
 			printf("re-adding decoder: %p", block)
 		}
+		block.data = nil
 		frame.rawInput = nil
 		frame.bBuf = nil
+		frame.history.b = nil
+		frame.history.decoders.literals = nil
+		frame.history.decoders.out = nil
 		if frame.history.decoders.br != nil {
 			frame.history.decoders.br.in = nil
 			frame.history.decoders.br.cursor = 0
 		}
 		frame.o.dicts = nil
-		d.decoders <- block
+		d.decoders.Put(block)
 	}()
 	frame.bBuf = input
 
@@ -410,8 +460,12 @@ func (d *Decoder) DecodeAll(input, dst []byte) ([]byte, error) {
 				}
 				return dst, ErrDecoderSizeExceeded
 			}
-			if cap(dst)-len(dst) < int(frame.FrameContentSize) {
-				dst2 := make([]byte, len(dst), len(dst)+int(frame.FrameContentSize)+compressedBlockOverAlloc)
+			// The content size is only checked once the frame is decoded, so
+			// allocate no more than the rest of the input can decode to (each
+			// block is at least 4 bytes) and only what fits in an int.
+			size := min(frame.FrameContentSize, uint64(len(frame.bBuf))*(maxCompressedBlockSize/4))
+			if size <= math.MaxInt-compressedBlockOverAlloc-uint64(len(dst)) && cap(dst)-len(dst) < int(size) {
+				dst2 := make([]byte, len(dst), len(dst)+int(size)+compressedBlockOverAlloc)
 				copy(dst2, dst)
 				dst = dst2
 			}
@@ -472,6 +526,10 @@ func (d *Decoder) nextBlock(blocking bool) (ok bool) {
 
 	//ASYNC:
 	d.stashDecoder()
+	if d.current.frameBuf != nil {
+		d.frameBufs.put(d.current.frameBuf)
+		d.current.frameBuf = nil
+	}
 	if blocking {
 		d.current.decodeOutput, ok = <-d.current.output
 	} else {
@@ -487,7 +545,12 @@ func (d *Decoder) nextBlock(blocking bool) (ok bool) {
 		return false
 	}
 	next := d.current.decodeOutput
-	if next.d != nil && next.d.async.newHist != nil {
+	if next.d == nil {
+		// A whole frame from DecodeAll, which checked its checksum.
+		d.current.frameBuf = next.b
+		return true
+	}
+	if next.d.async.newHist != nil {
 		d.current.crc.Reset()
 	}
 	if debugDecoder {
@@ -503,13 +566,14 @@ func (d *Decoder) nextBlock(blocking bool) (ok bool) {
 	if len(next.b) > 0 {
 		d.current.crc.Write(next.b)
 	}
-	if next.err == nil && next.d != nil && next.d.hasCRC {
+	if next.err == nil && next.d.hasCRC {
 		got := uint32(d.current.crc.Sum64())
 		if got != next.d.checkCRC {
 			if debugDecoder {
 				printf("CRC Check Failed: %08x (got) != %08x (on stream)\n", got, next.d.checkCRC)
 			}
 			d.current.err = ErrCRCMismatch
+			d.current.b = nil
 		} else {
 			if debugDecoder {
 				printf("CRC ok %08x\n", got)
@@ -522,7 +586,8 @@ func (d *Decoder) nextBlock(blocking bool) (ok bool) {
 
 func (d *Decoder) nextBlockSync() (ok bool) {
 	if d.current.d == nil {
-		d.current.d = <-d.decoders
+		// Close sets d.current.err, so nextBlock does not get here after it.
+		d.current.d, _ = d.decoders.Get()
 	}
 	for len(d.current.b) == 0 {
 		if !d.syncStream.inFrame {
@@ -546,24 +611,26 @@ func (d *Decoder) nextBlockSync() (ok bool) {
 		if d.current.err != nil {
 			return false
 		}
-		d.frame.history.ensureBlock()
+		d.frame.history.ensureBlockRing()
 		if debugDecoder {
 			println("History trimmed:", len(d.frame.history.b), "decoded already:", d.syncStream.decodedFrame)
 		}
 		histBefore := len(d.frame.history.b)
+		d.frame.history.expireDict(d.syncStream.decodedFrame)
 		d.current.err = d.current.d.decodeBuf(&d.frame.history)
 
 		if d.current.err != nil {
 			println("error after:", d.current.err)
 			return false
 		}
-		d.current.b = d.frame.history.b[histBefore:]
 		if debugDecoder {
 			println("history after:", len(d.frame.history.b))
 		}
 
+		b := d.frame.history.b[histBefore:]
+
 		// Check frame size (before CRC)
-		d.syncStream.decodedFrame += uint64(len(d.current.b))
+		d.syncStream.decodedFrame += uint64(len(b))
 		if d.syncStream.decodedFrame > d.frame.FrameContentSize {
 			if debugDecoder {
 				printf("DecodedFrame (%d) > FrameContentSize (%d)\n", d.syncStream.decodedFrame, d.frame.FrameContentSize)
@@ -584,7 +651,7 @@ func (d *Decoder) nextBlockSync() (ok bool) {
 		// Update/Check CRC
 		if d.frame.HasCheckSum {
 			if !d.frame.o.ignoreChecksum {
-				d.frame.crc.Write(d.current.b)
+				d.frame.crc.Write(b)
 			}
 			if d.current.d.Last {
 				if !d.frame.o.ignoreChecksum {
@@ -598,6 +665,7 @@ func (d *Decoder) nextBlockSync() (ok bool) {
 				}
 			}
 		}
+		d.current.b = b
 		d.syncStream.inFrame = !d.current.d.Last
 	}
 	return true
@@ -608,7 +676,7 @@ func (d *Decoder) stashDecoder() {
 		if debugDecoder {
 			printf("re-adding current decoder %p", d.current.d)
 		}
-		d.decoders <- d.current.d
+		d.decoders.Put(d.current.d)
 		d.current.d = nil
 	}
 }
@@ -626,16 +694,19 @@ func (d *Decoder) Close() {
 		d.current.cancel = nil
 	}
 	if d.decoders != nil {
-		close(d.decoders)
-		for dec := range d.decoders {
+		// Keep the closed pool, so a racing DecodeAll gets ErrDecoderClosed.
+		for _, dec := range d.decoders.Close() {
 			dec.Close()
 		}
-		d.decoders = nil
 	}
 	if d.current.d != nil {
 		d.current.d.Close()
 		d.current.d = nil
 	}
+	d.current.b = nil
+	d.current.frameBuf = nil
+	d.frameBufs.clear()
+	d.frameIn.clear()
 	d.current.err = ErrDecoderClosed
 }
 
@@ -751,7 +822,8 @@ func (d *Decoder) startStreamDecoder(ctx context.Context, r io.Reader, output ch
 	wg.Add(1)
 
 	// Async 3: Execute sequences...
-	frameHistCache := d.frame.history.b
+	// Reuse the history ring across streams.
+	frameRing := d.frame.history.ring
 	go func() {
 		var hist history
 		var decodedFrame uint64
@@ -770,23 +842,16 @@ func (d *Decoder) startStreamDecoder(ctx context.Context, r io.Reader, output ch
 				}
 				hist.reset()
 				hist.windowSize = block.async.newHist.windowSize
-				hist.allocFrameBuffer = block.async.newHist.allocFrameBuffer
 				if block.async.newHist.dict != nil {
 					hist.setDict(block.async.newHist.dict)
 				}
-
-				if cap(hist.b) < hist.allocFrameBuffer {
-					if cap(frameHistCache) >= hist.allocFrameBuffer {
-						hist.b = frameHistCache
-					} else {
-						hist.b = make([]byte, 0, hist.allocFrameBuffer)
-						println("Alloc history sized", hist.allocFrameBuffer)
-					}
+				if hist.ring == nil {
+					hist.ring = frameRing
 				}
-				hist.b = hist.b[:0]
 				fcs = block.async.fcs
 				decodedFrame = 0
 			}
+			hist.expireDict(decodedFrame)
 			do := decodeOutput{err: block.err, d: block}
 			switch block.Type {
 			case blockTypeRLE:
@@ -806,13 +871,15 @@ func (d *Decoder) startStreamDecoder(ctx context.Context, r io.Reader, output ch
 				for i := range block.dst {
 					block.dst[i] = v
 				}
-				hist.append(block.dst)
+				hist.ensureBlockRing()
+				hist.appendKeep(block.dst)
 				do.b = block.dst
 			case blockTypeRaw:
 				if debugDecoder {
 					println("add raw block length:", len(block.data))
 				}
-				hist.append(block.data)
+				hist.ensureBlockRing()
+				hist.appendKeep(block.data)
 				do.b = block.data
 			case blockTypeCompressed:
 				if debugDecoder {
@@ -825,16 +892,21 @@ func (d *Decoder) startStreamDecoder(ctx context.Context, r io.Reader, output ch
 				if debugDecoder && hasErr {
 					println("executeSequences returned:", do.err)
 				}
-				do.b = block.dst
+				// On error, block.dst still holds this block decoder's previous output.
+				if !hasErr {
+					do.b = block.dst
+				}
 			}
 			if !hasErr {
 				decodedFrame += uint64(len(do.b))
 				if decodedFrame > fcs {
 					println("fcs exceeded", block.Last, fcs, decodedFrame)
 					do.err = ErrFrameSizeExceeded
+					do.b = nil
 					hasErr = true
 				} else if block.Last && fcs != fcsUnknown && decodedFrame != fcs {
 					do.err = ErrFrameSizeMismatch
+					do.b = nil
 					hasErr = true
 				} else {
 					if debugDecoder {
@@ -845,7 +917,7 @@ func (d *Decoder) startStreamDecoder(ctx context.Context, r io.Reader, output ch
 			output <- do
 		}
 		close(output)
-		frameHistCache = hist.b
+		frameRing = hist.ring
 		wg.Done()
 		if debugDecoder {
 			println("decoder goroutines finished")
@@ -903,9 +975,7 @@ decodeStream:
 			err = ErrDecoderSizeExceeded
 		}
 		if err != nil {
-			select {
-			case <-ctx.Done():
-			case dec := <-d.decoders:
+			if dec, ok := d.decoders.GetContext(ctx); ok {
 				dec.sendErr(err)
 				decodeBlock(dec)
 			}
@@ -914,19 +984,14 @@ decodeStream:
 
 		// Go through all blocks of the frame.
 		for {
-			var dec *blockDec
-			select {
-			case <-ctx.Done():
+			dec, ok := d.decoders.GetContext(ctx)
+			if !ok {
 				break decodeStream
-			case dec = <-d.decoders:
-				// Once we have a decoder, we MUST return it.
 			}
+			// Once we have a decoder, we MUST return it.
 			err := frame.next(dec)
 			if !historySent {
 				h := frame.history
-				if debugDecoder {
-					println("Alloc History:", h.allocFrameBuffer)
-				}
 				hist.reset()
 				if h.dict != nil {
 					hist.setDict(h.dict)
@@ -973,7 +1038,7 @@ decodeStream:
 	close(seqDecode)
 	wg.Wait()
 	hist.reset()
-	d.frame.history.b = frameHistCache
+	d.frame.history.ring = frameRing
 }
 
 func (d *Decoder) setDict(frame *frameDec) (err error) {

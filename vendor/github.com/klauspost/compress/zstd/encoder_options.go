@@ -58,7 +58,7 @@ func (o encoderOptions) encoder() encoder {
 
 	case SpeedDefault:
 		if o.dict != nil {
-			return &doubleFastEncoderDict{fastEncoderDict: fastEncoderDict{fastEncoder: fastEncoder{fastBase: fastBase{maxMatchOff: int32(o.windowSize), bufferReset: math.MaxInt32 - int32(o.windowSize*2), lowMem: o.lowMem}}}}
+			return &doubleFastEncoderDict{doubleFastEncoder: doubleFastEncoder{fastEncoder: fastEncoder{fastBase: fastBase{maxMatchOff: int32(o.windowSize), bufferReset: math.MaxInt32 - int32(o.windowSize*2), lowMem: o.lowMem}}}}
 		}
 		return &doubleFastEncoder{fastEncoder: fastEncoder{fastBase: fastBase{maxMatchOff: int32(o.windowSize), bufferReset: math.MaxInt32 - int32(o.windowSize*2), lowMem: o.lowMem}}}
 	case SpeedBetterCompression:
@@ -68,6 +68,8 @@ func (o encoderOptions) encoder() encoder {
 		return &betterFastEncoder{fastBase: fastBase{maxMatchOff: int32(o.windowSize), bufferReset: math.MaxInt32 - int32(o.windowSize*2), lowMem: o.lowMem}}
 	case SpeedBestCompression:
 		return &bestFastEncoder{fastBase: fastBase{maxMatchOff: int32(o.windowSize), bufferReset: math.MaxInt32 - int32(o.windowSize*2), lowMem: o.lowMem}}
+	case SpeedUltraCompression:
+		return &ultraEncoder{fastBase: fastBase{maxMatchOff: int32(o.windowSize), bufferReset: math.MaxInt32 - int32(o.windowSize*2), lowMem: o.lowMem}}
 	}
 	panic("unknown compression level")
 }
@@ -178,9 +180,19 @@ const (
 	// By using this, notice that CPU usage may go up in the future.
 	SpeedBetterCompression
 
-	// SpeedBestCompression will choose the best available compression option.
-	// This will offer the best compression no matter the CPU cost.
+	// SpeedBestCompression will yield better compression than SpeedBetterCompression,
+	// at a considerably higher CPU cost.
 	SpeedBestCompression
+
+	// SpeedUltraCompression will offer the best compression no matter the CPU cost.
+	// It uses the binary tree match finder and optimal parser of zstd level 19,
+	// and is typically 5-40 times slower than SpeedBestCompression.
+	// Each concurrent encoder may use up to about 100MB, or 30MB with WithLowerEncoderMem,
+	// plus twice the amount by which the window exceeds the default 8MB. Reusing a dictionary for several
+	// frames can add up to 80MB more (20MB with WithLowerEncoderMem), and a dictionary larger
+	// than the window can add its own size.
+	// Use WithEncoderConcurrency to limit the number used by EncodeAll.
+	SpeedUltraCompression
 
 	// speedLast should be kept as the last actual compression option.
 	// The is not for external usage, but is used to keep track of the valid options.
@@ -210,8 +222,10 @@ func EncoderLevelFromZstd(level int) EncoderLevel {
 		return SpeedDefault
 	case level >= 6 && level < 10:
 		return SpeedBetterCompression
-	default:
+	case level >= 10 && level < 18:
 		return SpeedBestCompression
+	default:
+		return SpeedUltraCompression
 	}
 }
 
@@ -226,6 +240,8 @@ func (e EncoderLevel) String() string {
 		return "better"
 	case SpeedBestCompression:
 		return "best"
+	case SpeedUltraCompression:
+		return "ultra"
 	default:
 		return "invalid"
 	}
@@ -255,6 +271,8 @@ func WithEncoderLevel(l EncoderLevel) EOption {
 			case SpeedBetterCompression:
 				o.windowSize = 8 << 20
 			case SpeedBestCompression:
+				o.windowSize = 8 << 20
+			case SpeedUltraCompression:
 				o.windowSize = 8 << 20
 			}
 		}
@@ -352,22 +370,35 @@ func WithConcurrentBlocks(b bool) EOption {
 	}
 }
 
+// maxJobSize caps the job size, so large windows still give several jobs.
+// A variable so tests can exercise the cap with small inputs.
+var maxJobSize = 256 << 20
+
 // jobSize returns the input section size per parallel job.
+// Jobs index their prefix where it is, so short jobs with a long prefix keep
+// the ratio and give more parallelism. Best and ultra insert every position
+// of the prefix, so their jobs stay longer.
 func (o *encoderOptions) jobSize() int {
-	s := max(o.windowSize*4, 512<<10)
-	return s
+	windows := 1
+	switch o.level {
+	case SpeedBetterCompression:
+		windows = 2
+	case SpeedBestCompression, SpeedUltraCompression:
+		windows = 4
+	}
+	// Clamp before multiplying: windowSize*4 overflows a 32-bit int for
+	// windows of 512 MiB.
+	return max(min(o.windowSize, maxJobSize/windows)*windows, 512<<10)
 }
 
 // overlapSize returns the overlap prefix size for parallel jobs.
 func (o *encoderOptions) overlapSize() int {
-	switch o.level {
-	case SpeedBestCompression:
-		return o.windowSize / 2
-	case SpeedBetterCompression:
-		return o.windowSize / 4
-	default:
-		return o.windowSize / 8
+	s := o.windowSize / 2
+	if o.level == SpeedUltraCompression {
+		// Like the reference's btultra2.
+		s = o.windowSize
 	}
+	return min(s, o.jobSize()/2)
 }
 
 // WithEncoderDict allows to register a dictionary that will be used for the encode.

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
+	"time"
 
 	"github.com/klauspost/compress/flate"
 )
@@ -22,6 +23,10 @@ const (
 	DefaultCompression  = flate.DefaultCompression
 	ConstantCompression = flate.ConstantCompression
 	HuffmanOnly         = flate.HuffmanOnly
+
+	// UltraCompression is the strongest and slowest level.
+	// See flate.UltraCompression.
+	UltraCompression = flate.UltraCompression
 
 	// StatelessCompression will do compression but without maintaining any state
 	// between Write calls.
@@ -63,10 +68,10 @@ func NewWriter(w io.Writer) *Writer {
 // of assuming DefaultCompression.
 //
 // The compression level can be DefaultCompression, NoCompression, or any
-// integer value between BestSpeed and BestCompression inclusive. The error
+// integer value between BestSpeed and UltraCompression inclusive. The error
 // returned will be nil if the level is valid.
 func NewWriterLevel(w io.Writer, level int) (*Writer, error) {
-	if level < StatelessCompression || level > BestCompression {
+	if level < StatelessCompression || level > UltraCompression {
 		return nil, fmt.Errorf("gzip: invalid compression level: %d", level)
 	}
 	z := new(Writer)
@@ -127,12 +132,10 @@ func (z *Writer) writeBytes(b []byte) error {
 		return errors.New("gzip.Write: Extra data is too large")
 	}
 	le.PutUint16(z.buf[:2], uint16(len(b)))
-	_, err := z.w.Write(z.buf[:2])
-	if err != nil {
+	if err := z.write(z.buf[:2]); err != nil {
 		return err
 	}
-	_, err = z.w.Write(b)
-	return err
+	return z.write(b)
 }
 
 // writeString writes a UTF-8 string s in GZIP's format to z.w.
@@ -153,16 +156,28 @@ func (z *Writer) writeString(s string) (err error) {
 		for _, v := range s {
 			b = append(b, byte(v))
 		}
-		_, err = z.w.Write(b)
+		err = z.write(b)
 	} else {
-		_, err = io.WriteString(z.w, s)
+		var n int
+		n, err = io.WriteString(z.w, s)
+		if err == nil && n != len(s) {
+			err = io.ErrShortWrite
+		}
 	}
 	if err != nil {
 		return err
 	}
 	// GZIP strings are NUL-terminated.
 	z.buf[0] = 0
-	_, err = z.w.Write(z.buf[:1])
+	return z.write(z.buf[:1])
+}
+
+// write writes b to z.w and reports a short write as io.ErrShortWrite.
+func (z *Writer) write(b []byte) error {
+	n, err := z.w.Write(b)
+	if err == nil && n != len(b) {
+		err = io.ErrShortWrite
+	}
 	return err
 }
 
@@ -171,6 +186,9 @@ func (z *Writer) writeString(s string) (err error) {
 func (z *Writer) Write(p []byte) (int, error) {
 	if z.err != nil {
 		return 0, z.err
+	}
+	if z.closed {
+		return 0, errors.New("gzip: Write after Close")
 	}
 	var n int
 	// Write the GZIP header lazily.
@@ -189,8 +207,12 @@ func (z *Writer) Write(p []byte) (int, error) {
 		if z.Comment != "" {
 			z.buf[3] |= 0x10
 		}
-		le.PutUint32(z.buf[4:8], uint32(z.ModTime.Unix()))
-		if z.level == BestCompression {
+		if z.ModTime.After(time.Unix(0, 0)) {
+			// Section 2.3.1, the zero value for MTIME means that the
+			// modified time is not set.
+			le.PutUint32(z.buf[4:8], uint32(z.ModTime.Unix()))
+		}
+		if z.level >= BestCompression {
 			z.buf[8] = 2
 		} else if z.level == BestSpeed {
 			z.buf[8] = 4
@@ -198,26 +220,26 @@ func (z *Writer) Write(p []byte) (int, error) {
 			z.buf[8] = 0
 		}
 		z.buf[9] = z.OS
-		n, z.err = z.w.Write(z.buf[:10])
+		z.err = z.write(z.buf[:10])
 		if z.err != nil {
-			return n, z.err
+			return 0, z.err
 		}
 		if z.Extra != nil {
 			z.err = z.writeBytes(z.Extra)
 			if z.err != nil {
-				return n, z.err
+				return 0, z.err
 			}
 		}
 		if z.Name != "" {
 			z.err = z.writeString(z.Name)
 			if z.err != nil {
-				return n, z.err
+				return 0, z.err
 			}
 		}
 		if z.Comment != "" {
 			z.err = z.writeString(z.Comment)
 			if z.err != nil {
-				return n, z.err
+				return 0, z.err
 			}
 		}
 
@@ -228,7 +250,11 @@ func (z *Writer) Write(p []byte) (int, error) {
 	z.size += uint32(len(p))
 	z.digest = crc32.Update(z.digest, crc32.IEEETable, p)
 	if z.level == StatelessCompression {
-		return len(p), flate.StatelessDeflate(z.w, p, false, nil)
+		z.err = flate.StatelessDeflate(z.w, p, false, nil)
+		if z.err != nil {
+			return 0, z.err
+		}
+		return len(p), nil
 	}
 	n, z.err = z.compressor.Write(p)
 	return n, z.err
@@ -268,13 +294,13 @@ func (z *Writer) Close() error {
 	if z.closed {
 		return nil
 	}
-	z.closed = true
 	if !z.wroteHeader {
 		z.Write(nil)
 		if z.err != nil {
 			return z.err
 		}
 	}
+	z.closed = true
 	if z.level == StatelessCompression {
 		z.err = flate.StatelessDeflate(z.w, nil, true, nil)
 	} else {
@@ -285,6 +311,6 @@ func (z *Writer) Close() error {
 	}
 	le.PutUint32(z.buf[:4], z.digest)
 	le.PutUint32(z.buf[4:8], z.size)
-	_, z.err = z.w.Write(z.buf[:8])
+	z.err = z.write(z.buf[:8])
 	return z.err
 }

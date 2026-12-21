@@ -3,6 +3,7 @@ package fse
 import (
 	"errors"
 	"fmt"
+	"io"
 	"math"
 )
 
@@ -22,6 +23,7 @@ func Decompress(b []byte, s *Scratch) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer s.cleanup()
 	s.Out = s.Out[:0]
 	err = s.readNCount()
 	if err != nil {
@@ -270,6 +272,11 @@ func (s *Scratch) decompress() error {
 		return err
 	}
 
+	// The two initial states must fit in the stream.
+	if 64-uint(br.bitsRead)+8*br.off < 2*uint(s.actualTableLog) {
+		return io.ErrUnexpectedEOF
+	}
+
 	var s1, s2 decoder
 	// Initialize and decode first state and symbol.
 	s1.init(br, s.decTable, s.actualTableLog)
@@ -317,7 +324,9 @@ func (s *Scratch) decompress() error {
 	}
 	s.Out = append(s.Out, tmp[:off]...)
 
-	// Final bits, a bit more expensive check
+	// Final bits, a bit more expensive check.
+	// The main loop cannot read past the start of the stream, so any
+	// over-read below comes from the state update just performed.
 	for {
 		if s1.finished() {
 			s.Out = append(s.Out, s1.final(), s2.final())
@@ -325,11 +334,25 @@ func (s *Scratch) decompress() error {
 		}
 		br.fill()
 		s.Out = append(s.Out, s1.next())
+		if br.bitsRead > 64 {
+			// The last update of s1 needed more bits than remained.
+			// The missing bits are zero, and the stream ends with the
+			// symbol of the other state (RFC 8878, section 4.2.1.2).
+			s.Out = append(s.Out, s2.final())
+			br.in = nil
+			return nil
+		}
 		if s2.finished() {
 			s.Out = append(s.Out, s2.final(), s1.final())
 			break
 		}
 		s.Out = append(s.Out, s2.next())
+		if br.bitsRead > 64 {
+			// Same as above, with s1 and s2 swapped.
+			s.Out = append(s.Out, s1.final())
+			br.in = nil
+			return nil
+		}
 		if len(s.Out) >= s.DecompressLimit {
 			return fmt.Errorf("output size (%d) > DecompressLimit (%d)", len(s.Out), s.DecompressLimit)
 		}

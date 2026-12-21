@@ -10,6 +10,7 @@ import (
 	"sort"
 
 	"github.com/klauspost/compress/huff0"
+	"github.com/klauspost/compress/zstd/internal/xxhash"
 )
 
 type dict struct {
@@ -17,6 +18,7 @@ type dict struct {
 
 	litEnc              *huff0.Scratch
 	llDec, ofDec, mlDec sequenceDec
+	llEnc, ofEnc, mlEnc *fseEncoder
 	offsets             [3]int
 	content             []byte
 }
@@ -99,16 +101,11 @@ func loadDict(b []byte) (*dict, error) {
 		off: 0,
 	}
 	readDec := func(i tableIndex, dec *fseDecoder) error {
-		if err := dec.readNCount(&br, uint16(maxTableSymbol[i])); err != nil {
+		if err := dec.readNCount(&br, i); err != nil {
 			return err
 		}
 		if br.overread() {
 			return io.ErrUnexpectedEOF
-		}
-		err = dec.transform(symbolTableX[i])
-		if err != nil {
-			println("Transform table error:", err)
-			return err
 		}
 		if debugDecoder || debugEncoder {
 			println("Read table ok", "symbolLen:", dec.symbolLen)
@@ -145,6 +142,9 @@ func loadDict(b []byte) (*dict, error) {
 	if d.offsets[0] > len(d.content) || d.offsets[1] > len(d.content) || d.offsets[2] > len(d.content) {
 		return nil, fmt.Errorf("initial offset bigger than dictionary content size %d, offsets: %v", len(d.content), d.offsets)
 	}
+	d.llEnc = newDictSeqEncoder(d.llDec.fse, tableLiteralLengths)
+	d.ofEnc = newDictSeqEncoder(d.ofDec.fse, tableOffsets)
+	d.mlEnc = newDictSeqEncoder(d.mlDec.fse, tableMatchLengths)
 
 	return &d, nil
 }
@@ -163,10 +163,12 @@ func InspectDictionary(b []byte) (interface {
 }
 
 type BuildDictOptions struct {
-	// Dictionary ID.
+	// Dictionary ID. If 0, one is derived from the dictionary,
+	// outside the ranges the format reserves.
 	ID uint32
 
 	// Content to use to create dictionary tables.
+	// Only the first 128 KiB of each entry is used.
 	Contents [][]byte
 
 	// History to use for all blocks.
@@ -272,6 +274,8 @@ func BuildDict(o BuildDictOptions) ([]byte, error) {
 		if len(b) < 8 {
 			continue
 		}
+		// Encode takes a single block. Like zstd's trainer, use the start of larger samples.
+		b = b[:min(len(b), maxCompressedBlockSize)]
 		nUsed++
 		enc.Reset(&d, true)
 		enc.Encode(&block, b)
@@ -285,26 +289,16 @@ func BuildDict(o BuildDictOptions) ([]byte, error) {
 		addHist(&ll, block.coders.llEnc.Histogram())
 		addHist(&ml, block.coders.mlEnc.Histogram())
 		addHist(&of, block.coders.ofEnc.Histogram())
+		// Repeat codes reference the training Offsets, then earlier sequences.
+		rep := [3]uint32{uint32(o.Offsets[0]), uint32(o.Offsets[1]), uint32(o.Offsets[2])}
 		for i, seq := range block.sequences {
 			if i > 3 {
 				break
 			}
-			offset := seq.offset
-			if offset == 0 {
-				continue
-			}
-			if int(offset) >= len(o.History) {
-				continue
-			}
-			if offset > 3 {
-				newOffsets[offset-3]++
-			} else {
-				// Repeat codes reference the training Offsets. Skip unset
-				// (zero) entries so they are not ranked as real offsets.
-				prev := o.Offsets[offset-1]
-				if prev > 0 {
-					newOffsets[uint32(prev)]++
-				}
+			rep = ultraNewRep(rep, seq.offset, seq.litLen == 0)
+			// Skip unset (zero) entries so they are not ranked as real offsets.
+			if off := rep[0]; off > 0 && off < uint32(len(o.History)) {
+				newOffsets[off]++
 			}
 		}
 	}
@@ -564,6 +558,12 @@ func BuildDict(o BuildDictOptions) ([]byte, error) {
 	out.Write(binary.LittleEndian.AppendUint32(nil, uint32(o.Offsets[1])))
 	out.Write(binary.LittleEndian.AppendUint32(nil, uint32(o.Offsets[2])))
 	out.Write(hist)
+	if o.ID == 0 {
+		// As the reference does from the content, but hashing the tables
+		// too, so dictionaries built at other levels get other IDs.
+		b := out.Bytes()
+		binary.LittleEndian.PutUint32(b[4:8], uint32(xxhash.Sum64(b[8:])%((1<<31)-32768))+32768)
+	}
 	if _, err := loadDict(out.Bytes()); err != nil {
 		return nil, fmt.Errorf("built dictionary failed validation: %w", err)
 	}

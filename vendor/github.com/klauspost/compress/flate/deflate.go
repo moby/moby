@@ -20,6 +20,12 @@ const (
 	BestCompression    = 9
 	DefaultCompression = -1
 
+	// UltraCompression chooses among all matches with an optimal parser.
+	// Output is typically 4% smaller than with BestCompression, at about
+	// 10 times the time (2 to 35 times, depending on the input).
+	// A Writer holds up to about 20 MB while compressing large inputs.
+	UltraCompression = 10
+
 	// HuffmanOnly disables Lempel-Ziv match searching and only performs Huffman
 	// entropy encoding. This mode is useful in compressing data that has
 	// already been compressed with an LZ style algorithm (e.g. Snappy or LZ4)
@@ -128,8 +134,10 @@ type compressor struct {
 	tokens tokens
 	fast   fastEnc
 	state  *advancedState
+	ultra  *ultraEnc
 
 	sync          bool // requesting flush
+	closing       bool // sync is from close, so no more data follows
 	byteAvailable bool // if true, still need to process window[index-1].
 }
 
@@ -219,6 +227,13 @@ func (d *compressor) writeBlockSkip(tok *tokens, index int, eof bool) error {
 func (d *compressor) fillWindow(b []byte) {
 	// Do not fill window if we are in store-only or huffman mode.
 	if d.level <= 0 && d.level > -MinCustomWindowSize {
+		return
+	}
+	if d.level == UltraCompression {
+		if d.ultra == nil {
+			d.ultra = newUltraEnc()
+		}
+		d.ultra.loadDict(b)
 		return
 	}
 	if d.fast != nil {
@@ -432,11 +447,18 @@ func (d *compressor) deflateLazy() {
 		if d.h == nil {
 			d.h = newHuffmanEncoder(maxFlateBlockTokens)
 		}
+		// Count every byte that findMatch can see, so that no literal ends up
+		// with a zero cost.
 		var tmp [256]uint16
 		toIndex := d.window[s.index:d.windowEnd]
-		toIndex = toIndex[:min(len(toIndex), maxFlateBlockTokens)]
-		for _, v := range toIndex {
-			tmp[v]++
+		if len(toIndex) <= math.MaxUint16 {
+			histogram(toIndex, tmp[:])
+		} else {
+			// Prevent overflow if all values match (#1114).
+			histogram(toIndex[:math.MaxUint16], tmp[:])
+			if last := toIndex[math.MaxUint16]; tmp[last] < math.MaxUint16 {
+				tmp[last]++
+			}
 		}
 		d.h.generate(tmp[:], 15)
 
@@ -737,38 +759,49 @@ func (d *compressor) storeHuff() {
 // if enough has been accumulated or we at the end of the stream.
 // Any error that occurred will be in d.err
 func (d *compressor) storeFast() {
-	// We only compress if we have maxStoreBlockSize.
-	if d.windowEnd < len(d.window) {
-		if !d.sync {
-			return
-		}
-		// Handle extremely small sizes.
-		if d.windowEnd < 128 {
-			if d.windowEnd == 0 {
-				return
-			}
-			if d.windowEnd <= 32 {
-				d.err = d.writeStoredBlock(d.window[:d.windowEnd])
-			} else {
-				d.w.writeBlockHuff(false, d.window[:d.windowEnd], true)
-				d.err = d.w.err
-			}
-			d.tokens.Reset()
-			d.windowEnd = 0
-			d.fast.Reset()
-			return
-		}
+	// We only compress if we have maxStoreBlockSize, or are flushing.
+	if d.windowEnd == 0 || (d.windowEnd < len(d.window) && !d.sync) {
+		return
 	}
 
+	// smallBlockSize is the window size below which the encoder has too little
+	// data to draw conclusions from.
+	const smallBlockSize = 128
+
+	if d.closing && d.windowEnd < smallBlockSize && !d.fast.hasHistory() {
+		// Nothing precedes or follows this window, so there is no history to
+		// match against or keep in sync, and a window this small is not worth
+		// searching on its own. Write it as is.
+		if d.windowEnd <= 32 {
+			d.err = d.writeStoredBlock(d.window[:d.windowEnd])
+		} else {
+			d.w.writeBlockHuff(false, d.window[:d.windowEnd], true)
+			d.err = d.w.err
+		}
+		d.windowEnd = 0
+		return
+	}
+
+	// Encode must be called even when the window is too small for it to emit
+	// tokens, since it also appends the window to the match history. Leaving a
+	// gap there would offset every later match from what the decoder sees.
 	d.fast.Encode(&d.tokens, d.window[:d.windowEnd])
-	// If we made zero matches, store the block as is.
-	if d.tokens.n == 0 {
+	switch {
+	case d.windowEnd < minNonLiteralBlockSize,
+		d.tokens.n == 0 && d.windowEnd >= smallBlockSize:
+		// Either too small for Encode to emit tokens, and for a Huffman table
+		// to pay for itself, or big enough that finding no match at all most
+		// likely means incompressible data, which is not worth a Huffman pass.
+		// Store the block as is.
 		d.err = d.writeStoredBlock(d.window[:d.windowEnd])
-		// If we removed less than 1/16th, huffman compress the block.
-	} else if int(d.tokens.n) > d.windowEnd-(d.windowEnd>>4) {
+	case d.tokens.n == 0, int(d.tokens.n) > d.windowEnd-(d.windowEnd>>4):
+		// A small block without matches can still have a skewed literal
+		// distribution, and matches that removed less than 1/16th of the
+		// literals do not pay for a dynamic block. Huffman only, which stores
+		// the block if that ends up smaller.
 		d.w.writeBlockHuff(false, d.window[:d.windowEnd], d.sync)
 		d.err = d.w.err
-	} else {
+	default:
 		d.w.writeBlockDynamic(&d.tokens, false, d.window[:d.windowEnd], d.sync)
 		d.err = d.w.err
 	}
@@ -796,10 +829,10 @@ func (d *compressor) write(b []byte) (n int, err error) {
 }
 
 func (d *compressor) syncFlush() error {
-	d.sync = true
 	if d.err != nil {
 		return d.err
 	}
+	d.sync = true
 	d.step(d)
 	if d.err == nil {
 		d.w.writeStoredHeader(0, false)
@@ -839,6 +872,9 @@ func (d *compressor) init(w io.Writer, level int) (err error) {
 		d.initDeflate()
 		d.fill = (*compressor).fillDeflate
 		d.step = (*compressor).deflateLazy
+	case level == UltraCompression:
+		d.fill = (*compressor).fillUltra
+		d.step = (*compressor).stepUltra
 	case -level >= MinCustomWindowSize && -level <= MaxCustomWindowSize:
 		d.w.logNewTablePenalty = 7
 		d.fast = &fastEncL5Window{maxOffset: int32(-level), cur: maxStoreBlockSize}
@@ -846,7 +882,7 @@ func (d *compressor) init(w io.Writer, level int) (err error) {
 		d.fill = (*compressor).fillBlock
 		d.step = (*compressor).storeFast
 	default:
-		return fmt.Errorf("flate: invalid compression level %d: want value in range [-2, 9]", level)
+		return fmt.Errorf("flate: invalid compression level %d: want value in range [-2, 10]", level)
 	}
 	d.level = level
 	return nil
@@ -856,7 +892,15 @@ func (d *compressor) init(w io.Writer, level int) (err error) {
 func (d *compressor) reset(w io.Writer) {
 	d.w.reset(w)
 	d.sync = false
+	d.closing = false
 	d.err = nil
+	if d.level == UltraCompression {
+		if d.ultra != nil {
+			d.ultra.reset()
+		}
+		d.windowEnd = 0
+		return
+	}
 	// We only need to reset a few things for Snappy.
 	if d.fast != nil {
 		d.fast.Reset()
@@ -888,26 +932,42 @@ func (d *compressor) reset(w io.Writer) {
 	}
 }
 
+var errWriterClosed = errors.New("flate: closed writer")
+
 func (d *compressor) close() error {
+	if d.err == errWriterClosed {
+		return nil
+	}
 	if d.err != nil {
 		return d.err
 	}
 	d.sync = true
+	d.closing = true
 	d.step(d)
 	if d.err != nil {
+		d.w.reset(nil)
 		return d.err
 	}
 	if d.w.writeStoredHeader(0, true); d.w.err != nil {
-		return d.w.err
+		d.err = d.w.err
+		d.w.reset(nil)
+		return d.err
 	}
 	d.w.flush()
+	if d.w.err != nil {
+		d.err = d.w.err
+		d.w.reset(nil)
+		return d.err
+	}
 	d.w.reset(nil)
-	return d.w.err
+	d.err = errWriterClosed
+	return nil
 }
 
 // NewWriter returns a new Writer compressing data at the given level.
 // Following zlib, levels range from 1 (BestSpeed) to 9 (BestCompression);
 // higher levels typically run slower but compress more.
+// Level 10 (UltraCompression) is much slower again, and compresses more.
 // Level 0 (NoCompression) does not attempt any compression; it only adds the
 // necessary DEFLATE framing.
 // Level -1 (DefaultCompression) uses the default compression level.
@@ -915,7 +975,7 @@ func (d *compressor) close() error {
 // a very fast compression for all types of input, but sacrificing considerable
 // compression efficiency.
 //
-// If level is in the range [-2, 9] then the error returned will be nil.
+// If level is in the range [-2, 10] then the error returned will be nil.
 // Otherwise the error returned will be non-nil.
 func NewWriter(w io.Writer, level int) (*Writer, error) {
 	var dw Writer
