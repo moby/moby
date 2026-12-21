@@ -376,6 +376,53 @@ func TestNoBrNetfilterIsolateExistingPorts(t *testing.T) {
 	}
 }
 
+// TestWarnIfNotRouted checks which IP versions are reported as blocked, on a
+// network with ICC disabled, when they can't be routed via the host.
+func TestWarnIfNotRouted(t *testing.T) {
+	gw4, gw6 := netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8::1")
+	testcases := []struct {
+		name       string
+		config     networkConfiguration
+		nc         noBrNfConfig
+		expBlocked []string
+	}{
+		{
+			name:   "both routed",
+			config: networkConfiguration{EnableIPv4: true, EnableIPv6: true},
+			nc:     noBrNfConfig{gw4: gw4, gw6: gw6},
+		},
+		{
+			name:       "ipv6 not routed",
+			config:     networkConfiguration{EnableIPv4: true, EnableIPv6: true},
+			nc:         noBrNfConfig{gw4: gw4},
+			expBlocked: []string{"IPv6"},
+		},
+		{
+			name:       "neither routed",
+			config:     networkConfiguration{EnableIPv4: true, EnableIPv6: true},
+			expBlocked: []string{"IPv4", "IPv6"},
+		},
+		{
+			name:   "ipv6 disabled",
+			config: networkConfiguration{EnableIPv4: true},
+			nc:     noBrNfConfig{gw4: gw4},
+		},
+		{
+			name: "gateway mode isolated",
+			config: networkConfiguration{
+				EnableIPv4: true, EnableIPv6: true,
+				GwModeIPv4: gwModeIsolated, GwModeIPv6: gwModeIsolated,
+			},
+		},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.config.BridgeName = "br-test"
+			assert.Check(t, is.DeepEqual(warnIfNotRouted(&tc.config, tc.nc), tc.expBlocked))
+		})
+	}
+}
+
 func TestBrNetfilterMode(t *testing.T) {
 	testcases := []struct {
 		icc, proxy, noBrNf bool

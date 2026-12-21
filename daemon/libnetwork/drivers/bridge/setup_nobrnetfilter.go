@@ -179,6 +179,7 @@ func (n *bridgeNetwork) setupNoBrNetfilter(config *networkConfiguration, i *brid
 				return err
 			}
 		}
+		warnIfNotRouted(config, nc)
 	}
 
 	log.G(context.TODO()).WithFields(log.Fields{
@@ -194,6 +195,49 @@ func (n *bridgeNetwork) setupNoBrNetfilter(config *networkConfiguration, i *brid
 	n.Unlock()
 	n.warnIfBrNetfilterActive(nc)
 	return nil
+}
+
+// warnIfNotRouted logs a warning for each IP version that's enabled on a
+// network with ICC disabled, but can't be routed via the host. Because the
+// network's bridge ports are isolated, traffic of that IP version between
+// containers on the network is blocked. Even traffic that would be allowed
+// with br_netfilter, such as traffic over legacy links.
+//
+// No warning is needed for an IP version with gateway mode "isolated", there's
+// no gateway. And, when an IPv4 gateway address is only usable if it's assigned
+// to the bridge (inhibit_ipv4), endpoints check that when they're created.
+//
+// It returns the IP versions it warned about.
+func warnIfNotRouted(config *networkConfiguration, nc noBrNfConfig) (blocked []string) {
+	for _, f := range []struct {
+		name    string
+		enabled bool
+		routed  bool
+		needs   string
+	}{
+		{
+			name:    "IPv4",
+			enabled: config.EnableIPv4 && !config.GwModeIPv4.isolated(),
+			routed:  nc.gw4.IsValid(),
+			needs:   "the daemon option iptables, and IPv4 forwarding on the bridge",
+		},
+		{
+			name:    "IPv6",
+			enabled: config.EnableIPv6 && !config.GwModeIPv6.isolated(),
+			routed:  nc.gw6.IsValid(),
+			needs:   "the daemon option ip6tables, and IPv6 forwarding",
+		},
+	} {
+		if f.name == "IPv4" && config.InhibitIPv4 && config.Internal {
+			f.needs = "a gateway address, but the network is internal and has inhibit_ipv4 set"
+		}
+		if f.enabled && !f.routed {
+			log.G(context.TODO()).WithField("bridge", config.BridgeName).Warnf(
+				"Inter-container communication is disabled, and %[1]s traffic between containers on the network can't be routed via the host, so it's blocked. Routing %[1]s via the host needs %[2]s", f.name, f.needs)
+			blocked = append(blocked, f.name)
+		}
+	}
+	return blocked
 }
 
 // isolateExistingPorts isolates veth ports that are already attached to the
