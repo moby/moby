@@ -37,8 +37,8 @@ func (daemon *Daemon) newExtensionHost(ctx context.Context) (*host.Host, error) 
 	if err := os.Remove(extensionAPISocket(&cfg)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		log.G(ctx).WithError(err).Warn("failed to remove stale extension API socket")
 	}
-	defaults := slices.Concat(builtinExtensions, daemon.daemonExtensions())
-	exts, err := selectBuiltinExtensions(cfg.Extensions, defaults, daemon.optionalExtensions())
+	defaults := slices.Concat(builtinExtensions(), daemon.daemonExtensions())
+	exts, err := selectBuiltinExtensions(cfg.Extensions, defaults, optionalExtensions())
 	if err != nil {
 		return nil, err
 	}
@@ -131,6 +131,10 @@ func defaultExtensionDir() (string, error) {
 	return filepath.Join(libexecDir, "docker", "moby-extensions"), nil
 }
 
+func (daemon *Daemon) ExtensionHost() *host.Host {
+	return daemon.extensionHost
+}
+
 // ExposeExtensionServices publishes service.grpc services and points offered
 // through service.v0 on the API socket.
 // In-process services are registered on gs; out-of-process services are proxied.
@@ -139,6 +143,7 @@ func (daemon *Daemon) ExposeExtensionServices(gs *grpc.Server) (*grpcproxy.Proxy
 	if daemon.extensionHost == nil {
 		return nil, nil
 	}
+
 	reserved := make(map[string]struct{})
 	for name := range gs.GetServiceInfo() {
 		reserved[name] = struct{}{}
