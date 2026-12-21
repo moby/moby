@@ -445,7 +445,7 @@ func (x *ScopeSpans) GetSchemaUrl() string {
 
 // A Span represents a single operation performed by a single component of the system.
 //
-// The next available field id is 17.
+// The next available field id is 18.
 type Span struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// A unique identifier for a trace. All spans from the same trace share
@@ -552,7 +552,19 @@ type Span struct {
 	DroppedLinksCount uint32 `protobuf:"varint,14,opt,name=dropped_links_count,json=droppedLinksCount,proto3" json:"dropped_links_count,omitempty"`
 	// An optional final status for this span. Semantically when Status isn't set, it means
 	// span's status code is unset, i.e. assume STATUS_CODE_UNSET (code = 0).
-	Status        *Status `protobuf:"bytes,15,opt,name=status,proto3" json:"status,omitempty"`
+	Status *Status `protobuf:"bytes,15,opt,name=status,proto3" json:"status,omitempty"`
+	// type identifies the semantic convention definition this span follows,
+	// for example "http.client.request" or "gen_ai.client.inference".
+	// Unlike name, type is low-cardinality and stable across instances.
+	// An empty value means the span does not follow a known definition or
+	// the instrumentation does not yet populate it.
+	//
+	// [Optional].
+	//
+	// Status: [Development]
+	//
+	// [Since v1.12.0]
+	Type          string `protobuf:"bytes,17,opt,name=type,proto3" json:"type,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -697,6 +709,13 @@ func (x *Span) GetStatus() *Status {
 		return x.Status
 	}
 	return nil
+}
+
+func (x *Span) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
 }
 
 // The Status type defines a logical error model that is suitable for different
@@ -970,7 +989,7 @@ const file_opentelemetry_proto_trace_v1_trace_proto_rawDesc = "" +
 	"\x05scope\x18\x01 \x01(\v23.opentelemetry.proto.common.v1.InstrumentationScopeR\x05scope\x128\n" +
 	"\x05spans\x18\x02 \x03(\v2\".opentelemetry.proto.trace.v1.SpanR\x05spans\x12\x1d\n" +
 	"\n" +
-	"schema_url\x18\x03 \x01(\tR\tschemaUrl\"\xc8\n" +
+	"schema_url\x18\x03 \x01(\tR\tschemaUrl\"\xdc\n" +
 	"\n" +
 	"\x04Span\x12\x19\n" +
 	"\btrace_id\x18\x01 \x01(\fR\atraceId\x12\x17\n" +
@@ -992,7 +1011,8 @@ const file_opentelemetry_proto_trace_v1_trace_proto_rawDesc = "" +
 	"\x14dropped_events_count\x18\f \x01(\rR\x12droppedEventsCount\x12=\n" +
 	"\x05links\x18\r \x03(\v2'.opentelemetry.proto.trace.v1.Span.LinkR\x05links\x12.\n" +
 	"\x13dropped_links_count\x18\x0e \x01(\rR\x11droppedLinksCount\x12<\n" +
-	"\x06status\x18\x0f \x01(\v2$.opentelemetry.proto.trace.v1.StatusR\x06status\x1a\xc4\x01\n" +
+	"\x06status\x18\x0f \x01(\v2$.opentelemetry.proto.trace.v1.StatusR\x06status\x12\x12\n" +
+	"\x04type\x18\x11 \x01(\tR\x04type\x1a\xc4\x01\n" +
 	"\x05Event\x12$\n" +
 	"\x0etime_unix_nano\x18\x01 \x01(\x06R\ftimeUnixNano\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12G\n" +
