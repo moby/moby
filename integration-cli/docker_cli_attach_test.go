@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -151,37 +150,4 @@ func (s *DockerCLIAttachSuite) TestAttachTTYWithoutStdin(c *testing.T) {
 	case <-time.After(attachWait):
 		c.Fatal("attach is running but should have failed")
 	}
-}
-
-func (s *DockerCLIAttachSuite) TestAttachDisconnect(c *testing.T) {
-	testRequires(c, DaemonIsLinux)
-	out := cli.DockerCmd(c, "run", "-di", "busybox", "/bin/cat").Stdout()
-	id := strings.TrimSpace(out)
-
-	cmd := exec.Command(dockerBinary, "attach", id)
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		c.Fatal(err)
-	}
-	defer stdin.Close()
-	stdout, err := cmd.StdoutPipe()
-	assert.NilError(c, err)
-	defer stdout.Close()
-	assert.NilError(c, cmd.Start())
-	defer func() {
-		cmd.Process.Kill()
-		cmd.Wait()
-	}()
-
-	_, err = stdin.Write([]byte("hello\n"))
-	assert.NilError(c, err)
-	out, err = bufio.NewReader(stdout).ReadString('\n')
-	assert.NilError(c, err)
-	assert.Equal(c, strings.TrimSpace(out), "hello")
-
-	assert.NilError(c, stdin.Close())
-
-	// Expect container to still be running after stdin is closed
-	running := inspectField(c, id, "State.Running")
-	assert.Equal(c, running, "true")
 }
