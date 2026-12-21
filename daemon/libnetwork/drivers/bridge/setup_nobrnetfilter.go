@@ -252,22 +252,12 @@ func warnIfNotRouted(config *networkConfiguration, nc noBrNfConfig) (blocked []s
 // containers on the network at all (except via the userland proxy) until they're
 // restarted, and get new endpoints.
 func isolateExistingPorts(i *bridgeInterface) error {
-	if i.Link == nil {
-		return nil
-	}
-	links, err := i.nlh.LinkList()
+	ports, err := existingDaemonPorts(i)
 	if err != nil {
-		return fmt.Errorf("listing links to isolate bridge ports: %w", err)
+		return err
 	}
 	var isolated []string
-	for _, l := range links {
-		// Only isolate ports that look like they were created by the daemon,
-		// in case something else has attached interfaces to a user-managed bridge.
-		name := l.Attrs().Name
-		if l.Attrs().MasterIndex != i.Link.Attrs().Index || l.Type() != "veth" ||
-			len(name) != vethLen || !strings.HasPrefix(name, vethPrefix) {
-			continue
-		}
+	for _, l := range ports {
 		if pi, err := i.nlh.LinkGetProtinfo(l); err == nil && pi.Isolated {
 			continue
 		}
@@ -276,9 +266,9 @@ func isolateExistingPorts(i *bridgeInterface) error {
 			if errors.Is(err, unix.ENODEV) {
 				continue
 			}
-			return fmt.Errorf("setting bridge port %s isolated: %w", name, err)
+			return fmt.Errorf("setting bridge port %s isolated: %w", l.Attrs().Name, err)
 		}
-		isolated = append(isolated, name)
+		isolated = append(isolated, l.Attrs().Name)
 	}
 	if len(isolated) > 0 {
 		log.G(context.TODO()).WithFields(log.Fields{
@@ -287,6 +277,76 @@ func isolateExistingPorts(i *bridgeInterface) error {
 		}).Warn("Isolated bridge ports of containers that were running before the daemon restarted, because inter-container communication is disabled and the network now routes traffic between containers via the host. Restart those containers to restore communication with other containers on the network")
 	}
 	return nil
+}
+
+// restoreBrNetfilterPorts is a bridge setup step for a network that uses
+// br_netfilter, when the bridge already exists. It updates veth ports that are
+// already attached to the bridge, in case the network routed traffic between
+// containers via the host before the daemon restarted.
+//
+// If containers kept running while the daemon restarted (live-restore), their
+// ports may be isolated, and they won't have hairpin mode. With br_netfilter,
+// packets DNATed to another container on the network are bridged to it, so they'd
+// be dropped by isolated ports. And, without the userland proxy, a container
+// needs hairpin mode to reach its own published port. So, on a network with ICC
+// disabled (the daemon only isolates ports on those networks), clear isolation.
+// And, set hairpin mode if the proxy is disabled.
+//
+// The containers still route the network's prefix via the host, and the host
+// no longer drops ICMP redirects. That's fine, br_netfilter applies the ICC
+// rules to packets they send directly to each other after a redirect.
+//
+// This step must run after br_netfilter is enabled and the network's firewall
+// rules have been created (nftables rules are flushed when the daemon starts), so
+// the ICC rules apply to bridged packets before ports are no longer isolated.
+func restoreBrNetfilterPorts(config *networkConfiguration, i *bridgeInterface, hairpin bool) error {
+	ports, err := existingDaemonPorts(i)
+	if err != nil {
+		return err
+	}
+	return setBrNetfilterPortFlags(i.nlh, ports, !config.EnableICC, hairpin)
+}
+
+// setBrNetfilterPortFlags clears isolation and/or sets hairpin mode on ports. The
+// current settings aren't checked first, because each check would dump the
+// settings of all bridge ports on the host.
+func setBrNetfilterPortFlags(nlh nlwrap.Handle, ports []netlink.Link, clearIsolation, hairpin bool) error {
+	for _, l := range ports {
+		// The container may have exited since the links were listed, ignore ENODEV.
+		if clearIsolation {
+			if err := nlh.LinkSetIsolated(l, false); err != nil && !errors.Is(err, unix.ENODEV) {
+				return fmt.Errorf("clearing isolation on bridge port %s: %w", l.Attrs().Name, err)
+			}
+		}
+		if hairpin {
+			if err := nlh.LinkSetHairpin(l, true); err != nil && !errors.Is(err, unix.ENODEV) {
+				return fmt.Errorf("setting hairpin mode on bridge port %s: %w", l.Attrs().Name, err)
+			}
+		}
+	}
+	return nil
+}
+
+// existingDaemonPorts returns veth interfaces attached to the bridge that look
+// like they were created by the daemon. Other interfaces may have been attached
+// to a user-managed bridge, they're left alone.
+func existingDaemonPorts(i *bridgeInterface) ([]netlink.Link, error) {
+	if i.Link == nil {
+		return nil, nil
+	}
+	links, err := i.nlh.LinkList()
+	if err != nil {
+		return nil, fmt.Errorf("listing links attached to bridge %s: %w", i.Link.Attrs().Name, err)
+	}
+	var ports []netlink.Link
+	for _, l := range links {
+		name := l.Attrs().Name
+		if l.Attrs().MasterIndex == i.Link.Attrs().Index && l.Type() == "veth" &&
+			len(name) == vethLen && strings.HasPrefix(name, vethPrefix) {
+			ports = append(ports, l)
+		}
+	}
+	return ports, nil
 }
 
 // brNetfilterActiveCheck is used to check whether br_netfilter is active, it can

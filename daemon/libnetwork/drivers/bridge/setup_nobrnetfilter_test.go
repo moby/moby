@@ -3,6 +3,7 @@
 package bridge
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -374,6 +375,165 @@ func TestNoBrNetfilterIsolateExistingPorts(t *testing.T) {
 		assert.NilError(t, err)
 		assert.Check(t, is.Equal(pi.Isolated, expIsolated), "port %s", name)
 	}
+}
+
+// TestBrNetfilterRestorePorts checks that, when a network that uses br_netfilter
+// is created on a bridge that already has container ports (restored after a
+// live-restore, when the network routed traffic via the host before the restart),
+// isolation is cleared if ICC is disabled, and hairpin mode is set if the proxy
+// is disabled.
+func TestBrNetfilterRestorePorts(t *testing.T) {
+	testcases := []struct {
+		name       string
+		icc, proxy bool
+	}{
+		{name: "icc=false, proxy", proxy: true},
+		{name: "icc=false, no proxy"},
+		{name: "icc=true, no proxy", icc: true},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			defer netnsutils.SetupTestOSContext(t)()
+			useStubFirewaller(t)
+			origProbe := brNetfilterProbe
+			brNetfilterProbe = func(bool, bool) error { return nil }
+			defer func() { brNetfilterProbe = origProbe }()
+
+			nlh := ns.NlHandle()
+			const brName = "br-restored"
+			assert.NilError(t, nlh.LinkAdd(&netlink.Bridge{LinkAttrs: netlink.LinkAttrs{Name: brName}}))
+			br, err := nlh.LinkByName(brName)
+			assert.NilError(t, err)
+
+			// Ports that look like they were created by the daemon, isolated and not
+			// isolated. And, an isolated port that wasn't created by the daemon.
+			ports := []struct {
+				name       string
+				daemonPort bool
+				isolated   bool
+			}{
+				{name: "veth1234567", daemonPort: true, isolated: true},
+				{name: "vethabcdefg", daemonPort: true},
+				{name: "other0", isolated: true},
+			}
+			for _, p := range ports {
+				assert.NilError(t, nlh.LinkAdd(&netlink.Veth{
+					LinkAttrs: netlink.LinkAttrs{Name: p.name, MasterIndex: br.Attrs().Index},
+					PeerName:  p.name + "p",
+				}))
+				if p.isolated {
+					l, err := nlh.LinkByName(p.name)
+					assert.NilError(t, err)
+					assert.NilError(t, nlh.LinkSetIsolated(l, true))
+				}
+			}
+
+			d, err := newDriver(storeutils.NewTempStore(t), Configuration{
+				EnableIPTables: true,
+				EnableProxy:    tc.proxy,
+				ProxyPath:      "/dummy/path/to/proxy",
+			}, &drvregistry.PortMappers{})
+			assert.NilError(t, err)
+
+			err = d.CreateNetwork(t.Context(), "net1", map[string]any{
+				netlabel.GenericData: &networkConfiguration{
+					BridgeName: brName,
+					EnableIPv4: true,
+					EnableICC:  tc.icc,
+				},
+			}, nil, getIPv4Data(t), nil)
+			assert.NilError(t, err)
+
+			for _, p := range ports {
+				l, err := nlh.LinkByName(p.name)
+				assert.NilError(t, err)
+				pi, err := nlh.LinkGetProtinfo(l)
+				assert.NilError(t, err)
+				expIsolated := p.isolated && (!p.daemonPort || tc.icc)
+				assert.Check(t, is.Equal(pi.Isolated, expIsolated), "port %s isolated", p.name)
+				assert.Check(t, is.Equal(pi.Hairpin, p.daemonPort && !tc.proxy), "port %s hairpin", p.name)
+			}
+		})
+	}
+}
+
+// newNetworkHookFirewaller calls onNewNetwork before creating a network.
+type newNetworkHookFirewaller struct {
+	firewaller.Firewaller
+	onNewNetwork func()
+}
+
+func (fw newNetworkHookFirewaller) NewNetwork(ctx context.Context, nc firewaller.NetworkConfig) (firewaller.Network, error) {
+	fw.onNewNetwork()
+	return fw.Firewaller.NewNetwork(ctx, nc)
+}
+
+// TestBrNetfilterRestorePortsOrder checks that, when an icc=false network that
+// uses br_netfilter is restored, existing ports stay isolated until the network's
+// firewall rules are in place. When the daemon starts, nftables rules are flushed,
+// so there's nothing else to block traffic between running containers.
+func TestBrNetfilterRestorePortsOrder(t *testing.T) {
+	defer netnsutils.SetupTestOSContext(t)()
+	useStubFirewaller(t)
+	origProbe := brNetfilterProbe
+	brNetfilterProbe = func(bool, bool) error { return nil }
+	defer func() { brNetfilterProbe = origProbe }()
+
+	nlh := ns.NlHandle()
+	const brName = "br-restored"
+	const portName = "veth1234567"
+	assert.NilError(t, nlh.LinkAdd(&netlink.Bridge{LinkAttrs: netlink.LinkAttrs{Name: brName}}))
+	br, err := nlh.LinkByName(brName)
+	assert.NilError(t, err)
+	assert.NilError(t, nlh.LinkAdd(&netlink.Veth{
+		LinkAttrs: netlink.LinkAttrs{Name: portName, MasterIndex: br.Attrs().Index},
+		PeerName:  portName + "p",
+	}))
+	port, err := nlh.LinkByName(portName)
+	assert.NilError(t, err)
+	assert.NilError(t, nlh.LinkSetIsolated(port, true))
+	isIsolated := func() bool {
+		t.Helper()
+		pi, err := nlh.LinkGetProtinfo(port)
+		assert.NilError(t, err)
+		return pi.Isolated
+	}
+
+	d, err := newDriver(storeutils.NewTempStore(t), Configuration{EnableIPTables: true}, &drvregistry.PortMappers{})
+	assert.NilError(t, err)
+	var hookCalled bool
+	d.firewaller = newNetworkHookFirewaller{
+		Firewaller: d.firewaller,
+		onNewNetwork: func() {
+			hookCalled = true
+			assert.Check(t, isIsolated(), "isolation cleared before firewall rules were created")
+		},
+	}
+
+	err = d.CreateNetwork(t.Context(), "net1", map[string]any{
+		netlabel.GenericData: &networkConfiguration{BridgeName: brName, EnableIPv4: true},
+	}, nil, getIPv4Data(t), nil)
+	assert.NilError(t, err)
+	assert.Check(t, hookCalled)
+	assert.Check(t, !isIsolated())
+}
+
+// TestBrNetfilterPortFlagsDeletedPort checks that it's not an error if a port is
+// deleted after ports are listed, because its container exited.
+func TestBrNetfilterPortFlagsDeletedPort(t *testing.T) {
+	defer netnsutils.SetupTestOSContext(t)()
+	nlh := ns.NlHandle()
+	assert.NilError(t, nlh.LinkAdd(&netlink.Bridge{LinkAttrs: netlink.LinkAttrs{Name: "br-test"}}))
+	br, err := nlh.LinkByName("br-test")
+	assert.NilError(t, err)
+	assert.NilError(t, nlh.LinkAdd(&netlink.Veth{
+		LinkAttrs: netlink.LinkAttrs{Name: "veth1234567", MasterIndex: br.Attrs().Index},
+		PeerName:  "peer0",
+	}))
+	port, err := nlh.LinkByName("veth1234567")
+	assert.NilError(t, err)
+	assert.NilError(t, nlh.LinkDel(port))
+	assert.Check(t, setBrNetfilterPortFlags(nlh, []netlink.Link{port}, true, true))
 }
 
 // TestWarnIfNotRouted checks which IP versions are reported as blocked, on a

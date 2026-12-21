@@ -985,6 +985,14 @@ func (d *driver) createNetwork(ctx context.Context, config *networkConfiguration
 		return nil
 	})
 
+	// This must happen after br_netfilter is enabled and the network's firewall
+	// rules are in place, because it may clear isolation on bridge ports.
+	if enableBrNfCallIptables && bridgeAlreadyExists {
+		bridgeSetup.queueStep("restoreBrNetfilterPorts", func(c *networkConfiguration, i *bridgeInterface) error {
+			return restoreBrNetfilterPorts(c, i, !d.config.EnableProxy)
+		})
+	}
+
 	// Apply the prepared list of steps, and abort at the first error.
 	bridgeSetup.queueStep("setupDeviceUp", setupDeviceUp)
 

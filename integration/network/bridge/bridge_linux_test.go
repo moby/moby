@@ -1083,6 +1083,134 @@ func TestLiveRestoreIccFalseToNoBrNetfilter(t *testing.T) {
 	assert.Check(t, is.Contains(wget(otherId, svrAddr()), timedOut))
 }
 
+// TestLiveRestoreNoBrNetfilterToBrNetfilter checks that, when a daemon that
+// routed traffic between containers via the host is restarted with live-restore,
+// and the network uses br_netfilter after the restart, containers that kept
+// running can still communicate.
+func TestLiveRestoreNoBrNetfilterToBrNetfilter(t *testing.T) {
+	skip.If(t, testEnv.IsRootless, "rootlesskit has its own netns")
+	ctx := setupTest(t)
+
+	brNfParams := []string{
+		"/proc/sys/net/bridge/bridge-nf-call-iptables",
+		"/proc/sys/net/bridge/bridge-nf-call-ip6tables",
+	}
+	// Before the restart, br_netfilter must not be enabled, otherwise it'd bridge
+	// packets DNATed to another container to an isolated port. After the restart,
+	// the daemon enables it.
+	for _, p := range brNfParams {
+		val, err := os.ReadFile(p)
+		if err != nil {
+			t.Skipf("br_netfilter is not loaded: %v", err)
+		}
+		if err := os.WriteFile(p, []byte{'0', '\n'}, 0o644); err != nil {
+			t.Skipf("cannot disable br_netfilter: %v", err)
+		}
+		defer os.WriteFile(p, val, 0o644)
+	}
+
+	// Tidy up after the test by starting a new daemon, which will remove the icc=false
+	// rules this test will create for the default bridge.
+	defer func() {
+		d := daemon.New(t)
+		d.StartWithBusybox(ctx, t)
+		defer d.Stop(t)
+	}()
+
+	daemonArgs := []string{"--icc=false", "--live-restore", "--userland-proxy=false"}
+	d := daemon.New(t, daemon.WithEnvVars("DOCKER_BRIDGE_NO_BR_NETFILTER=1"))
+	d.StartWithBusybox(ctx, t, daemonArgs...)
+	defer d.Stop(t)
+	c := d.NewClientT(t)
+	defer c.Close()
+
+	// An http server with a published port, a client linked to it, and a container
+	// that's not linked.
+	const svrName = "svr"
+	svrId := testContainer.Run(ctx, t, c,
+		testContainer.WithExposedPorts("80/tcp"),
+		testContainer.WithPortMap(networktypes.PortMap{networktypes.MustParsePort("80/tcp"): {{HostPort: "8000"}}}),
+		testContainer.WithName(svrName),
+		testContainer.WithCmd("httpd", "-f"),
+	)
+	defer testContainer.Remove(ctx, t, c, svrId, client.ContainerRemoveOptions{Force: true})
+	clientId := testContainer.Run(ctx, t, c, testContainer.WithLinks(svrName))
+	defer testContainer.Remove(ctx, t, c, clientId, client.ContainerRemoveOptions{Force: true})
+	otherId := testContainer.Run(ctx, t, c)
+	defer testContainer.Remove(ctx, t, c, otherId, client.ContainerRemoveOptions{Force: true})
+
+	nwInsp, err := c.NetworkInspect(ctx, "bridge", client.NetworkInspectOptions{})
+	assert.NilError(t, err)
+	brName := nwInsp.Network.Options[bridge.BridgeName]
+	assert.Assert(t, brName != "")
+	svrNw := testContainer.Inspect(ctx, t, c, svrId).NetworkSettings.Networks["bridge"]
+	svrAddr := svrNw.IPAddress.String()
+	publishedAddr := net.JoinHostPort(svrNw.Gateway.String(), "8000")
+
+	type portState struct{ isolated, hairpin bool }
+	portStates := func() []portState {
+		t.Helper()
+		nlh, err := nlwrap.NewHandle()
+		assert.NilError(t, err)
+		defer nlh.Close()
+		br, err := nlh.LinkByName(brName)
+		assert.NilError(t, err)
+		links, err := nlh.LinkList()
+		assert.NilError(t, err)
+		var res []portState
+		for _, l := range links {
+			if l.Attrs().MasterIndex != br.Attrs().Index {
+				continue
+			}
+			pi, err := nlh.LinkGetProtinfo(l)
+			assert.NilError(t, err)
+			res = append(res, portState{isolated: pi.Isolated, hairpin: pi.Hairpin})
+		}
+		return res
+	}
+	wget := func(id string, host string) string {
+		t.Helper()
+		res := testContainer.ExecT(ctx, t, c, id, []string{"wget", "-T3", "http://" + host})
+		return res.Stderr()
+	}
+	const (
+		gotResponse = "404 Not Found" // Got a response, but the server has nothing to serve.
+		timedOut    = "download timed out"
+	)
+	checkConnectivity := func(checkLink bool) {
+		t.Helper()
+		if checkLink {
+			assert.Check(t, is.Contains(wget(clientId, svrName), gotResponse), "linked client to server")
+		}
+		assert.Check(t, is.Contains(wget(otherId, svrAddr), timedOut), "unlinked container to server")
+		assert.Check(t, is.Contains(wget(clientId, publishedAddr), gotResponse), "client to published port")
+		assert.Check(t, is.Contains(wget(svrId, publishedAddr), gotResponse), "server to its own published port")
+	}
+
+	// Routing via the host, ports are isolated, without hairpin mode.
+	assert.Check(t, is.DeepEqual(portStates(), []portState{{isolated: true}, {isolated: true}, {isolated: true}},
+		cmpopts.EquateComparable(portState{})))
+	checkConnectivity(true)
+
+	// Restart the daemon, using br_netfilter.
+	d.SetEnvVar("DOCKER_BRIDGE_NO_BR_NETFILTER", "")
+	d.Restart(t, daemonArgs...)
+	// The default bridge doesn't have IPv6, so only the IPv4 sysctl is enabled.
+	if val, err := os.ReadFile(brNfParams[0]); err != nil || len(val) == 0 || val[0] != '1' {
+		t.Skipf("the daemon is not using br_netfilter: %s=%q, %v", brNfParams[0], val, err)
+	}
+
+	// The containers kept running. Their ports are no longer isolated, and they
+	// have hairpin mode, so they can still reach published ports.
+	//
+	// Don't check the legacy link, with icc=false it doesn't survive a live-restore
+	// even when br_netfilter is used before and after the restart.
+	// https://github.com/moby/moby/issues/54495
+	assert.Check(t, is.DeepEqual(portStates(), []portState{{hairpin: true}, {hairpin: true}, {hairpin: true}},
+		cmpopts.EquateComparable(portState{})))
+	checkConnectivity(false)
+}
+
 // TestPortMappingRestore check that port mappings are restored when a container
 // is restarted after a daemon restart.
 //
