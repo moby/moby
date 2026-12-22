@@ -52,7 +52,18 @@ func swarmTaskUsesOverlayDNS(ctr *container.Container, userOverlay func(string) 
 	return false
 }
 
-func buildSandboxOptions(cfg *config.Config, ctr *container.Container, controller *libnetwork.Controller) ([]libnetwork.SandboxOption, error) {
+// swarmUserOverlayLookup adapts the controller lookup for sandbox option construction.
+func swarmUserOverlayLookup(controller *libnetwork.Controller) func(string) bool {
+	if controller == nil {
+		return nil
+	}
+	return func(id string) bool {
+		n, err := controller.NetworkByID(id)
+		return err == nil && n.Driver() == "overlay" && n.Scope() == scope.Swarm && !n.Ingress()
+	}
+}
+
+func buildSandboxOptions(cfg *config.Config, ctr *container.Container, userOverlay func(string) bool) ([]libnetwork.SandboxOption, error) {
 	var sboxOptions []libnetwork.SandboxOption
 	sboxOptions = append(sboxOptions, libnetwork.OptionHostname(ctr.Config.Hostname), libnetwork.OptionDomainname(ctr.Config.Domainname))
 
@@ -71,11 +82,8 @@ func buildSandboxOptions(cfg *config.Config, ctr *container.Container, controlle
 		return nil, err
 	}
 	sboxOptions = append(sboxOptions, platformOpts...)
-	if runtime.GOOS == "linux" && controller != nil && os.Getenv(testResolvConfPathEnv) == "" &&
-		swarmTaskUsesOverlayDNS(ctr, func(id string) bool {
-			n, err := controller.NetworkByID(id)
-			return err == nil && n.Driver() == "overlay" && n.Scope() == scope.Swarm && !n.Ingress()
-		}) {
+	if runtime.GOOS == "linux" && userOverlay != nil && os.Getenv(testResolvConfPathEnv) == "" &&
+		swarmTaskUsesOverlayDNS(ctr, userOverlay) {
 		sboxOptions = append(sboxOptions, libnetwork.OptionOriginResolvConfPath("/etc/resolv.conf"))
 	}
 
@@ -274,7 +282,7 @@ func (daemon *Daemon) updateNetwork(cfg *config.Config, ctr *container.Container
 		return nil
 	}
 
-	sbOptions, err := buildSandboxOptions(cfg, ctr, daemon.netController)
+	sbOptions, err := buildSandboxOptions(cfg, ctr, swarmUserOverlayLookup(daemon.netController))
 	if err != nil {
 		return fmt.Errorf("Update network failed: %v", err)
 	}
@@ -508,7 +516,7 @@ func (daemon *Daemon) initializeNetworking(ctx context.Context, cfg *config.Conf
 
 	daemon.updateContainerNetworkSettings(ctr, nil)
 
-	sbOptions, err := buildSandboxOptions(cfg, ctr, daemon.netController)
+	sbOptions, err := buildSandboxOptions(cfg, ctr, swarmUserOverlayLookup(daemon.netController))
 	if err != nil {
 		return nil, err
 	}
