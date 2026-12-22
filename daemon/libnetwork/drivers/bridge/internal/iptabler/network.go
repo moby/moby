@@ -82,6 +82,22 @@ func (n *network) registerCleanFunc(clean iptableCleanFunc) {
 }
 
 func (n *network) setupIPTables(ctx context.Context, ipVersion iptables.IPVersion, config firewaller.NetworkConfigFam) error {
+	// Insert the rule, rather than appending it, so that it's not bypassed
+	// by an ACCEPT rule added to the OUTPUT chain by something else.
+	rule := dropRedirectsRule(ipVersion, n.config.IfName)
+	if config.DropRedirects {
+		if err := programChainRule(rule, "drop ICMP redirects", true); err != nil {
+			return err
+		}
+		n.registerCleanFunc(func() error {
+			return programChainRule(rule, "drop ICMP redirects", false)
+		})
+	} else if err := programChainRule(rule, "drop ICMP redirects", false); err != nil {
+		// The rule is in a built-in chain, so it's not removed when the daemon
+		// restarts. If the network no longer needs it, delete it.
+		return err
+	}
+
 	if n.config.Internal {
 		if err := setupInternalNetworkRules(ctx, n.config.IfName, config.Prefix, n.config.ICC, true); err != nil {
 			return fmt.Errorf("Failed to Setup IP tables: %w", err)
@@ -136,6 +152,16 @@ func (n *network) setupIPTables(ctx context.Context, ipVersion iptables.IPVersio
 		})
 	}
 	return nil
+}
+
+// dropRedirectsRule returns a rule for the head of the filter-OUTPUT chain, to
+// drop ICMP redirects sent by the host to bridgeName.
+func dropRedirectsRule(ipv iptables.IPVersion, bridgeName string) iptables.Rule {
+	args := []string{"-o", bridgeName, "-p", "icmp", "--icmp-type", "redirect", "-j", "DROP"}
+	if ipv == iptables.IPv6 {
+		args = []string{"-o", bridgeName, "-p", "icmpv6", "--icmpv6-type", "redirect", "-j", "DROP"}
+	}
+	return iptables.Rule{IPVer: ipv, Table: iptables.Filter, Chain: "OUTPUT", Args: args}
 }
 
 func setICMP(ipv iptables.IPVersion, bridgeName string, enable bool) error {

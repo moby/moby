@@ -75,6 +75,12 @@ type Configuration struct {
 	ProxyPath          string
 	AllowDirectRouting bool
 	AcceptFwMark       string
+	// NoBrNetfilter means networks that would otherwise need br_netfilter (to
+	// implement icc=false, or DNAT between containers on the same network when the
+	// userland proxy is disabled) must instead route traffic between containers
+	// through the host. See [bridgeNetwork.setupNoBrNetfilter]. If it's false,
+	// traffic is still routed through the host if br_netfilter isn't usable.
+	NoBrNetfilter bool
 }
 
 // networkConfiguration for network specific configuration
@@ -164,6 +170,9 @@ type bridgeNetwork struct {
 	endpoints         map[string]*bridgeEndpoint // key: endpoint id
 	driver            *driver                    // The network's driver
 	firewallerNetwork firewaller.Network
+	// noBrNf is the configuration for routing traffic between containers through
+	// the host, rather than using br_netfilter. It's set during network creation.
+	noBrNf noBrNfConfig
 	sync.Mutex
 }
 
@@ -177,6 +186,14 @@ type driver struct {
 	portmappers   *drvregistry.PortMappers
 	// mu is used to protect accesses to config and networks. Do not hold this lock while locking configNetwork.
 	mu sync.Mutex
+	// brNfOnce is used to check whether br_netfilter is usable, the first time
+	// a network needs it. brNfErr is the result (nil if it's usable). If not,
+	// useNoBrNf is true if traffic will be routed via the host instead, or
+	// noBrNfErr is the reason that's not possible.
+	brNfOnce  sync.Once
+	brNfErr   error
+	useNoBrNf bool
+	noBrNfErr error
 }
 
 // Assert that the driver is a driverapi.IPv6Releaser.
@@ -203,6 +220,10 @@ func newDriver(store *datastore.Store, config Configuration, pms *drvregistry.Po
 	})
 	if err != nil {
 		return nil, err
+	}
+
+	if os.Getenv("DOCKER_BRIDGE_NO_BR_NETFILTER") == "1" {
+		config.NoBrNetfilter = true
 	}
 
 	d := &driver{
@@ -462,6 +483,25 @@ func (n *bridgeNetwork) newFirewallerNetwork(ctx context.Context) (_ firewaller.
 	if err != nil {
 		return nil, err
 	}
+
+	n.Lock()
+	nc := n.noBrNf
+	n.Unlock()
+
+	// When traffic between containers is routed via the host, the host mustn't
+	// send ICMP redirects telling them to send directly instead.
+	config4.DropRedirects = nc.gw4.IsValid()
+	config6.DropRedirects = nc.gw6.IsValid()
+
+	// Tell the firewaller whether conntrack sees packets between containers on the
+	// network, so it knows whether DNATed packets from the network can be un-DNATed.
+	//
+	// With InhibitIPv4, endpoints only route via the host if the gateway address
+	// is on the bridge when they're created, so conntrack may not see their IPv4
+	// packets.
+	useBrNf, _, _ := n.brNetfilterMode()
+	config4.ConntrackIntraNetwork = (useBrNf && n.driver.config.EnableIPTables) || (nc.gw4.IsValid() && !nc.checkGw4)
+	config6.ConntrackIntraNetwork = (useBrNf && n.driver.config.EnableIP6Tables) || nc.gw6.IsValid()
 
 	// A firewalld zone applies to an interface, not to an address family. So
 	// the bridge goes in the docker zone if the daemon manages either family's
@@ -858,9 +898,17 @@ func (d *driver) createNetwork(ctx context.Context, config *networkConfiguration
 		bridgeSetup.queueStep("setupMTU", setupMTU)
 	}
 
-	// Module br_netfilter needs to be loaded with net.bridge.bridge-nf-call-ip[6]tables
-	// enabled to implement icc=false, or DNAT when the userland-proxy is disabled.
-	enableBrNfCallIptables := !config.EnableICC || !d.config.EnableProxy
+	// Work out whether the network needs br_netfilter, or routes traffic between its
+	// containers via the host instead.
+	enableBrNfCallIptables, useNoBrNf, err := network.brNetfilterMode()
+	if err != nil {
+		if os.Getenv("DOCKER_IGNORE_BR_NETFILTER_ERROR") != "1" {
+			return fmt.Errorf("cannot restrict inter-container communication or run without the userland proxy: %w: set environment variable DOCKER_IGNORE_BR_NETFILTER_ERROR=1 to ignore", err)
+		}
+		log.G(ctx).WithError(err).Warn("Continuing without br_netfilter, or routing traffic between containers via the host")
+	} else if enableBrNfCallIptables {
+		log.G(ctx).WithField("bridge", config.BridgeName).Debug("Using br_netfilter to filter traffic between containers")
+	}
 
 	// Conditionally queue setup steps depending on configuration values.
 	for _, step := range []struct {
@@ -923,6 +971,9 @@ func (d *driver) createNetwork(ctx context.Context, config *networkConfiguration
 		// Configure bridge networking filtering if needed and IP tables are enabled
 		{enableBrNfCallIptables && d.config.EnableIPTables, "setupIPv4BridgeNetFiltering", setupIPv4BridgeNetFiltering},
 		{enableBrNfCallIptables && d.config.EnableIP6Tables, "setupIPv6BridgeNetFiltering", setupIPv6BridgeNetFiltering},
+		{useNoBrNf && (d.config.EnableIPTables || d.config.EnableIP6Tables), "setupNoBrNetfilter", func(c *networkConfiguration, i *bridgeInterface) error {
+			return network.setupNoBrNetfilter(c, i, bridgeAlreadyExists)
+		}},
 	} {
 		if step.Condition {
 			bridgeSetup.queueStep(step.StepName, step.StepFn)
@@ -937,6 +988,14 @@ func (d *driver) createNetwork(ctx context.Context, config *networkConfiguration
 		network.firewallerNetwork = n
 		return nil
 	})
+
+	// This must happen after br_netfilter is enabled and the network's firewall
+	// rules are in place, because it may clear isolation on bridge ports.
+	if enableBrNfCallIptables && bridgeAlreadyExists {
+		bridgeSetup.queueStep("restoreBrNetfilterPorts", func(c *networkConfiguration, i *bridgeInterface) error {
+			return restoreBrNetfilterPorts(c, i, !d.config.EnableProxy)
+		})
+	}
 
 	// Apply the prepared list of steps, and abort at the first error.
 	bridgeSetup.queueStep("setupDeviceUp", setupDeviceUp)
@@ -1207,11 +1266,21 @@ func (d *driver) CreateEndpoint(ctx context.Context, nid, eid string, ifInfo dri
 		return fmt.Errorf("adding interface %s to bridge %s failed: %v", hostIfName, config.BridgeName, err)
 	}
 
-	if !d.config.EnableProxy {
+	// Without the userland proxy, br_netfilter DNATs packets from a container to
+	// its own published port, and bridges them back out of the bridge port they
+	// arrived on. That needs hairpin mode. When traffic between containers is
+	// routed via the host instead, those packets are sent to the container from
+	// the bridge device, so hairpin mode isn't needed (and it would reflect the
+	// container's own broadcast and multicast packets back to it).
+	if useBrNf, _, _ := n.brNetfilterMode(); !d.config.EnableProxy && useBrNf {
 		err = setHairpinMode(d.nlh, host, true)
 		if err != nil {
 			return err
 		}
+	}
+
+	if err = n.setupEndpointNoBrNetfilter(d.nlh, host, ifInfo); err != nil {
+		return err
 	}
 
 	// Store the sandbox side pipe interface parameters

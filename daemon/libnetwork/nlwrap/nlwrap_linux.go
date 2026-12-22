@@ -221,6 +221,15 @@ func LinkList() (links []netlink.Link, err error) {
 	return links, discardErrDumpInterrupted(err)
 }
 
+// LinkGetProtinfo calls nlh.Handle.LinkGetProtinfo, retrying if necessary.
+func (nlh Handle) LinkGetProtinfo(link netlink.Link) (pi netlink.Protinfo, err error) {
+	retryOnIntr(func() error {
+		pi, err = nlh.Handle.LinkGetProtinfo(link) //nolint:forbidigo
+		return err
+	})
+	return pi, discardErrDumpInterrupted(err)
+}
+
 // LinkSubscribeWithOptions calls netlink.LinkSubscribeWithOptions, retrying if
 // necessary. Close the done channel when done (rather than just sending on it),
 // so that goroutines started by the netlink package are all stopped.
