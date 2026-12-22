@@ -161,7 +161,8 @@ func newRing(maxBytes int64) *messageRing {
 }
 
 // Enqueue adds a message to the buffer queue
-// If the message is too big for the buffer it drops the new message.
+// If the message is too big for the buffer it drops the new message and
+// increments the logsDroppedCount metric.
 // If there are no messages in the queue and the message is still too big, it adds the message anyway.
 func (r *messageRing) Enqueue(m *Message) error {
 	mSize := int64(len(m.Line))
@@ -173,6 +174,7 @@ func (r *messageRing) Enqueue(m *Message) error {
 	}
 	if mSize+r.sizeBytes > r.maxBytes && len(r.queue) > 0 {
 		r.wait.Signal()
+		logsDroppedCount.Inc(1)
 		return nil
 	}
 
