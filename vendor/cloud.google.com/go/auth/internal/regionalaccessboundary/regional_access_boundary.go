@@ -242,7 +242,7 @@ func (p *DataProvider) Token(ctx context.Context) (*auth.Token, error) {
 	newToken := *token
 	newToken.Metadata = maps.Clone(token.Metadata)
 	if newToken.Metadata == nil {
-		newToken.Metadata = make(map[string]interface{})
+		newToken.Metadata = make(map[string]any)
 	}
 	newToken.Metadata[ProviderKey] = p
 
@@ -371,10 +371,7 @@ func (p *DataProvider) handleFetchFailure(ctx context.Context) {
 	p.cooldownExpiry = time.Now().Add(jitter)
 
 	// Exponential backoff for the NEXT attempt, up to cacheTTL max (6 hours)
-	nextCooldown := p.cooldownDuration * 2
-	if nextCooldown > cacheTTL {
-		nextCooldown = cacheTTL
-	}
+	nextCooldown := min(p.cooldownDuration*2, cacheTTL)
 	p.cooldownDuration = nextCooldown
 }
 

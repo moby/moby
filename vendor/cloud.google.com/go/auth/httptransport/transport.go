@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -170,13 +171,9 @@ func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	rt := t.base
 	newReq := *req
 	newReq.Header = make(http.Header)
-	for k, vv := range req.Header {
-		newReq.Header[k] = vv
-	}
+	maps.Copy(newReq.Header, req.Header)
 
-	for k, v := range t.headers {
-		newReq.Header[k] = v
-	}
+	maps.Copy(newReq.Header, t.headers)
 
 	return rt.RoundTrip(&newReq)
 }

@@ -121,6 +121,10 @@ func shouldUseS2A(clientCertSource cert.Provider, opts *Options) bool {
 	if opts.DefaultMTLSEndpoint == "" || opts.Endpoint != "" {
 		return false
 	}
+	// If non-GDU universe lacks a templated mTLS endpoint, skip S2A.
+	if !opts.isUniverseDomainGDU() && !opts.supportsNonGDUMTLS() {
+		return false
+	}
 	// If custom HTTP client is provided, skip S2A.
 	if opts.Client != nil {
 		return false

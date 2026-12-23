@@ -120,7 +120,7 @@ type LogMetric struct {
 	// filter](https://cloud.google.com/logging/docs/view/advanced_filters) which
 	// is used to match log entries. Example:
 	//
-	//	"resource.type=gae_app AND severity>=ERROR"
+	//     "resource.type=gae_app AND severity>=ERROR"
 	//
 	// The maximum length of the filter is 20000 characters.
 	Filter string `protobuf:"bytes,3,opt,name=filter,proto3" json:"filter,omitempty"`
@@ -130,7 +130,7 @@ type LogMetric struct {
 	//
 	// For example:
 	//
-	//	`projects/my-project/locations/global/buckets/my-bucket`
+	//   `projects/my-project/locations/global/buckets/my-bucket`
 	//
 	// If empty, then the Log Metric is considered a non-Bucket Log Metric.
 	BucketName string `protobuf:"bytes,13,opt,name=bucket_name,json=bucketName,proto3" json:"bucket_name,omitempty"`
@@ -164,14 +164,14 @@ type LogMetric struct {
 	// Two functions are supported for value extraction: `EXTRACT(field)` or
 	// `REGEXP_EXTRACT(field, regex)`. The arguments are:
 	//
-	//  1. field: The name of the log entry field from which the value is to be
-	//     extracted.
-	//  2. regex: A regular expression using the Google RE2 syntax
-	//     (https://github.com/google/re2/wiki/Syntax) with a single capture
-	//     group to extract data from the specified log entry field. The value
-	//     of the field is converted to a string before applying the regex.
-	//     It is an error to specify a regex that does not include exactly one
-	//     capture group.
+	//   1. field: The name of the log entry field from which the value is to be
+	//      extracted.
+	//   2. regex: A regular expression using the Google RE2 syntax
+	//      (https://github.com/google/re2/wiki/Syntax) with a single capture
+	//      group to extract data from the specified log entry field. The value
+	//      of the field is converted to a string before applying the regex.
+	//      It is an error to specify a regex that does not include exactly one
+	//      capture group.
 	//
 	// The result of the extraction must be convertible to a double type, as the
 	// distribution always records double values. If either the extraction or
@@ -336,7 +336,7 @@ type ListLogMetricsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The name of the project containing the metrics:
 	//
-	//	"projects/[PROJECT_ID]"
+	//     "projects/[PROJECT_ID]"
 	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
 	// Optional. If present, then retrieve the next batch of results from the
 	// preceding call to this method. `pageToken` must be the value of
@@ -464,7 +464,7 @@ type GetLogMetricRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The resource name of the desired metric:
 	//
-	//	"projects/[PROJECT_ID]/metrics/[METRIC_ID]"
+	//     "projects/[PROJECT_ID]/metrics/[METRIC_ID]"
 	MetricName    string `protobuf:"bytes,1,opt,name=metric_name,json=metricName,proto3" json:"metric_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -512,7 +512,7 @@ type CreateLogMetricRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The resource name of the project in which to create the metric:
 	//
-	//	"projects/[PROJECT_ID]"
+	//     "projects/[PROJECT_ID]"
 	//
 	// The new metric must be provided in the request.
 	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
@@ -572,7 +572,7 @@ type UpdateLogMetricRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The resource name of the metric to update:
 	//
-	//	"projects/[PROJECT_ID]/metrics/[METRIC_ID]"
+	//     "projects/[PROJECT_ID]/metrics/[METRIC_ID]"
 	//
 	// The updated metric must be provided in the request and it's
 	// `name` field must be the same as `[METRIC_ID]` If the metric
@@ -633,7 +633,7 @@ type DeleteLogMetricRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The resource name of the metric to delete:
 	//
-	//	"projects/[PROJECT_ID]/metrics/[METRIC_ID]"
+	//     "projects/[PROJECT_ID]/metrics/[METRIC_ID]"
 	MetricName    string `protobuf:"bytes,1,opt,name=metric_name,json=metricName,proto3" json:"metric_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -27,6 +28,9 @@ type Config struct {
 	// account must be granted roles/iam.serviceAccountTokenCreator on the next
 	// service account in the chain. Optional.
 	Delegates []string
+	// UniverseDomain is the default service domain for a given Cloud universe.
+	// Defaults to "googleapis.com" if empty. Optional.
+	UniverseDomain string
 }
 
 // TokenSource returns an impersonated TokenSource configured with the provided
@@ -35,13 +39,17 @@ func TokenSource(ctx context.Context, ts oauth2.TokenSource, config *Config) (oa
 	if len(config.Scopes) == 0 {
 		return nil, fmt.Errorf("impersonate: scopes must be provided")
 	}
+	if ctx == nil {
+		return nil, errors.New("impersonate: nil context")
+	}
 	its := impersonatedTokenSource{
 		ctx:  ctx,
 		ts:   ts,
 		name: formatIAMServiceAccountName(config.Target),
 		// Default to the longest acceptable value of one hour as the token will
 		// be refreshed automatically.
-		lifetime: "3600s",
+		lifetime:       "3600s",
+		universeDomain: config.UniverseDomain,
 	}
 
 	its.delegates = make([]string, len(config.Delegates))
@@ -73,15 +81,37 @@ type impersonatedTokenSource struct {
 	ctx context.Context
 	ts  oauth2.TokenSource
 
-	name      string
-	lifetime  string
-	scopes    []string
-	delegates []string
+	name           string
+	lifetime       string
+	scopes         []string
+	delegates      []string
+	universeDomain string
+}
+
+func (i impersonatedTokenSource) getUniverseDomain() string {
+	if i.universeDomain == "" {
+		return "googleapis.com"
+	}
+	return i.universeDomain
+}
+
+func disableRedirects(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
+}
+
+func (i impersonatedTokenSource) httpClient() *http.Client {
+	ctx := i.ctx
+	if hc, ok := ctx.Value(oauth2.HTTPClient).(*http.Client); !ok || hc == nil {
+		ctx = context.WithValue(ctx, oauth2.HTTPClient, &http.Client{
+			CheckRedirect: disableRedirects,
+		})
+	}
+	return oauth2.NewClient(ctx, i.ts)
 }
 
 // Token returns an impersonated Token.
 func (i impersonatedTokenSource) Token() (*oauth2.Token, error) {
-	hc := oauth2.NewClient(i.ctx, i.ts)
+	hc := i.httpClient()
 	reqBody := generateAccessTokenReq{
 		Delegates: i.delegates,
 		Lifetime:  i.lifetime,
@@ -91,7 +121,7 @@ func (i impersonatedTokenSource) Token() (*oauth2.Token, error) {
 	if err != nil {
 		return nil, fmt.Errorf("impersonate: unable to marshal request: %v", err)
 	}
-	url := fmt.Sprintf("https://iamcredentials.googleapis.com/v1/%s:generateAccessToken", i.name)
+	url := fmt.Sprintf("https://iamcredentials.%s/v1/%s:generateAccessToken", i.getUniverseDomain(), i.name)
 	req, err := http.NewRequest("POST", url, bytes.NewReader(b))
 	if err != nil {
 		return nil, fmt.Errorf("impersonate: unable to create request: %v", err)

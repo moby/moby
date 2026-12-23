@@ -81,8 +81,8 @@ type Bundler struct {
 	// The default is 1.
 	HandlerLimit int
 
-	handler       func(interface{}) // called to handle a bundle
-	itemSliceZero reflect.Value     // nil (zero value) for slice of items
+	handler       func(any)     // called to handle a bundle
+	itemSliceZero reflect.Value // nil (zero value) for slice of items
 
 	mu           sync.Mutex          // guards access to fields below
 	flushTimer   *time.Timer         // implements DelayThreshold
@@ -124,7 +124,7 @@ type bundle struct {
 
 // add appends item to this bundle and increments the total size. It requires
 // that b.mu is locked.
-func (bu *bundle) add(item interface{}, size int) {
+func (bu *bundle) add(item any, size int) {
 	bu.items = reflect.Append(bu.items, reflect.ValueOf(item))
 	bu.size += size
 }
@@ -140,7 +140,7 @@ func (bu *bundle) add(item interface{}, size int) {
 //
 // Configure the Bundler by setting its thresholds and limits before calling
 // any of its methods.
-func NewBundler(itemExample interface{}, handler func(interface{})) *Bundler {
+func NewBundler(itemExample any, handler func(any)) *Bundler {
 	b := &Bundler{
 		DelayThreshold:       DefaultDelayThreshold,
 		BundleCountThreshold: DefaultBundleCountThreshold,
@@ -225,7 +225,7 @@ func (b *Bundler) canFit(bu *bundle, size int) bool {
 // memory, Add returns ErrOverflow.
 //
 // Add never blocks.
-func (b *Bundler) Add(item interface{}, size int) error {
+func (b *Bundler) Add(item any, size int) error {
 	if err := b.setMode(add); err != nil {
 		return err
 	}
@@ -253,7 +253,7 @@ func (b *Bundler) Add(item interface{}, size int) error {
 // and nil-ness (see inline comments). It marks curBundle for handling (by
 // appending it to the queue) if any of the thresholds or limits are exceeded.
 // curBundle is lazily initialized. It requires that b.mu is locked.
-func (b *Bundler) add(item interface{}, size int) error {
+func (b *Bundler) add(item any, size int) error {
 	// If we don't have a curBundle, see if we can add to the queue tail.
 	if b.tail != nil && b.curBundle == nil && b.canFit(b.tail, size) {
 		b.tail.add(item, size)
@@ -350,7 +350,7 @@ func (b *Bundler) postHandle(bu *bundle) *bundle {
 // AddWait blocks until space is available or ctx is done.
 //
 // Calls to Add and AddWait should not be mixed on the same Bundler.
-func (b *Bundler) AddWait(ctx context.Context, item interface{}, size int) error {
+func (b *Bundler) AddWait(ctx context.Context, item any, size int) error {
 	if err := b.setMode(addWait); err != nil {
 		return err
 	}

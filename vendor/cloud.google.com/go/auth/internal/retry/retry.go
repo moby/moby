@@ -36,10 +36,7 @@ type defaultBackoff struct {
 
 func (b *defaultBackoff) Pause() time.Duration {
 	d := time.Duration(1 + rand.Int63n(int64(b.cur)))
-	b.cur = time.Duration(float64(b.cur) * b.mul)
-	if b.cur > b.max {
-		b.cur = b.max
-	}
+	b.cur = min(time.Duration(float64(b.cur)*b.mul), b.max)
 	return d
 }
 

@@ -343,7 +343,7 @@ func fetchToken(ctx context.Context, o *Options3LO, v url.Values) (*Token, strin
 		token = &Token{
 			Value:    vals.Get("access_token"),
 			Type:     vals.Get("token_type"),
-			Metadata: make(map[string]interface{}, len(vals)),
+			Metadata: make(map[string]any, len(vals)),
 		}
 		for k, v := range vals {
 			token.Metadata[k] = v
@@ -369,7 +369,7 @@ func fetchToken(ctx context.Context, o *Options3LO, v url.Values) (*Token, strin
 			Value:    tj.AccessToken,
 			Type:     tj.TokenType,
 			Expiry:   tj.expiry(),
-			Metadata: make(map[string]interface{}),
+			Metadata: make(map[string]any),
 		}
 		json.Unmarshal(body, &token.Metadata) // optional field, skip err check
 		refreshToken = tj.RefreshToken

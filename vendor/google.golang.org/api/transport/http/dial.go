@@ -11,6 +11,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"maps"
 	"net"
 	"net/http"
 	"time"
@@ -30,7 +31,8 @@ import (
 
 // NewClient returns an HTTP client for use communicating with a Google cloud
 // service, configured with the given ClientOptions. It also returns the endpoint
-// for the service as specified in the options.
+// for the service as specified in the options. HTTP redirects are disabled by
+// default unless a custom client is provided via [option.WithHTTPClient].
 func NewClient(ctx context.Context, opts ...option.ClientOption) (*http.Client, string, error) {
 	settings, err := newSettings(opts)
 	if err != nil {
@@ -56,7 +58,10 @@ func NewClient(ctx context.Context, opts ...option.ClientOption) (*http.Client, 
 	if err != nil {
 		return nil, "", err
 	}
-	return &http.Client{Transport: trans}, endpoint, nil
+	return &http.Client{
+		Transport:     trans,
+		CheckRedirect: internal.DisableRedirects,
+	}, endpoint, nil
 }
 
 // newClientNewAuth is an adapter to call new auth library.
@@ -108,8 +113,15 @@ func newClientNewAuth(ctx context.Context, base http.RoundTripper, ds *internal.
 	if ds.UserAgent != "" {
 		headers.Set("User-Agent", ds.UserAgent)
 	}
-	credsJSON, _ := ds.GetAuthCredentialsJSON()
-	credsFile, _ := ds.GetAuthCredentialsFile()
+	var credsFile string
+	var credsJSON []byte
+	if creds == nil && !ds.NoAuth && ds.APIKey == "" {
+		var err error
+		credsFile, credsJSON, err = ds.GetAuthCredentialsWithTypeCheck()
+		if err != nil {
+			return nil, err
+		}
+	}
 	client, err := httptransport.NewClient(&httptransport.Options{
 		DisableTelemetry:      ds.TelemetryDisabled,
 		DisableAuthentication: ds.NoAuth,
@@ -120,11 +132,12 @@ func newClientNewAuth(ctx context.Context, base http.RoundTripper, ds *internal.
 		ClientCertProvider:    ds.ClientCertSource,
 		BaseRoundTripper:      base,
 		DetectOpts: &credentials.DetectOptions{
-			Scopes:          ds.Scopes,
-			Audience:        aud,
-			CredentialsFile: credsFile,
-			CredentialsJSON: credsJSON,
-			Logger:          ds.Logger,
+			Scopes:           ds.Scopes,
+			Audience:         aud,
+			CredentialsFile:  credsFile,
+			CredentialsJSON:  credsJSON,
+			UseSelfSignedJWT: !ds.IsUniverseDomainGDU(),
+			Logger:           ds.Logger,
 		},
 		InternalOptions: &httptransport.InternalOptions{
 			EnableJWTWithScope:      ds.EnableJwtWithScope,
@@ -140,6 +153,9 @@ func newClientNewAuth(ctx context.Context, base http.RoundTripper, ds *internal.
 	})
 	if err != nil {
 		return nil, err
+	}
+	if client.CheckRedirect == nil {
+		client.CheckRedirect = internal.DisableRedirects
 	}
 	return client, nil
 }
@@ -228,9 +244,7 @@ func (t *parameterTransport) RoundTrip(req *http.Request) (*http.Response, error
 	}
 	newReq := *req
 	newReq.Header = make(http.Header)
-	for k, vv := range req.Header {
-		newReq.Header[k] = vv
-	}
+	maps.Copy(newReq.Header, req.Header)
 	if t.userAgent != "" {
 		// TODO(cbro): append to existing User-Agent header?
 		newReq.Header.Set("User-Agent", t.userAgent)

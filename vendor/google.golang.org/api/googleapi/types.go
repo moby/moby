@@ -108,7 +108,7 @@ func (q *Float64s) UnmarshalJSON(raw []byte) error {
 func quotedList(n int, fn func(dst []byte, i int) []byte) ([]byte, error) {
 	dst := make([]byte, 0, 2+n*10) // somewhat arbitrary
 	dst = append(dst, '[')
-	for i := 0; i < n; i++ {
+	for i := range n {
 		if i > 0 {
 			dst = append(dst, ',')
 		}
@@ -175,28 +175,42 @@ func (m *RawMessage) UnmarshalJSON(data []byte) error {
 
 // Bool is a helper routine that allocates a new bool value
 // to store v and returns a pointer to it.
-func Bool(v bool) *bool { return &v }
+//
+//go:fix inline
+func Bool(v bool) *bool { return new(v) }
 
 // Int32 is a helper routine that allocates a new int32 value
 // to store v and returns a pointer to it.
-func Int32(v int32) *int32 { return &v }
+//
+//go:fix inline
+func Int32(v int32) *int32 { return new(v) }
 
 // Int64 is a helper routine that allocates a new int64 value
 // to store v and returns a pointer to it.
-func Int64(v int64) *int64 { return &v }
+//
+//go:fix inline
+func Int64(v int64) *int64 { return new(v) }
 
 // Float64 is a helper routine that allocates a new float64 value
 // to store v and returns a pointer to it.
-func Float64(v float64) *float64 { return &v }
+//
+//go:fix inline
+func Float64(v float64) *float64 { return new(v) }
 
 // Uint32 is a helper routine that allocates a new uint32 value
 // to store v and returns a pointer to it.
-func Uint32(v uint32) *uint32 { return &v }
+//
+//go:fix inline
+func Uint32(v uint32) *uint32 { return new(v) }
 
 // Uint64 is a helper routine that allocates a new uint64 value
 // to store v and returns a pointer to it.
-func Uint64(v uint64) *uint64 { return &v }
+//
+//go:fix inline
+func Uint64(v uint64) *uint64 { return new(v) }
 
 // String is a helper routine that allocates a new string value
 // to store v and returns a pointer to it.
-func String(v string) *string { return &v }
+//
+//go:fix inline
+func String(v string) *string { return new(v) }

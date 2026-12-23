@@ -67,7 +67,7 @@ func (sp *urlSubjectProvider) subjectToken(ctx context.Context) (string, error) 
 	}
 	switch sp.Format.Type {
 	case "json":
-		jsonData := make(map[string]interface{})
+		jsonData := make(map[string]any)
 		err = json.Unmarshal(body, &jsonData)
 		if err != nil {
 			return "", fmt.Errorf("credentials: failed to unmarshal subject token file: %w", err)

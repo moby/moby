@@ -967,7 +967,11 @@ func NewConfigClient(ctx context.Context, opts ...option.ClientOption) (*ConfigC
 
 	client.internalClient = c
 
-	client.LROClient, err = lroauto.NewOperationsClient(ctx, gtransport.WithConnPool(connPool))
+	lroOpts := []option.ClientOption{
+		gtransport.WithConnPool(connPool),
+		option.WithLogger(c.logger),
+	}
+	client.LROClient, err = lroauto.NewOperationsClient(ctx, lroOpts...)
 	if err != nil {
 		// This error "should not happen", since we are just reusing old connection pool
 		// and never actually need to dial.
@@ -1048,11 +1052,11 @@ func NewConfigRESTClient(ctx context.Context, opts ...option.ClientOption) (*Con
 		return nil, err
 	}
 
-	callOpts := defaultConfigRESTCallOptions()
+	client := ConfigClient{CallOptions: defaultConfigRESTCallOptions()}
 	c := &configRESTClient{
 		endpoint:    endpoint,
 		httpClient:  httpClient,
-		CallOptions: &callOpts,
+		CallOptions: &client.CallOptions,
 		logger:      internaloption.GetLogger(opts),
 	}
 	c.setGoogleClientInfo()
@@ -1069,41 +1073,41 @@ func NewConfigRESTClient(ctx context.Context, opts ...option.ClientOption) (*Con
 			}),
 		)
 
-		callOpts.ListBuckets = append(callOpts.ListBuckets, gax.WithClientMetrics(metrics))
-		callOpts.GetBucket = append(callOpts.GetBucket, gax.WithClientMetrics(metrics))
-		callOpts.CreateBucketAsync = append(callOpts.CreateBucketAsync, gax.WithClientMetrics(metrics))
-		callOpts.UpdateBucketAsync = append(callOpts.UpdateBucketAsync, gax.WithClientMetrics(metrics))
-		callOpts.CreateBucket = append(callOpts.CreateBucket, gax.WithClientMetrics(metrics))
-		callOpts.UpdateBucket = append(callOpts.UpdateBucket, gax.WithClientMetrics(metrics))
-		callOpts.DeleteBucket = append(callOpts.DeleteBucket, gax.WithClientMetrics(metrics))
-		callOpts.UndeleteBucket = append(callOpts.UndeleteBucket, gax.WithClientMetrics(metrics))
-		callOpts.ListViews = append(callOpts.ListViews, gax.WithClientMetrics(metrics))
-		callOpts.GetView = append(callOpts.GetView, gax.WithClientMetrics(metrics))
-		callOpts.CreateView = append(callOpts.CreateView, gax.WithClientMetrics(metrics))
-		callOpts.UpdateView = append(callOpts.UpdateView, gax.WithClientMetrics(metrics))
-		callOpts.DeleteView = append(callOpts.DeleteView, gax.WithClientMetrics(metrics))
-		callOpts.ListSinks = append(callOpts.ListSinks, gax.WithClientMetrics(metrics))
-		callOpts.GetSink = append(callOpts.GetSink, gax.WithClientMetrics(metrics))
-		callOpts.CreateSink = append(callOpts.CreateSink, gax.WithClientMetrics(metrics))
-		callOpts.UpdateSink = append(callOpts.UpdateSink, gax.WithClientMetrics(metrics))
-		callOpts.DeleteSink = append(callOpts.DeleteSink, gax.WithClientMetrics(metrics))
-		callOpts.CreateLink = append(callOpts.CreateLink, gax.WithClientMetrics(metrics))
-		callOpts.DeleteLink = append(callOpts.DeleteLink, gax.WithClientMetrics(metrics))
-		callOpts.ListLinks = append(callOpts.ListLinks, gax.WithClientMetrics(metrics))
-		callOpts.GetLink = append(callOpts.GetLink, gax.WithClientMetrics(metrics))
-		callOpts.ListExclusions = append(callOpts.ListExclusions, gax.WithClientMetrics(metrics))
-		callOpts.GetExclusion = append(callOpts.GetExclusion, gax.WithClientMetrics(metrics))
-		callOpts.CreateExclusion = append(callOpts.CreateExclusion, gax.WithClientMetrics(metrics))
-		callOpts.UpdateExclusion = append(callOpts.UpdateExclusion, gax.WithClientMetrics(metrics))
-		callOpts.DeleteExclusion = append(callOpts.DeleteExclusion, gax.WithClientMetrics(metrics))
-		callOpts.GetCmekSettings = append(callOpts.GetCmekSettings, gax.WithClientMetrics(metrics))
-		callOpts.UpdateCmekSettings = append(callOpts.UpdateCmekSettings, gax.WithClientMetrics(metrics))
-		callOpts.GetSettings = append(callOpts.GetSettings, gax.WithClientMetrics(metrics))
-		callOpts.UpdateSettings = append(callOpts.UpdateSettings, gax.WithClientMetrics(metrics))
-		callOpts.CopyLogEntries = append(callOpts.CopyLogEntries, gax.WithClientMetrics(metrics))
-		callOpts.CancelOperation = append(callOpts.CancelOperation, gax.WithClientMetrics(metrics))
-		callOpts.GetOperation = append(callOpts.GetOperation, gax.WithClientMetrics(metrics))
-		callOpts.ListOperations = append(callOpts.ListOperations, gax.WithClientMetrics(metrics))
+		client.CallOptions.ListBuckets = append(client.CallOptions.ListBuckets, gax.WithClientMetrics(metrics))
+		client.CallOptions.GetBucket = append(client.CallOptions.GetBucket, gax.WithClientMetrics(metrics))
+		client.CallOptions.CreateBucketAsync = append(client.CallOptions.CreateBucketAsync, gax.WithClientMetrics(metrics))
+		client.CallOptions.UpdateBucketAsync = append(client.CallOptions.UpdateBucketAsync, gax.WithClientMetrics(metrics))
+		client.CallOptions.CreateBucket = append(client.CallOptions.CreateBucket, gax.WithClientMetrics(metrics))
+		client.CallOptions.UpdateBucket = append(client.CallOptions.UpdateBucket, gax.WithClientMetrics(metrics))
+		client.CallOptions.DeleteBucket = append(client.CallOptions.DeleteBucket, gax.WithClientMetrics(metrics))
+		client.CallOptions.UndeleteBucket = append(client.CallOptions.UndeleteBucket, gax.WithClientMetrics(metrics))
+		client.CallOptions.ListViews = append(client.CallOptions.ListViews, gax.WithClientMetrics(metrics))
+		client.CallOptions.GetView = append(client.CallOptions.GetView, gax.WithClientMetrics(metrics))
+		client.CallOptions.CreateView = append(client.CallOptions.CreateView, gax.WithClientMetrics(metrics))
+		client.CallOptions.UpdateView = append(client.CallOptions.UpdateView, gax.WithClientMetrics(metrics))
+		client.CallOptions.DeleteView = append(client.CallOptions.DeleteView, gax.WithClientMetrics(metrics))
+		client.CallOptions.ListSinks = append(client.CallOptions.ListSinks, gax.WithClientMetrics(metrics))
+		client.CallOptions.GetSink = append(client.CallOptions.GetSink, gax.WithClientMetrics(metrics))
+		client.CallOptions.CreateSink = append(client.CallOptions.CreateSink, gax.WithClientMetrics(metrics))
+		client.CallOptions.UpdateSink = append(client.CallOptions.UpdateSink, gax.WithClientMetrics(metrics))
+		client.CallOptions.DeleteSink = append(client.CallOptions.DeleteSink, gax.WithClientMetrics(metrics))
+		client.CallOptions.CreateLink = append(client.CallOptions.CreateLink, gax.WithClientMetrics(metrics))
+		client.CallOptions.DeleteLink = append(client.CallOptions.DeleteLink, gax.WithClientMetrics(metrics))
+		client.CallOptions.ListLinks = append(client.CallOptions.ListLinks, gax.WithClientMetrics(metrics))
+		client.CallOptions.GetLink = append(client.CallOptions.GetLink, gax.WithClientMetrics(metrics))
+		client.CallOptions.ListExclusions = append(client.CallOptions.ListExclusions, gax.WithClientMetrics(metrics))
+		client.CallOptions.GetExclusion = append(client.CallOptions.GetExclusion, gax.WithClientMetrics(metrics))
+		client.CallOptions.CreateExclusion = append(client.CallOptions.CreateExclusion, gax.WithClientMetrics(metrics))
+		client.CallOptions.UpdateExclusion = append(client.CallOptions.UpdateExclusion, gax.WithClientMetrics(metrics))
+		client.CallOptions.DeleteExclusion = append(client.CallOptions.DeleteExclusion, gax.WithClientMetrics(metrics))
+		client.CallOptions.GetCmekSettings = append(client.CallOptions.GetCmekSettings, gax.WithClientMetrics(metrics))
+		client.CallOptions.UpdateCmekSettings = append(client.CallOptions.UpdateCmekSettings, gax.WithClientMetrics(metrics))
+		client.CallOptions.GetSettings = append(client.CallOptions.GetSettings, gax.WithClientMetrics(metrics))
+		client.CallOptions.UpdateSettings = append(client.CallOptions.UpdateSettings, gax.WithClientMetrics(metrics))
+		client.CallOptions.CopyLogEntries = append(client.CallOptions.CopyLogEntries, gax.WithClientMetrics(metrics))
+		client.CallOptions.CancelOperation = append(client.CallOptions.CancelOperation, gax.WithClientMetrics(metrics))
+		client.CallOptions.GetOperation = append(client.CallOptions.GetOperation, gax.WithClientMetrics(metrics))
+		client.CallOptions.ListOperations = append(client.CallOptions.ListOperations, gax.WithClientMetrics(metrics))
 	}
 	if gax.IsFeatureEnabled("TRACING") {
 		tracing := gax.NewClientTracing(
@@ -1116,41 +1120,41 @@ func NewConfigRESTClient(ctx context.Context, opts ...option.ClientOption) (*Con
 			}),
 		)
 
-		callOpts.ListBuckets = append(callOpts.ListBuckets, gax.WithClientTracing(tracing))
-		callOpts.GetBucket = append(callOpts.GetBucket, gax.WithClientTracing(tracing))
-		callOpts.CreateBucketAsync = append(callOpts.CreateBucketAsync, gax.WithClientTracing(tracing))
-		callOpts.UpdateBucketAsync = append(callOpts.UpdateBucketAsync, gax.WithClientTracing(tracing))
-		callOpts.CreateBucket = append(callOpts.CreateBucket, gax.WithClientTracing(tracing))
-		callOpts.UpdateBucket = append(callOpts.UpdateBucket, gax.WithClientTracing(tracing))
-		callOpts.DeleteBucket = append(callOpts.DeleteBucket, gax.WithClientTracing(tracing))
-		callOpts.UndeleteBucket = append(callOpts.UndeleteBucket, gax.WithClientTracing(tracing))
-		callOpts.ListViews = append(callOpts.ListViews, gax.WithClientTracing(tracing))
-		callOpts.GetView = append(callOpts.GetView, gax.WithClientTracing(tracing))
-		callOpts.CreateView = append(callOpts.CreateView, gax.WithClientTracing(tracing))
-		callOpts.UpdateView = append(callOpts.UpdateView, gax.WithClientTracing(tracing))
-		callOpts.DeleteView = append(callOpts.DeleteView, gax.WithClientTracing(tracing))
-		callOpts.ListSinks = append(callOpts.ListSinks, gax.WithClientTracing(tracing))
-		callOpts.GetSink = append(callOpts.GetSink, gax.WithClientTracing(tracing))
-		callOpts.CreateSink = append(callOpts.CreateSink, gax.WithClientTracing(tracing))
-		callOpts.UpdateSink = append(callOpts.UpdateSink, gax.WithClientTracing(tracing))
-		callOpts.DeleteSink = append(callOpts.DeleteSink, gax.WithClientTracing(tracing))
-		callOpts.CreateLink = append(callOpts.CreateLink, gax.WithClientTracing(tracing))
-		callOpts.DeleteLink = append(callOpts.DeleteLink, gax.WithClientTracing(tracing))
-		callOpts.ListLinks = append(callOpts.ListLinks, gax.WithClientTracing(tracing))
-		callOpts.GetLink = append(callOpts.GetLink, gax.WithClientTracing(tracing))
-		callOpts.ListExclusions = append(callOpts.ListExclusions, gax.WithClientTracing(tracing))
-		callOpts.GetExclusion = append(callOpts.GetExclusion, gax.WithClientTracing(tracing))
-		callOpts.CreateExclusion = append(callOpts.CreateExclusion, gax.WithClientTracing(tracing))
-		callOpts.UpdateExclusion = append(callOpts.UpdateExclusion, gax.WithClientTracing(tracing))
-		callOpts.DeleteExclusion = append(callOpts.DeleteExclusion, gax.WithClientTracing(tracing))
-		callOpts.GetCmekSettings = append(callOpts.GetCmekSettings, gax.WithClientTracing(tracing))
-		callOpts.UpdateCmekSettings = append(callOpts.UpdateCmekSettings, gax.WithClientTracing(tracing))
-		callOpts.GetSettings = append(callOpts.GetSettings, gax.WithClientTracing(tracing))
-		callOpts.UpdateSettings = append(callOpts.UpdateSettings, gax.WithClientTracing(tracing))
-		callOpts.CopyLogEntries = append(callOpts.CopyLogEntries, gax.WithClientTracing(tracing))
-		callOpts.CancelOperation = append(callOpts.CancelOperation, gax.WithClientTracing(tracing))
-		callOpts.GetOperation = append(callOpts.GetOperation, gax.WithClientTracing(tracing))
-		callOpts.ListOperations = append(callOpts.ListOperations, gax.WithClientTracing(tracing))
+		client.CallOptions.ListBuckets = append(client.CallOptions.ListBuckets, gax.WithClientTracing(tracing))
+		client.CallOptions.GetBucket = append(client.CallOptions.GetBucket, gax.WithClientTracing(tracing))
+		client.CallOptions.CreateBucketAsync = append(client.CallOptions.CreateBucketAsync, gax.WithClientTracing(tracing))
+		client.CallOptions.UpdateBucketAsync = append(client.CallOptions.UpdateBucketAsync, gax.WithClientTracing(tracing))
+		client.CallOptions.CreateBucket = append(client.CallOptions.CreateBucket, gax.WithClientTracing(tracing))
+		client.CallOptions.UpdateBucket = append(client.CallOptions.UpdateBucket, gax.WithClientTracing(tracing))
+		client.CallOptions.DeleteBucket = append(client.CallOptions.DeleteBucket, gax.WithClientTracing(tracing))
+		client.CallOptions.UndeleteBucket = append(client.CallOptions.UndeleteBucket, gax.WithClientTracing(tracing))
+		client.CallOptions.ListViews = append(client.CallOptions.ListViews, gax.WithClientTracing(tracing))
+		client.CallOptions.GetView = append(client.CallOptions.GetView, gax.WithClientTracing(tracing))
+		client.CallOptions.CreateView = append(client.CallOptions.CreateView, gax.WithClientTracing(tracing))
+		client.CallOptions.UpdateView = append(client.CallOptions.UpdateView, gax.WithClientTracing(tracing))
+		client.CallOptions.DeleteView = append(client.CallOptions.DeleteView, gax.WithClientTracing(tracing))
+		client.CallOptions.ListSinks = append(client.CallOptions.ListSinks, gax.WithClientTracing(tracing))
+		client.CallOptions.GetSink = append(client.CallOptions.GetSink, gax.WithClientTracing(tracing))
+		client.CallOptions.CreateSink = append(client.CallOptions.CreateSink, gax.WithClientTracing(tracing))
+		client.CallOptions.UpdateSink = append(client.CallOptions.UpdateSink, gax.WithClientTracing(tracing))
+		client.CallOptions.DeleteSink = append(client.CallOptions.DeleteSink, gax.WithClientTracing(tracing))
+		client.CallOptions.CreateLink = append(client.CallOptions.CreateLink, gax.WithClientTracing(tracing))
+		client.CallOptions.DeleteLink = append(client.CallOptions.DeleteLink, gax.WithClientTracing(tracing))
+		client.CallOptions.ListLinks = append(client.CallOptions.ListLinks, gax.WithClientTracing(tracing))
+		client.CallOptions.GetLink = append(client.CallOptions.GetLink, gax.WithClientTracing(tracing))
+		client.CallOptions.ListExclusions = append(client.CallOptions.ListExclusions, gax.WithClientTracing(tracing))
+		client.CallOptions.GetExclusion = append(client.CallOptions.GetExclusion, gax.WithClientTracing(tracing))
+		client.CallOptions.CreateExclusion = append(client.CallOptions.CreateExclusion, gax.WithClientTracing(tracing))
+		client.CallOptions.UpdateExclusion = append(client.CallOptions.UpdateExclusion, gax.WithClientTracing(tracing))
+		client.CallOptions.DeleteExclusion = append(client.CallOptions.DeleteExclusion, gax.WithClientTracing(tracing))
+		client.CallOptions.GetCmekSettings = append(client.CallOptions.GetCmekSettings, gax.WithClientTracing(tracing))
+		client.CallOptions.UpdateCmekSettings = append(client.CallOptions.UpdateCmekSettings, gax.WithClientTracing(tracing))
+		client.CallOptions.GetSettings = append(client.CallOptions.GetSettings, gax.WithClientTracing(tracing))
+		client.CallOptions.UpdateSettings = append(client.CallOptions.UpdateSettings, gax.WithClientTracing(tracing))
+		client.CallOptions.CopyLogEntries = append(client.CallOptions.CopyLogEntries, gax.WithClientTracing(tracing))
+		client.CallOptions.CancelOperation = append(client.CallOptions.CancelOperation, gax.WithClientTracing(tracing))
+		client.CallOptions.GetOperation = append(client.CallOptions.GetOperation, gax.WithClientTracing(tracing))
+		client.CallOptions.ListOperations = append(client.CallOptions.ListOperations, gax.WithClientTracing(tracing))
 	}
 	if gax.IsFeatureEnabled("LOGGING") {
 		logging := gax.NewClientLogging(
@@ -1164,46 +1168,47 @@ func NewConfigRESTClient(ctx context.Context, opts ...option.ClientOption) (*Con
 			}),
 		)
 
-		callOpts.ListBuckets = append(callOpts.ListBuckets, gax.WithClientLogging(logging))
-		callOpts.GetBucket = append(callOpts.GetBucket, gax.WithClientLogging(logging))
-		callOpts.CreateBucketAsync = append(callOpts.CreateBucketAsync, gax.WithClientLogging(logging))
-		callOpts.UpdateBucketAsync = append(callOpts.UpdateBucketAsync, gax.WithClientLogging(logging))
-		callOpts.CreateBucket = append(callOpts.CreateBucket, gax.WithClientLogging(logging))
-		callOpts.UpdateBucket = append(callOpts.UpdateBucket, gax.WithClientLogging(logging))
-		callOpts.DeleteBucket = append(callOpts.DeleteBucket, gax.WithClientLogging(logging))
-		callOpts.UndeleteBucket = append(callOpts.UndeleteBucket, gax.WithClientLogging(logging))
-		callOpts.ListViews = append(callOpts.ListViews, gax.WithClientLogging(logging))
-		callOpts.GetView = append(callOpts.GetView, gax.WithClientLogging(logging))
-		callOpts.CreateView = append(callOpts.CreateView, gax.WithClientLogging(logging))
-		callOpts.UpdateView = append(callOpts.UpdateView, gax.WithClientLogging(logging))
-		callOpts.DeleteView = append(callOpts.DeleteView, gax.WithClientLogging(logging))
-		callOpts.ListSinks = append(callOpts.ListSinks, gax.WithClientLogging(logging))
-		callOpts.GetSink = append(callOpts.GetSink, gax.WithClientLogging(logging))
-		callOpts.CreateSink = append(callOpts.CreateSink, gax.WithClientLogging(logging))
-		callOpts.UpdateSink = append(callOpts.UpdateSink, gax.WithClientLogging(logging))
-		callOpts.DeleteSink = append(callOpts.DeleteSink, gax.WithClientLogging(logging))
-		callOpts.CreateLink = append(callOpts.CreateLink, gax.WithClientLogging(logging))
-		callOpts.DeleteLink = append(callOpts.DeleteLink, gax.WithClientLogging(logging))
-		callOpts.ListLinks = append(callOpts.ListLinks, gax.WithClientLogging(logging))
-		callOpts.GetLink = append(callOpts.GetLink, gax.WithClientLogging(logging))
-		callOpts.ListExclusions = append(callOpts.ListExclusions, gax.WithClientLogging(logging))
-		callOpts.GetExclusion = append(callOpts.GetExclusion, gax.WithClientLogging(logging))
-		callOpts.CreateExclusion = append(callOpts.CreateExclusion, gax.WithClientLogging(logging))
-		callOpts.UpdateExclusion = append(callOpts.UpdateExclusion, gax.WithClientLogging(logging))
-		callOpts.DeleteExclusion = append(callOpts.DeleteExclusion, gax.WithClientLogging(logging))
-		callOpts.GetCmekSettings = append(callOpts.GetCmekSettings, gax.WithClientLogging(logging))
-		callOpts.UpdateCmekSettings = append(callOpts.UpdateCmekSettings, gax.WithClientLogging(logging))
-		callOpts.GetSettings = append(callOpts.GetSettings, gax.WithClientLogging(logging))
-		callOpts.UpdateSettings = append(callOpts.UpdateSettings, gax.WithClientLogging(logging))
-		callOpts.CopyLogEntries = append(callOpts.CopyLogEntries, gax.WithClientLogging(logging))
-		callOpts.CancelOperation = append(callOpts.CancelOperation, gax.WithClientLogging(logging))
-		callOpts.GetOperation = append(callOpts.GetOperation, gax.WithClientLogging(logging))
-		callOpts.ListOperations = append(callOpts.ListOperations, gax.WithClientLogging(logging))
+		client.CallOptions.ListBuckets = append(client.CallOptions.ListBuckets, gax.WithClientLogging(logging))
+		client.CallOptions.GetBucket = append(client.CallOptions.GetBucket, gax.WithClientLogging(logging))
+		client.CallOptions.CreateBucketAsync = append(client.CallOptions.CreateBucketAsync, gax.WithClientLogging(logging))
+		client.CallOptions.UpdateBucketAsync = append(client.CallOptions.UpdateBucketAsync, gax.WithClientLogging(logging))
+		client.CallOptions.CreateBucket = append(client.CallOptions.CreateBucket, gax.WithClientLogging(logging))
+		client.CallOptions.UpdateBucket = append(client.CallOptions.UpdateBucket, gax.WithClientLogging(logging))
+		client.CallOptions.DeleteBucket = append(client.CallOptions.DeleteBucket, gax.WithClientLogging(logging))
+		client.CallOptions.UndeleteBucket = append(client.CallOptions.UndeleteBucket, gax.WithClientLogging(logging))
+		client.CallOptions.ListViews = append(client.CallOptions.ListViews, gax.WithClientLogging(logging))
+		client.CallOptions.GetView = append(client.CallOptions.GetView, gax.WithClientLogging(logging))
+		client.CallOptions.CreateView = append(client.CallOptions.CreateView, gax.WithClientLogging(logging))
+		client.CallOptions.UpdateView = append(client.CallOptions.UpdateView, gax.WithClientLogging(logging))
+		client.CallOptions.DeleteView = append(client.CallOptions.DeleteView, gax.WithClientLogging(logging))
+		client.CallOptions.ListSinks = append(client.CallOptions.ListSinks, gax.WithClientLogging(logging))
+		client.CallOptions.GetSink = append(client.CallOptions.GetSink, gax.WithClientLogging(logging))
+		client.CallOptions.CreateSink = append(client.CallOptions.CreateSink, gax.WithClientLogging(logging))
+		client.CallOptions.UpdateSink = append(client.CallOptions.UpdateSink, gax.WithClientLogging(logging))
+		client.CallOptions.DeleteSink = append(client.CallOptions.DeleteSink, gax.WithClientLogging(logging))
+		client.CallOptions.CreateLink = append(client.CallOptions.CreateLink, gax.WithClientLogging(logging))
+		client.CallOptions.DeleteLink = append(client.CallOptions.DeleteLink, gax.WithClientLogging(logging))
+		client.CallOptions.ListLinks = append(client.CallOptions.ListLinks, gax.WithClientLogging(logging))
+		client.CallOptions.GetLink = append(client.CallOptions.GetLink, gax.WithClientLogging(logging))
+		client.CallOptions.ListExclusions = append(client.CallOptions.ListExclusions, gax.WithClientLogging(logging))
+		client.CallOptions.GetExclusion = append(client.CallOptions.GetExclusion, gax.WithClientLogging(logging))
+		client.CallOptions.CreateExclusion = append(client.CallOptions.CreateExclusion, gax.WithClientLogging(logging))
+		client.CallOptions.UpdateExclusion = append(client.CallOptions.UpdateExclusion, gax.WithClientLogging(logging))
+		client.CallOptions.DeleteExclusion = append(client.CallOptions.DeleteExclusion, gax.WithClientLogging(logging))
+		client.CallOptions.GetCmekSettings = append(client.CallOptions.GetCmekSettings, gax.WithClientLogging(logging))
+		client.CallOptions.UpdateCmekSettings = append(client.CallOptions.UpdateCmekSettings, gax.WithClientLogging(logging))
+		client.CallOptions.GetSettings = append(client.CallOptions.GetSettings, gax.WithClientLogging(logging))
+		client.CallOptions.UpdateSettings = append(client.CallOptions.UpdateSettings, gax.WithClientLogging(logging))
+		client.CallOptions.CopyLogEntries = append(client.CallOptions.CopyLogEntries, gax.WithClientLogging(logging))
+		client.CallOptions.CancelOperation = append(client.CallOptions.CancelOperation, gax.WithClientLogging(logging))
+		client.CallOptions.GetOperation = append(client.CallOptions.GetOperation, gax.WithClientLogging(logging))
+		client.CallOptions.ListOperations = append(client.CallOptions.ListOperations, gax.WithClientLogging(logging))
 	}
 
 	lroOpts := []option.ClientOption{
 		option.WithHTTPClient(httpClient),
 		option.WithEndpoint(endpoint),
+		option.WithLogger(c.logger),
 	}
 	opClient, err := lroauto.NewOperationsRESTClient(ctx, lroOpts...)
 	if err != nil {
@@ -1211,7 +1216,8 @@ func NewConfigRESTClient(ctx context.Context, opts ...option.ClientOption) (*Con
 	}
 	c.LROClient = &opClient
 
-	return &ConfigClient{internalClient: c, CallOptions: callOpts}, nil
+	client.internalClient = c
+	return &client, nil
 }
 
 func defaultConfigRESTClientOptions() []option.ClientOption {
@@ -2159,6 +2165,11 @@ func (c *configGRPCClient) ListOperations(ctx context.Context, req *longrunningp
 
 // ListBuckets lists log buckets.
 func (c *configRESTClient) ListBuckets(ctx context.Context, req *loggingpb.ListBucketsRequest, opts ...gax.CallOption) *LogBucketIterator {
+	if gax.IsFeatureEnabled("METRICS") || gax.IsFeatureEnabled("TRACING") || gax.IsFeatureEnabled("LOGGING") {
+		ctx = callctx.WithTelemetryContext(ctx, "rpc_method", "google.logging.v2.ConfigServiceV2/ListBuckets")
+		ctx = callctx.WithTelemetryContext(ctx, "url_template", "/v2/{parent=*/*/locations/*}/buckets")
+	}
+	opts = append((*c.CallOptions).ListBuckets[0:len((*c.CallOptions).ListBuckets):len((*c.CallOptions).ListBuckets)], opts...)
 	it := &LogBucketIterator{}
 	req = proto.CloneOf(req)
 	unm := protojson.UnmarshalOptions{AllowPartial: true, DiscardUnknown: true}
@@ -2195,7 +2206,10 @@ func (c *configRESTClient) ListBuckets(ctx context.Context, req *loggingpb.ListB
 		baseUrl.RawQuery = params.Encode()
 
 		// Build HTTP headers from client and context metadata.
-		hds := append(c.xGoogHeaders, "Content-Type", "application/json")
+		hds := []string{"x-goog-request-params", fmt.Sprintf("%s=%v", "parent", url.QueryEscape(req.GetParent()))}
+
+		hds = append(c.xGoogHeaders, hds...)
+		hds = append(hds, "Content-Type", "application/json")
 		headers := gax.BuildHeaders(ctx, hds...)
 		e := gax.Invoke(ctx, func(ctx context.Context, settings gax.CallSettings) error {
 			if settings.Path != "" {
@@ -2205,6 +2219,7 @@ func (c *configRESTClient) ListBuckets(ctx context.Context, req *loggingpb.ListB
 			if err != nil {
 				return err
 			}
+			httpReq = httpReq.WithContext(ctx)
 			httpReq.Header = headers
 
 			buf, err := executeHTTPRequest(ctx, c.httpClient, httpReq, c.logger, nil, "ListBuckets")
@@ -2337,6 +2352,7 @@ func (c *configRESTClient) CreateBucketAsync(ctx context.Context, req *loggingpb
 		ctx = callctx.WithTelemetryContext(ctx, "rpc_method", "google.logging.v2.ConfigServiceV2/CreateBucketAsync")
 		ctx = callctx.WithTelemetryContext(ctx, "url_template", "/v2/{parent=*/*/locations/*}/buckets:createAsync")
 	}
+	opts = append((*c.CallOptions).CreateBucketAsync[0:len((*c.CallOptions).CreateBucketAsync):len((*c.CallOptions).CreateBucketAsync)], opts...)
 	unm := protojson.UnmarshalOptions{AllowPartial: true, DiscardUnknown: true}
 	resp := &longrunningpb.Operation{}
 	e := gax.Invoke(ctx, func(ctx context.Context, settings gax.CallSettings) error {
@@ -2422,6 +2438,7 @@ func (c *configRESTClient) UpdateBucketAsync(ctx context.Context, req *loggingpb
 		ctx = callctx.WithTelemetryContext(ctx, "rpc_method", "google.logging.v2.ConfigServiceV2/UpdateBucketAsync")
 		ctx = callctx.WithTelemetryContext(ctx, "url_template", "/v2/{name=*/*/locations/*/buckets/*}:updateAsync")
 	}
+	opts = append((*c.CallOptions).UpdateBucketAsync[0:len((*c.CallOptions).UpdateBucketAsync):len((*c.CallOptions).UpdateBucketAsync)], opts...)
 	unm := protojson.UnmarshalOptions{AllowPartial: true, DiscardUnknown: true}
 	resp := &longrunningpb.Operation{}
 	e := gax.Invoke(ctx, func(ctx context.Context, settings gax.CallSettings) error {
@@ -2638,6 +2655,7 @@ func (c *configRESTClient) DeleteBucket(ctx context.Context, req *loggingpb.Dele
 		ctx = callctx.WithTelemetryContext(ctx, "rpc_method", "google.logging.v2.ConfigServiceV2/DeleteBucket")
 		ctx = callctx.WithTelemetryContext(ctx, "url_template", "/v2/{name=*/*/locations/*/buckets/*}")
 	}
+	opts = append((*c.CallOptions).DeleteBucket[0:len((*c.CallOptions).DeleteBucket):len((*c.CallOptions).DeleteBucket)], opts...)
 	return gax.Invoke(ctx, func(ctx context.Context, settings gax.CallSettings) error {
 		if settings.Path != "" {
 			baseUrl.Path = settings.Path
@@ -2689,6 +2707,7 @@ func (c *configRESTClient) UndeleteBucket(ctx context.Context, req *loggingpb.Un
 		ctx = callctx.WithTelemetryContext(ctx, "rpc_method", "google.logging.v2.ConfigServiceV2/UndeleteBucket")
 		ctx = callctx.WithTelemetryContext(ctx, "url_template", "/v2/{name=*/*/locations/*/buckets/*}:undelete")
 	}
+	opts = append((*c.CallOptions).UndeleteBucket[0:len((*c.CallOptions).UndeleteBucket):len((*c.CallOptions).UndeleteBucket)], opts...)
 	return gax.Invoke(ctx, func(ctx context.Context, settings gax.CallSettings) error {
 		if settings.Path != "" {
 			baseUrl.Path = settings.Path
@@ -2707,6 +2726,11 @@ func (c *configRESTClient) UndeleteBucket(ctx context.Context, req *loggingpb.Un
 
 // ListViews lists views on a log bucket.
 func (c *configRESTClient) ListViews(ctx context.Context, req *loggingpb.ListViewsRequest, opts ...gax.CallOption) *LogViewIterator {
+	if gax.IsFeatureEnabled("METRICS") || gax.IsFeatureEnabled("TRACING") || gax.IsFeatureEnabled("LOGGING") {
+		ctx = callctx.WithTelemetryContext(ctx, "rpc_method", "google.logging.v2.ConfigServiceV2/ListViews")
+		ctx = callctx.WithTelemetryContext(ctx, "url_template", "/v2/{parent=*/*/locations/*/buckets/*}/views")
+	}
+	opts = append((*c.CallOptions).ListViews[0:len((*c.CallOptions).ListViews):len((*c.CallOptions).ListViews)], opts...)
 	it := &LogViewIterator{}
 	req = proto.CloneOf(req)
 	unm := protojson.UnmarshalOptions{AllowPartial: true, DiscardUnknown: true}
@@ -2743,7 +2767,10 @@ func (c *configRESTClient) ListViews(ctx context.Context, req *loggingpb.ListVie
 		baseUrl.RawQuery = params.Encode()
 
 		// Build HTTP headers from client and context metadata.
-		hds := append(c.xGoogHeaders, "Content-Type", "application/json")
+		hds := []string{"x-goog-request-params", fmt.Sprintf("%s=%v", "parent", url.QueryEscape(req.GetParent()))}
+
+		hds = append(c.xGoogHeaders, hds...)
+		hds = append(hds, "Content-Type", "application/json")
 		headers := gax.BuildHeaders(ctx, hds...)
 		e := gax.Invoke(ctx, func(ctx context.Context, settings gax.CallSettings) error {
 			if settings.Path != "" {
@@ -2753,6 +2780,7 @@ func (c *configRESTClient) ListViews(ctx context.Context, req *loggingpb.ListVie
 			if err != nil {
 				return err
 			}
+			httpReq = httpReq.WithContext(ctx)
 			httpReq.Header = headers
 
 			buf, err := executeHTTPRequest(ctx, c.httpClient, httpReq, c.logger, nil, "ListViews")
@@ -3023,6 +3051,7 @@ func (c *configRESTClient) DeleteView(ctx context.Context, req *loggingpb.Delete
 		ctx = callctx.WithTelemetryContext(ctx, "rpc_method", "google.logging.v2.ConfigServiceV2/DeleteView")
 		ctx = callctx.WithTelemetryContext(ctx, "url_template", "/v2/{name=*/*/locations/*/buckets/*/views/*}")
 	}
+	opts = append((*c.CallOptions).DeleteView[0:len((*c.CallOptions).DeleteView):len((*c.CallOptions).DeleteView)], opts...)
 	return gax.Invoke(ctx, func(ctx context.Context, settings gax.CallSettings) error {
 		if settings.Path != "" {
 			baseUrl.Path = settings.Path
@@ -3041,6 +3070,11 @@ func (c *configRESTClient) DeleteView(ctx context.Context, req *loggingpb.Delete
 
 // ListSinks lists sinks.
 func (c *configRESTClient) ListSinks(ctx context.Context, req *loggingpb.ListSinksRequest, opts ...gax.CallOption) *LogSinkIterator {
+	if gax.IsFeatureEnabled("METRICS") || gax.IsFeatureEnabled("TRACING") || gax.IsFeatureEnabled("LOGGING") {
+		ctx = callctx.WithTelemetryContext(ctx, "rpc_method", "google.logging.v2.ConfigServiceV2/ListSinks")
+		ctx = callctx.WithTelemetryContext(ctx, "url_template", "/v2/{parent=*/*}/sinks")
+	}
+	opts = append((*c.CallOptions).ListSinks[0:len((*c.CallOptions).ListSinks):len((*c.CallOptions).ListSinks)], opts...)
 	it := &LogSinkIterator{}
 	req = proto.CloneOf(req)
 	unm := protojson.UnmarshalOptions{AllowPartial: true, DiscardUnknown: true}
@@ -3077,7 +3111,10 @@ func (c *configRESTClient) ListSinks(ctx context.Context, req *loggingpb.ListSin
 		baseUrl.RawQuery = params.Encode()
 
 		// Build HTTP headers from client and context metadata.
-		hds := append(c.xGoogHeaders, "Content-Type", "application/json")
+		hds := []string{"x-goog-request-params", fmt.Sprintf("%s=%v", "parent", url.QueryEscape(req.GetParent()))}
+
+		hds = append(c.xGoogHeaders, hds...)
+		hds = append(hds, "Content-Type", "application/json")
 		headers := gax.BuildHeaders(ctx, hds...)
 		e := gax.Invoke(ctx, func(ctx context.Context, settings gax.CallSettings) error {
 			if settings.Path != "" {
@@ -3087,6 +3124,7 @@ func (c *configRESTClient) ListSinks(ctx context.Context, req *loggingpb.ListSin
 			if err != nil {
 				return err
 			}
+			httpReq = httpReq.WithContext(ctx)
 			httpReq.Header = headers
 
 			buf, err := executeHTTPRequest(ctx, c.httpClient, httpReq, c.logger, nil, "ListSinks")
@@ -3362,6 +3400,7 @@ func (c *configRESTClient) DeleteSink(ctx context.Context, req *loggingpb.Delete
 		ctx = callctx.WithTelemetryContext(ctx, "rpc_method", "google.logging.v2.ConfigServiceV2/DeleteSink")
 		ctx = callctx.WithTelemetryContext(ctx, "url_template", "/v2/{sink_name=*/*/sinks/*}")
 	}
+	opts = append((*c.CallOptions).DeleteSink[0:len((*c.CallOptions).DeleteSink):len((*c.CallOptions).DeleteSink)], opts...)
 	return gax.Invoke(ctx, func(ctx context.Context, settings gax.CallSettings) error {
 		if settings.Path != "" {
 			baseUrl.Path = settings.Path
@@ -3416,6 +3455,7 @@ func (c *configRESTClient) CreateLink(ctx context.Context, req *loggingpb.Create
 		ctx = callctx.WithTelemetryContext(ctx, "rpc_method", "google.logging.v2.ConfigServiceV2/CreateLink")
 		ctx = callctx.WithTelemetryContext(ctx, "url_template", "/v2/{parent=*/*/locations/*/buckets/*}/links")
 	}
+	opts = append((*c.CallOptions).CreateLink[0:len((*c.CallOptions).CreateLink):len((*c.CallOptions).CreateLink)], opts...)
 	unm := protojson.UnmarshalOptions{AllowPartial: true, DiscardUnknown: true}
 	resp := &longrunningpb.Operation{}
 	e := gax.Invoke(ctx, func(ctx context.Context, settings gax.CallSettings) error {
@@ -3483,6 +3523,7 @@ func (c *configRESTClient) DeleteLink(ctx context.Context, req *loggingpb.Delete
 		ctx = callctx.WithTelemetryContext(ctx, "rpc_method", "google.logging.v2.ConfigServiceV2/DeleteLink")
 		ctx = callctx.WithTelemetryContext(ctx, "url_template", "/v2/{name=*/*/locations/*/buckets/*/links/*}")
 	}
+	opts = append((*c.CallOptions).DeleteLink[0:len((*c.CallOptions).DeleteLink):len((*c.CallOptions).DeleteLink)], opts...)
 	unm := protojson.UnmarshalOptions{AllowPartial: true, DiscardUnknown: true}
 	resp := &longrunningpb.Operation{}
 	e := gax.Invoke(ctx, func(ctx context.Context, settings gax.CallSettings) error {
@@ -3523,6 +3564,11 @@ func (c *configRESTClient) DeleteLink(ctx context.Context, req *loggingpb.Delete
 
 // ListLinks lists links.
 func (c *configRESTClient) ListLinks(ctx context.Context, req *loggingpb.ListLinksRequest, opts ...gax.CallOption) *LinkIterator {
+	if gax.IsFeatureEnabled("METRICS") || gax.IsFeatureEnabled("TRACING") || gax.IsFeatureEnabled("LOGGING") {
+		ctx = callctx.WithTelemetryContext(ctx, "rpc_method", "google.logging.v2.ConfigServiceV2/ListLinks")
+		ctx = callctx.WithTelemetryContext(ctx, "url_template", "/v2/{parent=*/*/locations/*/buckets/*}/links")
+	}
+	opts = append((*c.CallOptions).ListLinks[0:len((*c.CallOptions).ListLinks):len((*c.CallOptions).ListLinks)], opts...)
 	it := &LinkIterator{}
 	req = proto.CloneOf(req)
 	unm := protojson.UnmarshalOptions{AllowPartial: true, DiscardUnknown: true}
@@ -3559,7 +3605,10 @@ func (c *configRESTClient) ListLinks(ctx context.Context, req *loggingpb.ListLin
 		baseUrl.RawQuery = params.Encode()
 
 		// Build HTTP headers from client and context metadata.
-		hds := append(c.xGoogHeaders, "Content-Type", "application/json")
+		hds := []string{"x-goog-request-params", fmt.Sprintf("%s=%v", "parent", url.QueryEscape(req.GetParent()))}
+
+		hds = append(c.xGoogHeaders, hds...)
+		hds = append(hds, "Content-Type", "application/json")
 		headers := gax.BuildHeaders(ctx, hds...)
 		e := gax.Invoke(ctx, func(ctx context.Context, settings gax.CallSettings) error {
 			if settings.Path != "" {
@@ -3569,6 +3618,7 @@ func (c *configRESTClient) ListLinks(ctx context.Context, req *loggingpb.ListLin
 			if err != nil {
 				return err
 			}
+			httpReq = httpReq.WithContext(ctx)
 			httpReq.Header = headers
 
 			buf, err := executeHTTPRequest(ctx, c.httpClient, httpReq, c.logger, nil, "ListLinks")
@@ -3665,6 +3715,11 @@ func (c *configRESTClient) GetLink(ctx context.Context, req *loggingpb.GetLinkRe
 
 // ListExclusions lists all the exclusions on the _Default sink in a parent resource.
 func (c *configRESTClient) ListExclusions(ctx context.Context, req *loggingpb.ListExclusionsRequest, opts ...gax.CallOption) *LogExclusionIterator {
+	if gax.IsFeatureEnabled("METRICS") || gax.IsFeatureEnabled("TRACING") || gax.IsFeatureEnabled("LOGGING") {
+		ctx = callctx.WithTelemetryContext(ctx, "rpc_method", "google.logging.v2.ConfigServiceV2/ListExclusions")
+		ctx = callctx.WithTelemetryContext(ctx, "url_template", "/v2/{parent=*/*}/exclusions")
+	}
+	opts = append((*c.CallOptions).ListExclusions[0:len((*c.CallOptions).ListExclusions):len((*c.CallOptions).ListExclusions)], opts...)
 	it := &LogExclusionIterator{}
 	req = proto.CloneOf(req)
 	unm := protojson.UnmarshalOptions{AllowPartial: true, DiscardUnknown: true}
@@ -3701,7 +3756,10 @@ func (c *configRESTClient) ListExclusions(ctx context.Context, req *loggingpb.Li
 		baseUrl.RawQuery = params.Encode()
 
 		// Build HTTP headers from client and context metadata.
-		hds := append(c.xGoogHeaders, "Content-Type", "application/json")
+		hds := []string{"x-goog-request-params", fmt.Sprintf("%s=%v", "parent", url.QueryEscape(req.GetParent()))}
+
+		hds = append(c.xGoogHeaders, hds...)
+		hds = append(hds, "Content-Type", "application/json")
 		headers := gax.BuildHeaders(ctx, hds...)
 		e := gax.Invoke(ctx, func(ctx context.Context, settings gax.CallSettings) error {
 			if settings.Path != "" {
@@ -3711,6 +3769,7 @@ func (c *configRESTClient) ListExclusions(ctx context.Context, req *loggingpb.Li
 			if err != nil {
 				return err
 			}
+			httpReq = httpReq.WithContext(ctx)
 			httpReq.Header = headers
 
 			buf, err := executeHTTPRequest(ctx, c.httpClient, httpReq, c.logger, nil, "ListExclusions")
@@ -3975,6 +4034,7 @@ func (c *configRESTClient) DeleteExclusion(ctx context.Context, req *loggingpb.D
 		ctx = callctx.WithTelemetryContext(ctx, "rpc_method", "google.logging.v2.ConfigServiceV2/DeleteExclusion")
 		ctx = callctx.WithTelemetryContext(ctx, "url_template", "/v2/{name=*/*/exclusions/*}")
 	}
+	opts = append((*c.CallOptions).DeleteExclusion[0:len((*c.CallOptions).DeleteExclusion):len((*c.CallOptions).DeleteExclusion)], opts...)
 	return gax.Invoke(ctx, func(ctx context.Context, settings gax.CallSettings) error {
 		if settings.Path != "" {
 			baseUrl.Path = settings.Path
@@ -4328,6 +4388,7 @@ func (c *configRESTClient) CopyLogEntries(ctx context.Context, req *loggingpb.Co
 		ctx = callctx.WithTelemetryContext(ctx, "rpc_method", "google.logging.v2.ConfigServiceV2/CopyLogEntries")
 		ctx = callctx.WithTelemetryContext(ctx, "url_template", "/v2/entries:copy")
 	}
+	opts = append((*c.CallOptions).CopyLogEntries[0:len((*c.CallOptions).CopyLogEntries):len((*c.CallOptions).CopyLogEntries)], opts...)
 	unm := protojson.UnmarshalOptions{AllowPartial: true, DiscardUnknown: true}
 	resp := &longrunningpb.Operation{}
 	e := gax.Invoke(ctx, func(ctx context.Context, settings gax.CallSettings) error {
@@ -4400,6 +4461,7 @@ func (c *configRESTClient) CancelOperation(ctx context.Context, req *longrunning
 		ctx = callctx.WithTelemetryContext(ctx, "rpc_method", "google.longrunning.Operations/CancelOperation")
 		ctx = callctx.WithTelemetryContext(ctx, "url_template", "/v2/{name=*/*/locations/*/operations/*}:cancel")
 	}
+	opts = append((*c.CallOptions).CancelOperation[0:len((*c.CallOptions).CancelOperation):len((*c.CallOptions).CancelOperation)], opts...)
 	return gax.Invoke(ctx, func(ctx context.Context, settings gax.CallSettings) error {
 		if settings.Path != "" {
 			baseUrl.Path = settings.Path
@@ -4477,6 +4539,11 @@ func (c *configRESTClient) GetOperation(ctx context.Context, req *longrunningpb.
 
 // ListOperations is a utility method from google.longrunning.Operations.
 func (c *configRESTClient) ListOperations(ctx context.Context, req *longrunningpb.ListOperationsRequest, opts ...gax.CallOption) *OperationIterator {
+	if gax.IsFeatureEnabled("METRICS") || gax.IsFeatureEnabled("TRACING") || gax.IsFeatureEnabled("LOGGING") {
+		ctx = callctx.WithTelemetryContext(ctx, "rpc_method", "google.longrunning.Operations/ListOperations")
+		ctx = callctx.WithTelemetryContext(ctx, "url_template", "/v2/{name=*/*/locations/*}/operations")
+	}
+	opts = append((*c.CallOptions).ListOperations[0:len((*c.CallOptions).ListOperations):len((*c.CallOptions).ListOperations)], opts...)
 	it := &OperationIterator{}
 	req = proto.CloneOf(req)
 	unm := protojson.UnmarshalOptions{AllowPartial: true, DiscardUnknown: true}
@@ -4519,7 +4586,10 @@ func (c *configRESTClient) ListOperations(ctx context.Context, req *longrunningp
 		baseUrl.RawQuery = params.Encode()
 
 		// Build HTTP headers from client and context metadata.
-		hds := append(c.xGoogHeaders, "Content-Type", "application/json")
+		hds := []string{"x-goog-request-params", fmt.Sprintf("%s=%v", "name", url.QueryEscape(req.GetName()))}
+
+		hds = append(c.xGoogHeaders, hds...)
+		hds = append(hds, "Content-Type", "application/json")
 		headers := gax.BuildHeaders(ctx, hds...)
 		e := gax.Invoke(ctx, func(ctx context.Context, settings gax.CallSettings) error {
 			if settings.Path != "" {
@@ -4529,6 +4599,7 @@ func (c *configRESTClient) ListOperations(ctx context.Context, req *longrunningp
 			if err != nil {
 				return err
 			}
+			httpReq = httpReq.WithContext(ctx)
 			httpReq.Header = headers
 
 			buf, err := executeHTTPRequest(ctx, c.httpClient, httpReq, c.logger, nil, "ListOperations")

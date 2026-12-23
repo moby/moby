@@ -49,7 +49,7 @@ type Options struct {
 	Headers        http.Header
 	// ExtraOpts are optional fields marshalled into the `options` field of the
 	// request body.
-	ExtraOpts    map[string]interface{}
+	ExtraOpts    map[string]any
 	RefreshToken string
 }
 

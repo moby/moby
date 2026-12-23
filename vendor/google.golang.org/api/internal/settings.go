@@ -58,7 +58,7 @@ type DialSettings struct {
 	NoAuth                              bool
 	TelemetryDisabled                   bool
 	ClientCertSource                    func(*tls.CertificateRequestInfo) (*tls.Certificate, error)
-	CustomClaims                        map[string]interface{}
+	CustomClaims                        map[string]any
 	SkipValidation                      bool
 	ImpersonationConfig                 *impersonate.Config
 	EnableDirectPath                    bool

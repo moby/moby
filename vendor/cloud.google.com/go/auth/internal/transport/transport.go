@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/auth/credentials"
+	"cloud.google.com/go/auth/internal"
 	"go.opentelemetry.io/otel/attribute"
 )
 
@@ -112,11 +113,15 @@ func ValidateUniverseDomain(clientUniverseDomain, credentialsUniverseDomain stri
 	return nil
 }
 
-// DefaultHTTPClientWithTLS constructs an HTTPClient using the provided tlsConfig, to support mTLS.
+// DefaultHTTPClientWithTLS constructs an HTTPClient using the provided
+// tlsConfig, to support mTLS. HTTP redirects are disabled by default.
 func DefaultHTTPClientWithTLS(tlsConfig *tls.Config) *http.Client {
 	trans := BaseTransport()
 	trans.TLSClientConfig = tlsConfig
-	return &http.Client{Transport: trans}
+	return &http.Client{
+		Transport:     trans,
+		CheckRedirect: internal.DisableRedirects,
+	}
 }
 
 // BaseTransport returns a default [http.Transport] which can be used if
