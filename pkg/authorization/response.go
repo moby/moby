@@ -62,6 +62,9 @@ type responseModifier struct {
 	statusCode int
 	// hijacked indicates the request has been hijacked
 	hijacked bool
+	// err holds the first error returned when writing to rw. Once set, the
+	// connection is considered broken and no more data is buffered.
+	err error
 }
 
 func (rm *responseModifier) Hijacked() bool {
@@ -120,8 +123,16 @@ func (rm *responseModifier) Write(b []byte) (int, error) {
 		return rm.rw.Write(b)
 	}
 
+	if rm.err != nil {
+		return 0, rm.err
+	}
+
 	if len(rm.body)+len(b) > maxBufferSize {
-		rm.Flush()
+		// Return the error so the handler stops producing output once the
+		// client is gone, instead of buffering the rest of the response.
+		if err := rm.flush(); err != nil {
+			return 0, err
+		}
 	}
 	rm.body = append(rm.body, b...)
 	return len(b), nil
@@ -154,18 +165,33 @@ func (rm *responseModifier) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 
 // Flush uses the internal flush API of the wrapped http.ResponseWriter
 func (rm *responseModifier) Flush() {
+	_ = rm.flush()
+}
+
+// flush writes the buffered data to the wrapped http.ResponseWriter and
+// flushes it if supported. It returns the error from writing the data.
+func (rm *responseModifier) flush() error {
+	// Always drain the buffer, even if the writer can't be flushed, so that
+	// it doesn't grow without limit.
+	err := rm.FlushAll()
+
 	flusher, ok := rm.rw.(http.Flusher)
 	if !ok {
 		log.G(context.TODO()).Error("Internal response writer doesn't support the Flusher interface")
-		return
+		return err
 	}
-
-	rm.FlushAll()
-	flusher.Flush()
+	if err == nil {
+		flusher.Flush()
+	}
+	return err
 }
 
 // FlushAll flushes all data to the HTTP response
 func (rm *responseModifier) FlushAll() error {
+	if rm.err != nil {
+		return rm.err
+	}
+
 	// Copy the header
 	for k, vv := range rm.header {
 		for _, v := range vv {
@@ -185,9 +211,16 @@ func (rm *responseModifier) FlushAll() error {
 		// Write body
 		var n int
 		n, err = rm.rw.Write(rm.body)
-		// TODO(@cpuguy83): there is now a relatively small buffer limit, instead of discarding our buffer here and
-		// allocating again later this should just keep using the same buffer and track the buffer position (like a bytes.Buffer with a fixed size)
-		rm.body = rm.body[n:]
+		if err != nil {
+			// The connection is broken; the rest of the buffer can't be
+			// delivered, so drop it and remember the error.
+			rm.err = err
+			rm.body = nil
+		} else {
+			// TODO(@cpuguy83): there is now a relatively small buffer limit, instead of discarding our buffer here and
+			// allocating again later this should just keep using the same buffer and track the buffer position (like a bytes.Buffer with a fixed size)
+			rm.body = rm.body[n:]
+		}
 	}
 
 	// Clean previous data
