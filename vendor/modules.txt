@@ -1082,7 +1082,7 @@ github.com/mitchellh/copystructure
 # github.com/mitchellh/reflectwalk v1.0.2
 ## explicit
 github.com/mitchellh/reflectwalk
-# github.com/moby/buildkit v0.35.0-rc1.0.20261218104708-d437e7edf323
+# github.com/moby/buildkit v0.35.2
 ## explicit; go 1.26.8
 github.com/moby/buildkit/api/services/control
 github.com/moby/buildkit/api/types
@@ -1096,7 +1096,6 @@ github.com/moby/buildkit/cache/remotecache/inline
 github.com/moby/buildkit/cache/remotecache/local
 github.com/moby/buildkit/cache/remotecache/registry
 github.com/moby/buildkit/cache/remotecache/signing
-github.com/moby/buildkit/cache/remotecache/signing/config
 github.com/moby/buildkit/cache/remotecache/v1
 github.com/moby/buildkit/cache/remotecache/v1/types
 github.com/moby/buildkit/cache/util

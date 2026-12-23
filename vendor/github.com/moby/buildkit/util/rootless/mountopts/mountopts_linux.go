@@ -1,8 +1,6 @@
 package mountopts
 
 import (
-	"slices"
-
 	"github.com/containerd/containerd/v2/core/mount"
 	"github.com/moby/buildkit/util/bkslices"
 	specs "github.com/opencontainers/runtime-spec/specs-go"
@@ -46,35 +44,45 @@ func UnprivilegedMountFlags(path string) ([]string, error) {
 
 // FixUp is for https://github.com/moby/buildkit/issues/3098
 func FixUp(mounts []mount.Mount) ([]mount.Mount, error) {
-	mounts = slices.Clone(mounts)
 	for i, m := range mounts {
-		opts, err := fixUpOptions(m.Source, m.Options)
+		var isBind bool
+		for _, o := range m.Options {
+			switch o {
+			case "bind", "rbind":
+				isBind = true
+			}
+		}
+		if !isBind {
+			continue
+		}
+		unpriv, err := UnprivilegedMountFlags(m.Source)
 		if err != nil {
 			return nil, errors.Wrapf(err, "failed to get unprivileged mount flags for %+v", m)
 		}
-		mounts[i].Options = opts
+		m.Options = bkslices.Dedupe(append(m.Options, unpriv...))
+		mounts[i] = m
 	}
 	return mounts, nil
 }
 
 func FixUpOCI(mounts []specs.Mount) ([]specs.Mount, error) {
 	for i, m := range mounts {
-		opts, err := fixUpOptions(m.Source, m.Options)
+		var isBind bool
+		for _, o := range m.Options {
+			switch o {
+			case "bind", "rbind":
+				isBind = true
+			}
+		}
+		if !isBind {
+			continue
+		}
+		unpriv, err := UnprivilegedMountFlags(m.Source)
 		if err != nil {
 			return nil, errors.Wrapf(err, "failed to get unprivileged mount flags for %+v", m)
 		}
-		mounts[i].Options = opts
+		m.Options = bkslices.Dedupe(append(m.Options, unpriv...))
+		mounts[i] = m
 	}
 	return mounts, nil
-}
-
-func fixUpOptions(source string, options []string) ([]string, error) {
-	if !slices.Contains(options, "bind") && !slices.Contains(options, "rbind") {
-		return options, nil
-	}
-	flags, err := UnprivilegedMountFlags(source)
-	if err != nil {
-		return nil, err
-	}
-	return bkslices.Dedupe(append(slices.Clip(options), flags...)), nil
 }

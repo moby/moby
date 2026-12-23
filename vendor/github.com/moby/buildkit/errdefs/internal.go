@@ -34,7 +34,8 @@ func IsInternal(err error) bool {
 		return true
 	}
 
-	if errno, ok := errors.AsType[syscall.Errno](err); ok {
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
 		if _, ok := isInternalSyscall(errno); ok {
 			return true
 		}
@@ -43,7 +44,8 @@ func IsInternal(err error) bool {
 }
 
 func IsResourceExhausted(err error) bool {
-	if errno, ok := errors.AsType[syscall.Errno](err); ok {
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
 		if v, ok := isInternalSyscall(errno); ok && v {
 			return v
 		}

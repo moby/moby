@@ -41,7 +41,8 @@ func (v *Frontend) WrapError(err error) error {
 
 func Frontends(err error) []*Frontend {
 	var out []*Frontend
-	if es, ok := errors.AsType[*FrontendError](err); ok {
+	var es *FrontendError
+	if errors.As(err, &es) {
 		out = Frontends(es.Unwrap())
 		out = append(out, es.CloneVT())
 	}

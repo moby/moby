@@ -18,7 +18,8 @@ func WithDetails(err error) error {
 	if err == nil {
 		return nil
 	}
-	if errStatus, ok := errors.AsType[remoteserrors.ErrUnexpectedStatus](err); ok {
+	var errStatus remoteserrors.ErrUnexpectedStatus
+	if errors.As(err, &errStatus) {
 		var dErr docker.Errors
 		if err1 := json.Unmarshal(errStatus.Body, &dErr); err1 == nil && len(dErr) > 0 {
 			return &formattedDockerError{dErr: dErr}
@@ -67,7 +68,8 @@ type formattedDockerError struct {
 func (e *formattedDockerError) Error() string {
 	format := func(err error) string {
 		out := err.Error()
-		if dErr, ok := errors.AsType[docker.Error](err); ok {
+		var dErr docker.Error
+		if errors.As(err, &dErr) {
 			if v, ok := dErr.Detail.(string); ok && v != "" {
 				out += " - " + v
 			}

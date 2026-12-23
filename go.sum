@@ -469,8 +469,8 @@ github.com/mitchellh/mapstructure v1.5.0 h1:jeMsZIYE/09sWLaz43PL7Gy6RuMjD2eJVyua
 github.com/mitchellh/mapstructure v1.5.0/go.mod h1:bFUtVrKA4DC2yAKiSyO/QUcy7e+RRV2QTWOzhPopBRo=
 github.com/mitchellh/reflectwalk v1.0.2 h1:G2LzWKi524PWgd3mLHV8Y5k7s6XUvT0Gef6zxSIeXaQ=
 github.com/mitchellh/reflectwalk v1.0.2/go.mod h1:mSTlrgnPZtwu0c4WaC2kGObEpuNDbx0jmZXqmk4esnw=
-github.com/moby/buildkit v0.35.0-rc1.0.20261218104708-d437e7edf323 h1:FUrlJ/jwJ37n9ekkL+VDwM5nCA2AfWwNhYHOwVOLNTc=
-github.com/moby/buildkit v0.35.0-rc1.0.20261218104708-d437e7edf323/go.mod h1:DoRApxMnRsSqKb+0zvLo94UPRfU57Li4sX2iy+GEXJg=
+github.com/moby/buildkit v0.35.2 h1:eMil03heAXfbIRLCBaQaQmEYhNoZJANvYBFvxp/fMQY=
+github.com/moby/buildkit v0.35.2/go.mod h1:BVVFip0TBXmFeO4Ce+VqbktWMCY+Wzj44tprYD34wD0=
 github.com/moby/docker-image-spec v1.3.1 h1:jMKff3w6PgbfSa69GfNg+zN/XLhfXJGnEx3Nl2EsFP0=
 github.com/moby/docker-image-spec v1.3.1/go.mod h1:eKmb5VW8vQEh/BAr2yvVNvuiJuY6UIocYsFu/DxxRpo=
 github.com/moby/extensions v0.0.0-20261120190433-fb779cf107cd h1:voCyJ2uEbRhz9AAoyaRaqiJJA4CsUioM/H3N6NiZuTc=

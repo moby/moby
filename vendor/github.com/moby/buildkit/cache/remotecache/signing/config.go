@@ -1,4 +1,4 @@
-package config
+package signing
 
 import "github.com/sigstore/sigstore-go/pkg/fulcio/certificate"
 
