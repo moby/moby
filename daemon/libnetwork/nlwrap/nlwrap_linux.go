@@ -278,6 +278,15 @@ func LinkSubscribeWithOptions(ch chan<- netlink.LinkUpdate, done <-chan struct{}
 	return err
 }
 
+// NeighList calls nlh.Handle.NeighList, retrying if necessary.
+func (nlh Handle) NeighList(linkIndex, family int) (neighs []netlink.Neigh, err error) {
+	retryOnIntr(func() error {
+		neighs, err = nlh.Handle.NeighList(linkIndex, family) //nolint:forbidigo
+		return err
+	})
+	return neighs, discardErrDumpInterrupted(err)
+}
+
 // RouteList calls nlh.Handle.RouteList, retrying if necessary.
 func (nlh Handle) RouteList(link netlink.Link, family int) (routes []netlink.Route, err error) {
 	retryOnIntr(func() error {
