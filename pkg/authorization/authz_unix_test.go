@@ -7,7 +7,9 @@ package authorization
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -137,6 +139,184 @@ func TestResponseModifier(t *testing.T) {
 	}
 	if r.Code != http.StatusInternalServerError {
 		t.Fatalf("Status code must be correct %d", r.Code)
+	}
+}
+
+// failingWriter is an http.ResponseWriter whose Write fails after writing at
+// most n bytes, like a connection the client has closed.
+type failingWriter struct {
+	header  http.Header
+	n       int
+	writes  int
+	flushes int
+}
+
+var errBrokenPipe = errors.New("broken pipe")
+
+func (w *failingWriter) Header() http.Header {
+	if w.header == nil {
+		w.header = make(http.Header)
+	}
+	return w.header
+}
+
+func (w *failingWriter) WriteHeader(int) {}
+
+func (w *failingWriter) Write(b []byte) (int, error) {
+	w.writes++
+	return min(w.n, len(b)), errBrokenPipe
+}
+
+func (w *failingWriter) Flush() { w.flushes++ }
+
+// noFlushWriter is an http.ResponseWriter that does not implement http.Flusher.
+type noFlushWriter struct {
+	header http.Header
+	body   bytes.Buffer
+}
+
+func (w *noFlushWriter) Header() http.Header {
+	if w.header == nil {
+		w.header = make(http.Header)
+	}
+	return w.header
+}
+
+func (w *noFlushWriter) WriteHeader(int) {}
+
+func (w *noFlushWriter) Write(b []byte) (int, error) { return w.body.Write(b) }
+
+func TestResponseModifierWriteError(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		n    int
+	}{
+		{name: "nothing written", n: 0},
+		{name: "partial write", n: 10},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := &failingWriter{n: tc.n}
+			m := NewResponseModifier(w)
+			chunk := bytes.Repeat([]byte("a"), 32*1024)
+
+			var err error
+			for i := 0; i < 10 && err == nil; i++ {
+				_, err = m.Write(chunk)
+			}
+			if !errors.Is(err, errBrokenPipe) {
+				t.Fatalf("expected Write to return %v, got %v", errBrokenPipe, err)
+			}
+			if w.flushes != 0 {
+				t.Fatalf("expected no Flush after a failed write, got %d", w.flushes)
+			}
+
+			writes := w.writes
+			for i := 0; i < 10; i++ {
+				if n, err := m.Write(chunk); n != 0 || !errors.Is(err, errBrokenPipe) {
+					t.Fatalf("expected (0, %v) after a failed write, got (%d, %v)", errBrokenPipe, n, err)
+				}
+			}
+			if l := len(m.RawBody()); l > maxBufferSize {
+				t.Fatalf("expected buffer to stay within %d bytes, got %d", maxBufferSize, l)
+			}
+			if err := m.FlushAll(); !errors.Is(err, errBrokenPipe) {
+				t.Fatalf("expected FlushAll to return %v, got %v", errBrokenPipe, err)
+			}
+			if w.writes != writes {
+				t.Fatalf("expected no more writes to a broken writer, got %d", w.writes-writes)
+			}
+		})
+	}
+}
+
+func TestResponseModifierNoFlusher(t *testing.T) {
+	w := &noFlushWriter{}
+	m := NewResponseModifier(w)
+	chunk := bytes.Repeat([]byte("a"), 32*1024)
+
+	for i := 0; i < 10; i++ {
+		if _, err := m.Write(chunk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if l := len(m.RawBody()); l > maxBufferSize {
+		t.Fatalf("expected buffer to stay within %d bytes, got %d", maxBufferSize, l)
+	}
+	if err := m.FlushAll(); err != nil {
+		t.Fatal(err)
+	}
+	if l := w.body.Len(); l != 10*len(chunk) {
+		t.Fatalf("expected %d bytes to be written, got %d", 10*len(chunk), l)
+	}
+}
+
+func TestResponseModifierStreamsInOrder(t *testing.T) {
+	r := httptest.NewRecorder()
+	m := NewResponseModifier(r)
+
+	var expected bytes.Buffer
+	for i := 0; i < 100; i++ {
+		chunk := bytes.Repeat([]byte{byte('a' + i%26)}, 4096)
+		expected.Write(chunk)
+		if _, err := m.Write(chunk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := m.FlushAll(); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(r.Body.Bytes(), expected.Bytes()) {
+		t.Fatalf("body mismatch: got %d bytes, expected %d", r.Body.Len(), expected.Len())
+	}
+	if !r.Flushed {
+		t.Fatal("expected the response to be flushed while streaming")
+	}
+}
+
+// countingReader returns n bytes of zeroes and records how many were read.
+type countingReader struct {
+	n, read int
+}
+
+func (r *countingReader) Read(p []byte) (int, error) {
+	if r.read >= r.n {
+		return 0, io.EOF
+	}
+	p = p[:min(len(p), r.n-r.read)]
+	clear(p)
+	r.read += len(p)
+	return len(p), nil
+}
+
+func TestMiddlewareStopsOnWriteError(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		size    int
+		maxRead int
+	}{
+		// Fits in the buffer, so the first write to the client happens in
+		// the final flush in AuthZResponse.
+		{name: "small response", size: 5, maxRead: 5},
+		// Exceeds the buffer, so the handler's copy loop must stop early.
+		{name: "large response", size: 10 * 1024 * 1024, maxRead: 2 * maxBufferSize},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := &countingReader{n: tc.size}
+			md := &Middleware{plugins: []Plugin{&recordingPlugin{}}}
+			handler := md.WrapHandler(func(_ context.Context, w http.ResponseWriter, _ *http.Request, _ map[string]string) error {
+				_, err := io.Copy(w, src)
+				return err
+			})
+
+			req := httptest.NewRequest(http.MethodGet, "/containers/foo/archive", http.NoBody)
+			err := handler(t.Context(), &failingWriter{}, req, nil)
+			if !errors.Is(err, errBrokenPipe) {
+				t.Fatalf("expected %v, got %v", errBrokenPipe, err)
+			}
+			if src.read > tc.maxRead {
+				t.Fatalf("expected the handler to stop after at most %d bytes, read %d", tc.maxRead, src.read)
+			}
+		})
 	}
 }
 
