@@ -128,7 +128,9 @@ func (d *driver) restoreLegacyLinks() {
 			continue
 		}
 		for _, ep := range n.endpoints {
-			if err := d.link(n, ep, true); err != nil {
+			// Skip references to endpoints that are no longer in the store, so a
+			// stale peer doesn't prevent links to surviving peers from being restored.
+			if err := d.linkEndpoints(n, ep, true, true); err != nil {
 				log.G(context.TODO()).WithFields(log.Fields{
 					"error": err,
 					"ep.id": ep.id,

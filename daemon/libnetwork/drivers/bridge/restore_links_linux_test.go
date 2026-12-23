@@ -167,3 +167,98 @@ func TestRestoreLegacyLinksMissingPeer(t *testing.T) {
 	assert.Check(t, fnw.LinkExists(addr("ep1"), addr("ep2"), exposedPorts),
 		"link from ep2 to ep1 should be restored")
 }
+
+// TestRestoreLegacyLinksMixedPeers checks that, when a restored endpoint's legacy
+// links refer to both a surviving and a missing endpoint, the link to the
+// surviving endpoint is restored regardless of the order of the references.
+func TestRestoreLegacyLinksMixedPeers(t *testing.T) {
+	for _, missingFirst := range []bool{false, true} {
+		name := "healthy-then-missing"
+		if missingFirst {
+			name = "missing-then-healthy"
+		}
+		t.Run(name, func(t *testing.T) {
+			defer netnsutils.SetupTestOSContext(t)()
+			useStubFirewaller(t)
+
+			store := storeutils.NewTempStore(t)
+			config := Configuration{EnableIPTables: true}
+
+			d, err := newDriver(store, config, &drvregistry.PortMappers{})
+			assert.NilError(t, err)
+
+			ipdList := getIPv4Data(t)
+			err = d.CreateNetwork(t.Context(), "net1", map[string]any{
+				netlabel.GenericData: &networkConfiguration{
+					BridgeName: DefaultBridgeName,
+					EnableIPv4: true,
+					EnableICC:  false,
+				},
+			}, nil, ipdList, nil)
+			assert.NilError(t, err)
+
+			// child1 and child2 both link to parent. child2 is then removed from the
+			// store, so parent's ChildEndpoints refers to one surviving and one
+			// missing endpoint.
+			exposedPorts := getExposedPorts()
+			eps := map[string]*testEndpoint{}
+			for eid, ordinal := range map[string]byte{"parent": 11, "child1": 22, "child2": 33} {
+				eps[eid] = newTestEndpoint(ipdList[0].Pool, ordinal)
+				assert.NilError(t, d.CreateEndpoint(t.Context(), "net1", eid, eps[eid].Interface(), nil))
+			}
+			join := func(eid string, generic map[string]any) {
+				t.Helper()
+				sbOptions := map[string]any{netlabel.ExposedPorts: exposedPorts}
+				if generic != nil {
+					sbOptions[netlabel.GenericData] = options.Generic(generic)
+				}
+				assert.NilError(t, d.Join(t.Context(), "net1", eid, "sbox-"+eid, eps[eid], nil, sbOptions))
+				assert.NilError(t, d.ProgramExternalConnectivity(t.Context(), "net1", eid, eid, ""))
+			}
+			join("child1", nil)
+			join("child2", nil)
+			children := []string{"child1", "child2"}
+			if missingFirst {
+				children = []string{"child2", "child1"}
+			}
+			join("parent", map[string]any{"ChildEndpoints": children})
+
+			gone, ok := d.networks["net1"].endpoints["child2"]
+			assert.Assert(t, ok)
+			assert.NilError(t, store.DeleteObject(gone))
+
+			// Simulate a daemon restart with live-restore.
+			d, err = newDriver(store, config, &drvregistry.PortMappers{})
+			assert.NilError(t, err)
+			dnw, ok := d.networks["net1"]
+			assert.Assert(t, ok)
+
+			addr := func(eid string) netip.Addr {
+				a, ok := netip.AddrFromSlice(eps[eid].iface.addr.IP)
+				assert.Assert(t, ok)
+				return a
+			}
+			fnw := dnw.firewallerNetwork.(*firewaller.StubFirewallerNetwork)
+			assert.Check(t, fnw.LinkExists(addr("parent"), addr("child1"), exposedPorts),
+				"link from parent to child1 should be restored")
+
+			// Join must keep its atomic behaviour: linking to a missing endpoint
+			// still fails, and rolls back the link to the surviving endpoint.
+			child3 := newTestEndpoint(ipdList[0].Pool, 44)
+			eps["child3"] = child3
+			assert.NilError(t, d.CreateEndpoint(t.Context(), "net1", "child3", child3.Interface(), nil))
+			joinChildren := []string{"child1", "child2"}
+			if missingFirst {
+				joinChildren = []string{"child2", "child1"}
+			}
+			err = d.Join(t.Context(), "net1", "child3", "sbox-child3", child3, nil, map[string]any{
+				netlabel.ExposedPorts: exposedPorts,
+				netlabel.GenericData:  options.Generic{"ChildEndpoints": joinChildren},
+			})
+			assert.ErrorContains(t, err, "invalid endpoint id: child2")
+			fnw = d.networks["net1"].firewallerNetwork.(*firewaller.StubFirewallerNetwork)
+			assert.Check(t, !fnw.LinkExists(addr("child3"), addr("child1"), exposedPorts),
+				"link from child3 to child1 should be rolled back when child2 is missing")
+		})
+	}
+}
