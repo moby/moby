@@ -317,11 +317,11 @@ func (tp *tokenProvider) Token(ctx context.Context) (*auth.Token, error) {
 		ClientID:     tp.opts.ClientID,
 		ClientSecret: tp.opts.ClientSecret,
 	}
-	var options map[string]interface{}
+	var options map[string]any
 	// Do not pass workforce_pool_user_project when client authentication is used.
 	// The client ID is sufficient for determining the user project.
 	if tp.opts.WorkforcePoolUserProject != "" && tp.opts.ClientID == "" {
-		options = map[string]interface{}{
+		options = map[string]any{
 			"userProject": tp.opts.WorkforcePoolUserProject,
 		}
 	}

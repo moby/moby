@@ -52,7 +52,7 @@ func (sp *fileSubjectProvider) subjectToken(context.Context) (string, error) {
 	}
 	switch sp.Format.Type {
 	case fileTypeJSON:
-		jsonData := make(map[string]interface{})
+		jsonData := make(map[string]any)
 		err = json.Unmarshal(tokenBytes, &jsonData)
 		if err != nil {
 			return "", fmt.Errorf("credentials: failed to unmarshal subject token file: %w", err)

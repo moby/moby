@@ -28,7 +28,7 @@ import (
 )
 
 var (
-	computeTokenMetadata = map[string]interface{}{
+	computeTokenMetadata = map[string]any{
 		"auth.google.tokenSource":    "compute-metadata",
 		"auth.google.serviceAccount": "default",
 	}

@@ -371,7 +371,7 @@ type LogBucket struct {
 	//
 	// For example:
 	//
-	//	`projects/my-project/locations/global/buckets/my-bucket`
+	//   `projects/my-project/locations/global/buckets/my-bucket`
 	//
 	// For a list of supported locations, see [Supported
 	// Regions](https://cloud.google.com/logging/docs/region-support)
@@ -538,7 +538,7 @@ type LogView struct {
 	//
 	// For example:
 	//
-	//	`projects/my-project/locations/global/buckets/my-bucket/views/my-view`
+	//   `projects/my-project/locations/global/buckets/my-bucket/views/my-view`
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// Describes this view.
 	Description string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
@@ -558,8 +558,8 @@ type LogView struct {
 	//
 	// For example:
 	//
-	//	SOURCE("projects/myproject") AND resource.type = "gce_instance"
-	//	                             AND LOG_ID("stdout")
+	//   SOURCE("projects/myproject") AND resource.type = "gce_instance"
+	//                                AND LOG_ID("stdout")
 	Filter        string `protobuf:"bytes,7,opt,name=filter,proto3" json:"filter,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -646,9 +646,9 @@ type LogSink struct {
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// Required. The export destination:
 	//
-	//	"storage.googleapis.com/[GCS_BUCKET]"
-	//	"bigquery.googleapis.com/projects/[PROJECT_ID]/datasets/[DATASET]"
-	//	"pubsub.googleapis.com/projects/[PROJECT_ID]/topics/[TOPIC_ID]"
+	//     "storage.googleapis.com/[GCS_BUCKET]"
+	//     "bigquery.googleapis.com/projects/[PROJECT_ID]/datasets/[DATASET]"
+	//     "pubsub.googleapis.com/projects/[PROJECT_ID]/topics/[TOPIC_ID]"
 	//
 	// The sink's `writer_identity`, set when the sink is created, must have
 	// permission to write to the destination or else the log entries are not
@@ -663,7 +663,7 @@ type LogSink struct {
 	//
 	// For example:
 	//
-	//	`logName="projects/[PROJECT_ID]/logs/[LOG_ID]" AND severity>=ERROR`
+	//   `logName="projects/[PROJECT_ID]/logs/[LOG_ID]" AND severity>=ERROR`
 	Filter string `protobuf:"bytes,5,opt,name=filter,proto3" json:"filter,omitempty"`
 	// Optional. A description of this sink.
 	//
@@ -716,8 +716,8 @@ type LogSink struct {
 	// To only export entries from certain child projects, filter on the project
 	// part of the log name:
 	//
-	//	logName:("projects/test-project1/" OR "projects/test-project2/") AND
-	//	resource.type=gce_instance
+	//   logName:("projects/test-project1/" OR "projects/test-project2/") AND
+	//   resource.type=gce_instance
 	IncludeChildren bool `protobuf:"varint,9,opt,name=include_children,json=includeChildren,proto3" json:"include_children,omitempty"`
 	// Destination dependent options.
 	//
@@ -881,8 +881,7 @@ type BigQueryDataset struct {
 	// only).
 	//
 	// The dataset will have a resource path of
-	//
-	//	"bigquery.googleapis.com/projects/[PROJECT_ID]/datasets/[DATASET_ID]"
+	//   "bigquery.googleapis.com/projects/[PROJECT_ID]/datasets/[DATASET_ID]"
 	DatasetId     string `protobuf:"bytes,1,opt,name=dataset_id,json=datasetId,proto3" json:"dataset_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -932,14 +931,14 @@ type Link struct {
 	// A valid link id (at the end of the link name) must only have alphanumeric
 	// characters and underscores within it.
 	//
-	//	"projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]"
-	//	"organizations/[ORGANIZATION_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]"
-	//	"billingAccounts/[BILLING_ACCOUNT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]"
-	//	"folders/[FOLDER_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]"
+	//     "projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]"
+	//     "organizations/[ORGANIZATION_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]"
+	//     "billingAccounts/[BILLING_ACCOUNT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]"
+	//     "folders/[FOLDER_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]"
 	//
 	// For example:
 	//
-	//	`projects/my-project/locations/global/buckets/my-bucket/links/my_link
+	//   `projects/my-project/locations/global/buckets/my-bucket/links/my_link
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// Describes this link.
 	//
@@ -1096,10 +1095,10 @@ type ListBucketsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The parent resource whose buckets are to be listed:
 	//
-	//	"projects/[PROJECT_ID]/locations/[LOCATION_ID]"
-	//	"organizations/[ORGANIZATION_ID]/locations/[LOCATION_ID]"
-	//	"billingAccounts/[BILLING_ACCOUNT_ID]/locations/[LOCATION_ID]"
-	//	"folders/[FOLDER_ID]/locations/[LOCATION_ID]"
+	//     "projects/[PROJECT_ID]/locations/[LOCATION_ID]"
+	//     "organizations/[ORGANIZATION_ID]/locations/[LOCATION_ID]"
+	//     "billingAccounts/[BILLING_ACCOUNT_ID]/locations/[LOCATION_ID]"
+	//     "folders/[FOLDER_ID]/locations/[LOCATION_ID]"
 	//
 	// Note: The locations portion of the resource must be specified, but
 	// supplying the character `-` in place of [LOCATION_ID] will return all
@@ -1231,11 +1230,11 @@ type CreateBucketRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The resource in which to create the log bucket:
 	//
-	//	"projects/[PROJECT_ID]/locations/[LOCATION_ID]"
+	//     "projects/[PROJECT_ID]/locations/[LOCATION_ID]"
 	//
 	// For example:
 	//
-	//	`"projects/my-project/locations/global"`
+	//   `"projects/my-project/locations/global"`
 	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
 	// Required. A client-assigned identifier such as `"my-bucket"`. Identifiers
 	// are limited to 100 characters and can include only letters, digits,
@@ -1305,14 +1304,14 @@ type UpdateBucketRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The full resource name of the bucket to update.
 	//
-	//	"projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
-	//	"organizations/[ORGANIZATION_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
-	//	"billingAccounts/[BILLING_ACCOUNT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
-	//	"folders/[FOLDER_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
+	//     "projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
+	//     "organizations/[ORGANIZATION_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
+	//     "billingAccounts/[BILLING_ACCOUNT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
+	//     "folders/[FOLDER_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
 	//
 	// For example:
 	//
-	//	`"projects/my-project/locations/global/buckets/my-bucket"`
+	//   `"projects/my-project/locations/global/buckets/my-bucket"`
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// Required. The updated bucket.
 	Bucket *LogBucket `protobuf:"bytes,2,opt,name=bucket,proto3" json:"bucket,omitempty"`
@@ -1385,14 +1384,14 @@ type GetBucketRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The resource name of the bucket:
 	//
-	//	"projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
-	//	"organizations/[ORGANIZATION_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
-	//	"billingAccounts/[BILLING_ACCOUNT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
-	//	"folders/[FOLDER_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
+	//     "projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
+	//     "organizations/[ORGANIZATION_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
+	//     "billingAccounts/[BILLING_ACCOUNT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
+	//     "folders/[FOLDER_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
 	//
 	// For example:
 	//
-	//	`"projects/my-project/locations/global/buckets/my-bucket"`
+	//   `"projects/my-project/locations/global/buckets/my-bucket"`
 	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1440,14 +1439,14 @@ type DeleteBucketRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The full resource name of the bucket to delete.
 	//
-	//	"projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
-	//	"organizations/[ORGANIZATION_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
-	//	"billingAccounts/[BILLING_ACCOUNT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
-	//	"folders/[FOLDER_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
+	//     "projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
+	//     "organizations/[ORGANIZATION_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
+	//     "billingAccounts/[BILLING_ACCOUNT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
+	//     "folders/[FOLDER_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
 	//
 	// For example:
 	//
-	//	`"projects/my-project/locations/global/buckets/my-bucket"`
+	//   `"projects/my-project/locations/global/buckets/my-bucket"`
 	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1495,14 +1494,14 @@ type UndeleteBucketRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The full resource name of the bucket to undelete.
 	//
-	//	"projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
-	//	"organizations/[ORGANIZATION_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
-	//	"billingAccounts/[BILLING_ACCOUNT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
-	//	"folders/[FOLDER_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
+	//     "projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
+	//     "organizations/[ORGANIZATION_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
+	//     "billingAccounts/[BILLING_ACCOUNT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
+	//     "folders/[FOLDER_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
 	//
 	// For example:
 	//
-	//	`"projects/my-project/locations/global/buckets/my-bucket"`
+	//   `"projects/my-project/locations/global/buckets/my-bucket"`
 	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1550,7 +1549,7 @@ type ListViewsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The bucket whose views are to be listed:
 	//
-	//	"projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
+	//     "projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
 	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
 	// Optional. If present, then retrieve the next batch of results from the
 	// preceding call to this method. `pageToken` must be the value of
@@ -1679,11 +1678,11 @@ type CreateViewRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The bucket in which to create the view
 	//
-	//	`"projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"`
+	//     `"projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"`
 	//
 	// For example:
 	//
-	//	`"projects/my-project/locations/global/buckets/my-bucket"`
+	//   `"projects/my-project/locations/global/buckets/my-bucket"`
 	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
 	// Required. A client-assigned identifier such as `"my-view"`. Identifiers are
 	// limited to 100 characters and can include only letters, digits,
@@ -1751,11 +1750,11 @@ type UpdateViewRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The full resource name of the view to update
 	//
-	//	"projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/views/[VIEW_ID]"
+	//     "projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/views/[VIEW_ID]"
 	//
 	// For example:
 	//
-	//	`"projects/my-project/locations/global/buckets/my-bucket/views/my-view"`
+	//   `"projects/my-project/locations/global/buckets/my-bucket/views/my-view"`
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// Required. The updated view.
 	View *LogView `protobuf:"bytes,2,opt,name=view,proto3" json:"view,omitempty"`
@@ -1828,11 +1827,11 @@ type GetViewRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The resource name of the policy:
 	//
-	//	"projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/views/[VIEW_ID]"
+	//     "projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/views/[VIEW_ID]"
 	//
 	// For example:
 	//
-	//	`"projects/my-project/locations/global/buckets/my-bucket/views/my-view"`
+	//   `"projects/my-project/locations/global/buckets/my-bucket/views/my-view"`
 	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1880,11 +1879,11 @@ type DeleteViewRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The full resource name of the view to delete:
 	//
-	//	"projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/views/[VIEW_ID]"
+	//     "projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/views/[VIEW_ID]"
 	//
 	// For example:
 	//
-	//	`"projects/my-project/locations/global/buckets/my-bucket/views/my-view"`
+	//    `"projects/my-project/locations/global/buckets/my-bucket/views/my-view"`
 	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1932,10 +1931,10 @@ type ListSinksRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The parent resource whose sinks are to be listed:
 	//
-	//	"projects/[PROJECT_ID]"
-	//	"organizations/[ORGANIZATION_ID]"
-	//	"billingAccounts/[BILLING_ACCOUNT_ID]"
-	//	"folders/[FOLDER_ID]"
+	//     "projects/[PROJECT_ID]"
+	//     "organizations/[ORGANIZATION_ID]"
+	//     "billingAccounts/[BILLING_ACCOUNT_ID]"
+	//     "folders/[FOLDER_ID]"
 	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
 	// Optional. If present, then retrieve the next batch of results from the
 	// preceding call to this method. `pageToken` must be the value of
@@ -2063,14 +2062,14 @@ type GetSinkRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The resource name of the sink:
 	//
-	//	"projects/[PROJECT_ID]/sinks/[SINK_ID]"
-	//	"organizations/[ORGANIZATION_ID]/sinks/[SINK_ID]"
-	//	"billingAccounts/[BILLING_ACCOUNT_ID]/sinks/[SINK_ID]"
-	//	"folders/[FOLDER_ID]/sinks/[SINK_ID]"
+	//     "projects/[PROJECT_ID]/sinks/[SINK_ID]"
+	//     "organizations/[ORGANIZATION_ID]/sinks/[SINK_ID]"
+	//     "billingAccounts/[BILLING_ACCOUNT_ID]/sinks/[SINK_ID]"
+	//     "folders/[FOLDER_ID]/sinks/[SINK_ID]"
 	//
 	// For example:
 	//
-	//	`"projects/my-project/sinks/my-sink"`
+	//   `"projects/my-project/sinks/my-sink"`
 	SinkName      string `protobuf:"bytes,1,opt,name=sink_name,json=sinkName,proto3" json:"sink_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2118,15 +2117,15 @@ type CreateSinkRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The resource in which to create the sink:
 	//
-	//	"projects/[PROJECT_ID]"
-	//	"organizations/[ORGANIZATION_ID]"
-	//	"billingAccounts/[BILLING_ACCOUNT_ID]"
-	//	"folders/[FOLDER_ID]"
+	//     "projects/[PROJECT_ID]"
+	//     "organizations/[ORGANIZATION_ID]"
+	//     "billingAccounts/[BILLING_ACCOUNT_ID]"
+	//     "folders/[FOLDER_ID]"
 	//
 	// For examples:
 	//
-	//	`"projects/my-project"`
-	//	`"organizations/123456789"`
+	//   `"projects/my-project"`
+	//   `"organizations/123456789"`
 	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
 	// Required. The new sink, whose `name` parameter is a sink identifier that
 	// is not already in use.
@@ -2205,14 +2204,14 @@ type UpdateSinkRequest struct {
 	// Required. The full resource name of the sink to update, including the
 	// parent resource and the sink identifier:
 	//
-	//	"projects/[PROJECT_ID]/sinks/[SINK_ID]"
-	//	"organizations/[ORGANIZATION_ID]/sinks/[SINK_ID]"
-	//	"billingAccounts/[BILLING_ACCOUNT_ID]/sinks/[SINK_ID]"
-	//	"folders/[FOLDER_ID]/sinks/[SINK_ID]"
+	//     "projects/[PROJECT_ID]/sinks/[SINK_ID]"
+	//     "organizations/[ORGANIZATION_ID]/sinks/[SINK_ID]"
+	//     "billingAccounts/[BILLING_ACCOUNT_ID]/sinks/[SINK_ID]"
+	//     "folders/[FOLDER_ID]/sinks/[SINK_ID]"
 	//
 	// For example:
 	//
-	//	`"projects/my-project/sinks/my-sink"`
+	//   `"projects/my-project/sinks/my-sink"`
 	SinkName string `protobuf:"bytes,1,opt,name=sink_name,json=sinkName,proto3" json:"sink_name,omitempty"`
 	// Required. The updated sink, whose name is the same identifier that appears
 	// as part of `sink_name`.
@@ -2222,11 +2221,11 @@ type UpdateSinkRequest struct {
 	// field on the value of `writer_identity` in the updated sink depends on both
 	// the old and new values of this field:
 	//
-	//   - If the old and new values of this field are both false or both true,
+	// +   If the old and new values of this field are both false or both true,
 	//     then there is no change to the sink's `writer_identity`.
-	//   - If the old value is false and the new value is true, then
+	// +   If the old value is false and the new value is true, then
 	//     `writer_identity` is changed to a unique service account.
-	//   - It is an error if the old value is true and the new value is
+	// +   It is an error if the old value is true and the new value is
 	//     set to false or defaulted to false.
 	UniqueWriterIdentity bool `protobuf:"varint,3,opt,name=unique_writer_identity,json=uniqueWriterIdentity,proto3" json:"unique_writer_identity,omitempty"`
 	// Optional. Field mask that specifies the fields in `sink` that need
@@ -2236,7 +2235,7 @@ type UpdateSinkRequest struct {
 	// An empty `updateMask` is temporarily treated as using the following mask
 	// for backwards compatibility purposes:
 	//
-	//	`destination,filter,includeChildren`
+	//   `destination,filter,includeChildren`
 	//
 	// At some point in the future, behavior will be removed and specifying an
 	// empty `updateMask` will be an error.
@@ -2314,14 +2313,14 @@ type DeleteSinkRequest struct {
 	// Required. The full resource name of the sink to delete, including the
 	// parent resource and the sink identifier:
 	//
-	//	"projects/[PROJECT_ID]/sinks/[SINK_ID]"
-	//	"organizations/[ORGANIZATION_ID]/sinks/[SINK_ID]"
-	//	"billingAccounts/[BILLING_ACCOUNT_ID]/sinks/[SINK_ID]"
-	//	"folders/[FOLDER_ID]/sinks/[SINK_ID]"
+	//     "projects/[PROJECT_ID]/sinks/[SINK_ID]"
+	//     "organizations/[ORGANIZATION_ID]/sinks/[SINK_ID]"
+	//     "billingAccounts/[BILLING_ACCOUNT_ID]/sinks/[SINK_ID]"
+	//     "folders/[FOLDER_ID]/sinks/[SINK_ID]"
 	//
 	// For example:
 	//
-	//	`"projects/my-project/sinks/my-sink"`
+	//   `"projects/my-project/sinks/my-sink"`
 	SinkName      string `protobuf:"bytes,1,opt,name=sink_name,json=sinkName,proto3" json:"sink_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2369,10 +2368,10 @@ type CreateLinkRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The full resource name of the bucket to create a link for.
 	//
-	//	"projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
-	//	"organizations/[ORGANIZATION_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
-	//	"billingAccounts/[BILLING_ACCOUNT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
-	//	"folders/[FOLDER_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
+	//     "projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
+	//     "organizations/[ORGANIZATION_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
+	//     "billingAccounts/[BILLING_ACCOUNT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
+	//     "folders/[FOLDER_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]"
 	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
 	// Required. The new link.
 	Link *Link `protobuf:"bytes,2,opt,name=link,proto3" json:"link,omitempty"`
@@ -2440,10 +2439,10 @@ type DeleteLinkRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The full resource name of the link to delete.
 	//
-	//	"projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]"
-	//	 "organizations/[ORGANIZATION_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]"
-	//	 "billingAccounts/[BILLING_ACCOUNT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]"
-	//	 "folders/[FOLDER_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]"
+	//  "projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]"
+	//   "organizations/[ORGANIZATION_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]"
+	//   "billingAccounts/[BILLING_ACCOUNT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]"
+	//   "folders/[FOLDER_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]"
 	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2491,10 +2490,10 @@ type ListLinksRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The parent resource whose links are to be listed:
 	//
-	//	"projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/"
-	//	"organizations/[ORGANIZATION_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/"
-	//	"billingAccounts/[BILLING_ACCOUNT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/"
-	//	"folders/[FOLDER_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/
+	//   "projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/"
+	//   "organizations/[ORGANIZATION_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/"
+	//   "billingAccounts/[BILLING_ACCOUNT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/"
+	//   "folders/[FOLDER_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/
 	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
 	// Optional. If present, then retrieve the next batch of results from the
 	// preceding call to this method. `pageToken` must be the value of
@@ -2619,10 +2618,10 @@ type GetLinkRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The resource name of the link:
 	//
-	//	"projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]"
-	//	"organizations/[ORGANIZATION_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]"
-	//	"billingAccounts/[BILLING_ACCOUNT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]"
-	//	"folders/[FOLDER_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]
+	//   "projects/[PROJECT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]"
+	//   "organizations/[ORGANIZATION_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]"
+	//   "billingAccounts/[BILLING_ACCOUNT_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]"
+	//   "folders/[FOLDER_ID]/locations/[LOCATION_ID]/buckets/[BUCKET_ID]/links/[LINK_ID]
 	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2688,7 +2687,7 @@ type LogExclusion struct {
 	// For example, the following query matches 99% of low-severity log entries
 	// from Google Cloud Storage buckets:
 	//
-	//	`resource.type=gcs_bucket severity<ERROR sample(insertId, 0.99)`
+	//   `resource.type=gcs_bucket severity<ERROR sample(insertId, 0.99)`
 	Filter string `protobuf:"bytes,3,opt,name=filter,proto3" json:"filter,omitempty"`
 	// Optional. If set to True, then this exclusion is disabled and it does not
 	// exclude any log entries. You can [update an
@@ -2784,10 +2783,10 @@ type ListExclusionsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The parent resource whose exclusions are to be listed.
 	//
-	//	"projects/[PROJECT_ID]"
-	//	"organizations/[ORGANIZATION_ID]"
-	//	"billingAccounts/[BILLING_ACCOUNT_ID]"
-	//	"folders/[FOLDER_ID]"
+	//     "projects/[PROJECT_ID]"
+	//     "organizations/[ORGANIZATION_ID]"
+	//     "billingAccounts/[BILLING_ACCOUNT_ID]"
+	//     "folders/[FOLDER_ID]"
 	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
 	// Optional. If present, then retrieve the next batch of results from the
 	// preceding call to this method. `pageToken` must be the value of
@@ -2915,14 +2914,14 @@ type GetExclusionRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The resource name of an existing exclusion:
 	//
-	//	"projects/[PROJECT_ID]/exclusions/[EXCLUSION_ID]"
-	//	"organizations/[ORGANIZATION_ID]/exclusions/[EXCLUSION_ID]"
-	//	"billingAccounts/[BILLING_ACCOUNT_ID]/exclusions/[EXCLUSION_ID]"
-	//	"folders/[FOLDER_ID]/exclusions/[EXCLUSION_ID]"
+	//     "projects/[PROJECT_ID]/exclusions/[EXCLUSION_ID]"
+	//     "organizations/[ORGANIZATION_ID]/exclusions/[EXCLUSION_ID]"
+	//     "billingAccounts/[BILLING_ACCOUNT_ID]/exclusions/[EXCLUSION_ID]"
+	//     "folders/[FOLDER_ID]/exclusions/[EXCLUSION_ID]"
 	//
 	// For example:
 	//
-	//	`"projects/my-project/exclusions/my-exclusion"`
+	//   `"projects/my-project/exclusions/my-exclusion"`
 	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2970,15 +2969,15 @@ type CreateExclusionRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The parent resource in which to create the exclusion:
 	//
-	//	"projects/[PROJECT_ID]"
-	//	"organizations/[ORGANIZATION_ID]"
-	//	"billingAccounts/[BILLING_ACCOUNT_ID]"
-	//	"folders/[FOLDER_ID]"
+	//     "projects/[PROJECT_ID]"
+	//     "organizations/[ORGANIZATION_ID]"
+	//     "billingAccounts/[BILLING_ACCOUNT_ID]"
+	//     "folders/[FOLDER_ID]"
 	//
 	// For examples:
 	//
-	//	`"projects/my-logging-project"`
-	//	`"organizations/123456789"`
+	//   `"projects/my-logging-project"`
+	//   `"organizations/123456789"`
 	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
 	// Required. The new exclusion, whose `name` parameter is an exclusion name
 	// that is not already used in the parent resource.
@@ -3036,14 +3035,14 @@ type UpdateExclusionRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The resource name of the exclusion to update:
 	//
-	//	"projects/[PROJECT_ID]/exclusions/[EXCLUSION_ID]"
-	//	"organizations/[ORGANIZATION_ID]/exclusions/[EXCLUSION_ID]"
-	//	"billingAccounts/[BILLING_ACCOUNT_ID]/exclusions/[EXCLUSION_ID]"
-	//	"folders/[FOLDER_ID]/exclusions/[EXCLUSION_ID]"
+	//     "projects/[PROJECT_ID]/exclusions/[EXCLUSION_ID]"
+	//     "organizations/[ORGANIZATION_ID]/exclusions/[EXCLUSION_ID]"
+	//     "billingAccounts/[BILLING_ACCOUNT_ID]/exclusions/[EXCLUSION_ID]"
+	//     "folders/[FOLDER_ID]/exclusions/[EXCLUSION_ID]"
 	//
 	// For example:
 	//
-	//	`"projects/my-project/exclusions/my-exclusion"`
+	//   `"projects/my-project/exclusions/my-exclusion"`
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// Required. New values for the existing exclusion. Only the fields specified
 	// in `update_mask` are relevant.
@@ -3117,14 +3116,14 @@ type DeleteExclusionRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The resource name of an existing exclusion to delete:
 	//
-	//	"projects/[PROJECT_ID]/exclusions/[EXCLUSION_ID]"
-	//	"organizations/[ORGANIZATION_ID]/exclusions/[EXCLUSION_ID]"
-	//	"billingAccounts/[BILLING_ACCOUNT_ID]/exclusions/[EXCLUSION_ID]"
-	//	"folders/[FOLDER_ID]/exclusions/[EXCLUSION_ID]"
+	//     "projects/[PROJECT_ID]/exclusions/[EXCLUSION_ID]"
+	//     "organizations/[ORGANIZATION_ID]/exclusions/[EXCLUSION_ID]"
+	//     "billingAccounts/[BILLING_ACCOUNT_ID]/exclusions/[EXCLUSION_ID]"
+	//     "folders/[FOLDER_ID]/exclusions/[EXCLUSION_ID]"
 	//
 	// For example:
 	//
-	//	`"projects/my-project/exclusions/my-exclusion"`
+	//   `"projects/my-project/exclusions/my-exclusion"`
 	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3177,14 +3176,14 @@ type GetCmekSettingsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The resource for which to retrieve CMEK settings.
 	//
-	//	"projects/[PROJECT_ID]/cmekSettings"
-	//	"organizations/[ORGANIZATION_ID]/cmekSettings"
-	//	"billingAccounts/[BILLING_ACCOUNT_ID]/cmekSettings"
-	//	"folders/[FOLDER_ID]/cmekSettings"
+	//     "projects/[PROJECT_ID]/cmekSettings"
+	//     "organizations/[ORGANIZATION_ID]/cmekSettings"
+	//     "billingAccounts/[BILLING_ACCOUNT_ID]/cmekSettings"
+	//     "folders/[FOLDER_ID]/cmekSettings"
 	//
 	// For example:
 	//
-	//	`"organizations/12345/cmekSettings"`
+	//   `"organizations/12345/cmekSettings"`
 	//
 	// Note: CMEK for the Log Router can be configured for Google Cloud projects,
 	// folders, organizations and billing accounts. Once configured for an
@@ -3242,14 +3241,14 @@ type UpdateCmekSettingsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The resource name for the CMEK settings to update.
 	//
-	//	"projects/[PROJECT_ID]/cmekSettings"
-	//	"organizations/[ORGANIZATION_ID]/cmekSettings"
-	//	"billingAccounts/[BILLING_ACCOUNT_ID]/cmekSettings"
-	//	"folders/[FOLDER_ID]/cmekSettings"
+	//     "projects/[PROJECT_ID]/cmekSettings"
+	//     "organizations/[ORGANIZATION_ID]/cmekSettings"
+	//     "billingAccounts/[BILLING_ACCOUNT_ID]/cmekSettings"
+	//     "folders/[FOLDER_ID]/cmekSettings"
 	//
 	// For example:
 	//
-	//	`"organizations/12345/cmekSettings"`
+	//   `"organizations/12345/cmekSettings"`
 	//
 	// Note: CMEK for the Log Router can currently only be configured for Google
 	// Cloud organizations. Once configured, it applies to all projects and
@@ -3342,11 +3341,13 @@ type CmekSettings struct {
 	//
 	// KMS key name format:
 	//
-	//	"projects/[PROJECT_ID]/locations/[LOCATION]/keyRings/[KEYRING]/cryptoKeys/[KEY]"
+	//     "projects/[PROJECT_ID]/locations/[LOCATION]/keyRings/[KEYRING]/cryptoKeys/[KEY]"
 	//
 	// For example:
 	//
-	//	`"projects/my-project/locations/us-central1/keyRings/my-ring/cryptoKeys/my-key"`
+	//   `"projects/my-project/locations/us-central1/keyRings/my-ring/cryptoKeys/my-key"`
+	//
+	//
 	//
 	// To enable CMEK for the Log Router, set this field to a valid
 	// `kms_key_name` for which the associated service account has the required
@@ -3369,11 +3370,11 @@ type CmekSettings struct {
 	//
 	// KMS key name format:
 	//
-	//	"projects/[PROJECT_ID]/locations/[LOCATION]/keyRings/[KEYRING]/cryptoKeys/[KEY]/cryptoKeyVersions/[VERSION]"
+	//     "projects/[PROJECT_ID]/locations/[LOCATION]/keyRings/[KEYRING]/cryptoKeys/[KEY]/cryptoKeyVersions/[VERSION]"
 	//
 	// For example:
 	//
-	//	`"projects/my-project/locations/us-central1/keyRings/my-ring/cryptoKeys/my-key/cryptoKeyVersions/1"`
+	//   `"projects/my-project/locations/us-central1/keyRings/my-ring/cryptoKeys/my-key/cryptoKeyVersions/1"`
 	//
 	// This is a read-only field used to convey the specific configured
 	// CryptoKeyVersion of `kms_key` that has been configured. It will be
@@ -3468,14 +3469,14 @@ type GetSettingsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The resource for which to retrieve settings.
 	//
-	//	"projects/[PROJECT_ID]/settings"
-	//	"organizations/[ORGANIZATION_ID]/settings"
-	//	"billingAccounts/[BILLING_ACCOUNT_ID]/settings"
-	//	"folders/[FOLDER_ID]/settings"
+	//     "projects/[PROJECT_ID]/settings"
+	//     "organizations/[ORGANIZATION_ID]/settings"
+	//     "billingAccounts/[BILLING_ACCOUNT_ID]/settings"
+	//     "folders/[FOLDER_ID]/settings"
 	//
 	// For example:
 	//
-	//	`"organizations/12345/settings"`
+	//   `"organizations/12345/settings"`
 	//
 	// Note: Settings for the Log Router can be get for Google Cloud projects,
 	// folders, organizations and billing accounts. Currently it can only be
@@ -3533,11 +3534,11 @@ type UpdateSettingsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The resource name for the settings to update.
 	//
-	//	"organizations/[ORGANIZATION_ID]/settings"
+	//     "organizations/[ORGANIZATION_ID]/settings"
 	//
 	// For example:
 	//
-	//	`"organizations/12345/settings"`
+	//   `"organizations/12345/settings"`
 	//
 	// Note: Settings for the Log Router can currently only be configured for
 	// Google Cloud organizations. Once configured, it applies to all projects and
@@ -3622,11 +3623,13 @@ type Settings struct {
 	//
 	// KMS key name format:
 	//
-	//	"projects/[PROJECT_ID]/locations/[LOCATION]/keyRings/[KEYRING]/cryptoKeys/[KEY]"
+	//     "projects/[PROJECT_ID]/locations/[LOCATION]/keyRings/[KEYRING]/cryptoKeys/[KEY]"
 	//
 	// For example:
 	//
-	//	`"projects/my-project/locations/us-central1/keyRings/my-ring/cryptoKeys/my-key"`
+	//   `"projects/my-project/locations/us-central1/keyRings/my-ring/cryptoKeys/my-key"`
+	//
+	//
 	//
 	// To enable CMEK for the Log Router, set this field to a valid
 	// `kms_key_name` for which the associated service account has the required
@@ -3742,7 +3745,7 @@ type CopyLogEntriesRequest struct {
 	//
 	// For example:
 	//
-	//	`"projects/my-project/locations/global/buckets/my-source-bucket"`
+	//   `"projects/my-project/locations/global/buckets/my-source-bucket"`
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// Optional. A filter specifying which log entries to copy. The filter must be
 	// no more than 20k characters. An empty filter matches all log entries.

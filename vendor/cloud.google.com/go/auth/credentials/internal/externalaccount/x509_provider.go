@@ -29,6 +29,7 @@ import (
 	"strings"
 	"time"
 
+	"cloud.google.com/go/auth/internal"
 	"cloud.google.com/go/auth/internal/transport/cert"
 	"github.com/googleapis/enterprise-certificate-proxy/client"
 )
@@ -117,10 +118,10 @@ func readTrustChain(trustChainPath string) ([]*x509.Certificate, error) {
 	}
 
 	// Split the file content into PEM certificate blocks.
-	certBlocks := strings.Split(string(trustChainData), pemCertificateHeader)
+	certBlocks := strings.SplitSeq(string(trustChainData), pemCertificateHeader)
 
 	// Iterate over each certificate block.
-	for _, certBlock := range certBlocks {
+	for certBlock := range certBlocks {
 		// Trim whitespace from the block.
 		certBlock = strings.TrimSpace(certBlock)
 
@@ -250,8 +251,9 @@ func createX509Client(certificateConfigLocation string) (*http.Client, error) {
 
 	// Create a client with default settings plus the X509 workload cert and key.
 	client := &http.Client{
-		Transport: trans,
-		Timeout:   30 * time.Second,
+		Transport:     trans,
+		Timeout:       30 * time.Second,
+		CheckRedirect: internal.DisableRedirects,
 	}
 
 	return client, nil

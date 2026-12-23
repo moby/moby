@@ -25,6 +25,7 @@ import (
 
 	"cloud.google.com/go/auth"
 	detect "cloud.google.com/go/auth/credentials"
+	"cloud.google.com/go/auth/internal"
 	"cloud.google.com/go/auth/internal/transport"
 	"cloud.google.com/go/auth/internal/transport/headers"
 	"github.com/googleapis/gax-go/v2/internallog"
@@ -209,7 +210,8 @@ func AddAuthorizationMiddleware(client *http.Client, creds *auth.Credentials) er
 
 // NewClient returns a [net/http.Client] that can be used to communicate with a
 // Google cloud service, configured with the provided [Options]. It
-// automatically appends Authorization headers to all outgoing requests.
+// automatically appends Authorization headers to all outgoing requests and
+// disables following HTTP redirects by default.
 func NewClient(opts *Options) (*http.Client, error) {
 	if err := opts.validate(); err != nil {
 		return nil, err
@@ -241,7 +243,8 @@ func NewClient(opts *Options) (*http.Client, error) {
 		return nil, err
 	}
 	return &http.Client{
-		Transport: trans,
+		Transport:     trans,
+		CheckRedirect: internal.DisableRedirects,
 	}, nil
 }
 

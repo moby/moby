@@ -98,7 +98,7 @@ type Token struct {
 	Expiry time.Time
 	// Metadata  may include, but is not limited to, the body of the token
 	// response returned by the server.
-	Metadata map[string]interface{} // TODO(codyoss): maybe make a method to flatten metadata to avoid []string for url.Values
+	Metadata map[string]any // TODO(codyoss): maybe make a method to flatten metadata to avoid []string for url.Values
 }
 
 // IsValid reports that a [Token] is non-nil, has a [Token.Value], and has not
@@ -482,7 +482,7 @@ type Options2LO struct {
 	// Audience specifies the "aud" in the JWT. Optional.
 	Audience string
 	// PrivateClaims allows specifying any custom claims for the JWT. Optional.
-	PrivateClaims map[string]interface{}
+	PrivateClaims map[string]any
 	// UniverseDomain is the default service domain for a given Cloud universe.
 	UniverseDomain string
 
@@ -594,7 +594,7 @@ func (tp tokenProvider2LO) Token(ctx context.Context) (*Token, error) {
 		Value: tokenRes.AccessToken,
 		Type:  tokenRes.TokenType,
 	}
-	token.Metadata = make(map[string]interface{})
+	token.Metadata = make(map[string]any)
 	json.Unmarshal(body, &token.Metadata) // no error checks for optional fields
 
 	if secs := tokenRes.ExpiresIn; secs > 0 {
@@ -606,7 +606,9 @@ func (tp tokenProvider2LO) Token(ctx context.Context) (*Token, error) {
 		if err != nil {
 			return nil, fmt.Errorf("auth: error decoding JWT token: %w", err)
 		}
-		token.Expiry = time.Unix(claimSet.Exp, 0)
+		if exp := claimSet.Expiry(); !exp.IsZero() {
+			token.Expiry = exp
+		}
 	}
 	if tp.opts.UseIDToken {
 		if tokenRes.IDToken == "" {

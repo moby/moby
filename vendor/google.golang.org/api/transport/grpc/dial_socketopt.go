@@ -3,7 +3,6 @@
 // license that can be found in the LICENSE file.
 
 //go:build go1.11 && linux
-// +build go1.11,linux
 
 package grpc
 

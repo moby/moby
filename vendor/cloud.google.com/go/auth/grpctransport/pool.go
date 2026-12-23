@@ -59,7 +59,7 @@ func (p *singleConnPool) private()                     {}
 type roundRobinConnPool struct {
 	conns []*grpc.ClientConn
 
-	idx uint32 // access via sync/atomic
+	idx atomic.Uint32 // access via sync/atomic
 }
 
 func (p *roundRobinConnPool) Len() int {
@@ -67,7 +67,7 @@ func (p *roundRobinConnPool) Len() int {
 }
 
 func (p *roundRobinConnPool) Connection() *grpc.ClientConn {
-	i := atomic.AddUint32(&p.idx, 1)
+	i := p.idx.Add(1)
 	return p.conns[i%uint32(len(p.conns))]
 }
 
@@ -84,7 +84,7 @@ func (p *roundRobinConnPool) Close() error {
 	return errs
 }
 
-func (p *roundRobinConnPool) Invoke(ctx context.Context, method string, args interface{}, reply interface{}, opts ...grpc.CallOption) error {
+func (p *roundRobinConnPool) Invoke(ctx context.Context, method string, args any, reply any, opts ...grpc.CallOption) error {
 	return p.Connection().Invoke(ctx, method, args, reply, opts...)
 }
 

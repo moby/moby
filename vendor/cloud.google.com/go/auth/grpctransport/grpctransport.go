@@ -22,9 +22,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -85,6 +87,9 @@ var codeToStr = [...]string{
 var (
 	// Set at init time by dial_socketopt.go. If nil, socketopt is not supported.
 	timeoutDialerOption grpc.DialOption
+
+	// Assign to var for unit test replacement.
+	grpcDialContext = grpc.DialContext
 )
 
 // ClientCertProvider is a function that returns a TLS client certificate to be
@@ -227,6 +232,10 @@ type InternalOptions struct {
 	EnableDirectPathXds bool
 	// EnableDirectPathXdsOverInterconnect enables DirectPath over Google Cloud
 	// Interconnect (on-premises xDS name resolution via google-c2p with force-xds).
+	// The channel negotiates TLS rather than ALTS, which is unavailable outside
+	// Google Cloud. Application Default Credentials must still be configured
+	// because the google-c2p resolver uses them for its connection to the control
+	// plane.
 	EnableDirectPathXdsOverInterconnect bool
 	// EnableJWTWithScope specifies if scope can be used with self-signed JWT.
 	EnableJWTWithScope bool
@@ -292,7 +301,7 @@ func dial(ctx context.Context, secure bool, opts *Options) (*grpc.ClientConn, er
 		Endpoint:           opts.Endpoint,
 		ClientCertProvider: opts.ClientCertProvider,
 		Client:             opts.client(),
-		UniverseDomain:     opts.UniverseDomain,
+		UniverseDomain:     opts.clientUniverseDomain(),
 		Logger:             opts.logger(),
 	}
 	if io := opts.InternalOptions; io != nil {
@@ -343,11 +352,8 @@ func dial(ctx context.Context, secure bool, opts *Options) (*grpc.ClientConn, er
 			optsClone := opts.resolveDetectOptions()
 			if transportCreds.TransportType == transport.TransportTypeMTLSS2A {
 				// Check that the client allows requesting hard-bound token for the transport type mTLS using S2A.
-				for _, ev := range opts.InternalOptions.AllowHardBoundTokens {
-					if ev == "MTLS_S2A" {
-						optsClone.TokenBindingType = credentials.MTLSHardBinding
-						break
-					}
+				if slices.Contains(opts.InternalOptions.AllowHardBoundTokens, "MTLS_S2A") {
+					optsClone.TokenBindingType = credentials.MTLSHardBinding
 				}
 			}
 			var err error
@@ -379,7 +385,7 @@ func dial(ctx context.Context, secure bool, opts *Options) (*grpc.ClientConn, er
 			}),
 		)
 		// Attempt Direct Path
-		grpcOpts, transportCreds.Endpoint, err = configureDirectPath(grpcOpts, opts, transportCreds.Endpoint, creds, metadata)
+		grpcOpts, transportCreds.Endpoint, err = configureDirectPath(ctx, grpcOpts, opts, transportCreds.Endpoint, creds, metadata)
 		if err != nil {
 			return nil, err
 		}
@@ -391,7 +397,7 @@ func dial(ctx context.Context, secure bool, opts *Options) (*grpc.ClientConn, er
 	grpcOpts = addOpenTelemetryStatsHandler(grpcOpts, opts, transportCreds.Endpoint)
 	grpcOpts = append(grpcOpts, opts.GRPCDialOpts...)
 
-	return grpc.DialContext(ctx, transportCreds.Endpoint, grpcOpts...)
+	return grpcDialContext(ctx, transportCreds.Endpoint, grpcOpts...)
 }
 
 // grpcKeyProvider satisfies https://pkg.go.dev/google.golang.org/grpc/credentials#PerRPCCredentials.
@@ -404,9 +410,7 @@ type grpcKeyProvider struct {
 func (g *grpcKeyProvider) GetRequestMetadata(ctx context.Context, uri ...string) (map[string]string, error) {
 	metadata := make(map[string]string, len(g.metadata)+1)
 	metadata["X-goog-api-key"] = g.apiKey
-	for k, v := range g.metadata {
-		metadata[k] = v
-	}
+	maps.Copy(metadata, g.metadata)
 	return metadata, nil
 }
 
@@ -467,9 +471,7 @@ func (c *grpcCredentialsProvider) GetRequestMetadata(ctx context.Context, uri ..
 	}
 	metadata := make(map[string]string, len(c.metadata)+1)
 	headers.SetAuthMetadata(ctx, token, c.endpoint, metadata)
-	for k, v := range c.metadata {
-		metadata[k] = v
-	}
+	maps.Copy(metadata, c.metadata)
 	return metadata, nil
 }
 

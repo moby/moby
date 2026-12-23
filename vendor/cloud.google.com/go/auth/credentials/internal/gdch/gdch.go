@@ -172,7 +172,7 @@ func (g gdchProvider) Token(ctx context.Context) (*auth.Token, error) {
 		Value: tokenRes.AccessToken,
 		Type:  tokenRes.TokenType,
 	}
-	raw := make(map[string]interface{})
+	raw := make(map[string]any)
 	json.Unmarshal(body, &raw) // no error checks for optional fields
 	token.Metadata = raw
 

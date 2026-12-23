@@ -61,7 +61,7 @@ type PageInfo struct {
 	bufLen func() int
 
 	// Function that returns the buffer, after setting the buffer variable to nil.
-	takeBuf func() interface{}
+	takeBuf func() any
 
 	// Set to true on first call to PageInfo.next or Pager.NextPage. Used to check
 	// for calls to both Next and NextPage with the same iterator.
@@ -87,7 +87,7 @@ var NewPageInfo = newPageInfo
 // It is up to the iterator using these to remove items from the buffer:
 // typically by performing a pop in its Next. If items are not removed from the
 // buffer, memory may grow unbounded.
-func newPageInfo(fetch func(int, string) (string, error), bufLen func() int, takeBuf func() interface{}) (pi *PageInfo, next func() error) {
+func newPageInfo(fetch func(int, string) (string, error), bufLen func() int, takeBuf func() any) (pi *PageInfo, next func() error) {
 	pi = &PageInfo{
 		fetch:   fetch,
 		bufLen:  bufLen,
@@ -190,7 +190,7 @@ func NewPager(iter Pageable, pageSize int, pageToken string) *Pager {
 //
 // It is possible for NextPage to return a single zero-length page along with
 // an empty page token when there are no more items in the iteration.
-func (p *Pager) NextPage(slicep interface{}) (nextPageToken string, err error) {
+func (p *Pager) NextPage(slicep any) (nextPageToken string, err error) {
 	p.pageInfo.nextPageCalled = true
 	if p.pageInfo.err != nil {
 		return "", p.pageInfo.err

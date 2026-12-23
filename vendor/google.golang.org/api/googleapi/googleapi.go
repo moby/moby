@@ -70,7 +70,7 @@ type Error struct {
 	// explicitly referenced by the JSON server response.
 	Message string `json:"message"`
 	// Details provide more context to an error.
-	Details []interface{} `json:"details"`
+	Details []any `json:"details"`
 	// Body is the raw response returned by the server.
 	// It is often but not always JSON, depending on how the request fails.
 	Body string
@@ -233,7 +233,7 @@ var WithDataWrapper = MarshalStyle(true)
 var WithoutDataWrapper = MarshalStyle(false)
 
 // JSONReader is like JSONBuffer, but returns an io.Reader instead.
-func (wrap MarshalStyle) JSONReader(v interface{}) (io.Reader, error) {
+func (wrap MarshalStyle) JSONReader(v any) (io.Reader, error) {
 	buf, err := wrap.JSONBuffer(v)
 	if err != nil {
 		return nil, err
@@ -242,7 +242,7 @@ func (wrap MarshalStyle) JSONReader(v interface{}) (io.Reader, error) {
 }
 
 // JSONBuffer encodes the body and wraps it if needed.
-func (wrap MarshalStyle) JSONBuffer(v interface{}) (*bytes.Buffer, error) {
+func (wrap MarshalStyle) JSONBuffer(v any) (*bytes.Buffer, error) {
 	buf := new(bytes.Buffer)
 	if wrap {
 		buf.Write([]byte(`{"data": `))
@@ -424,7 +424,7 @@ func CloseBody(res *http.Response) {
 	// See https://codereview.appspot.com/58240043
 	// and https://codereview.appspot.com/49570044
 	buf := make([]byte, 1)
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		_, err := res.Body.Read(buf)
 		if err != nil {
 			break
@@ -437,7 +437,7 @@ func CloseBody(res *http.Response) {
 // VariantType returns the type name of the given variant.
 // If the map doesn't contain the named key or the value is not a []interface{}, "" is returned.
 // This is used to support "variant" APIs that can return one of a number of different types.
-func VariantType(t map[string]interface{}) string {
+func VariantType(t map[string]any) string {
 	s, _ := t["type"].(string)
 	return s
 }
@@ -445,7 +445,7 @@ func VariantType(t map[string]interface{}) string {
 // ConvertVariant uses the JSON encoder/decoder to fill in the struct 'dst' with the fields found in variant 'v'.
 // This is used to support "variant" APIs that can return one of a number of different types.
 // It reports whether the conversion was successful.
-func ConvertVariant(v map[string]interface{}, dst interface{}) bool {
+func ConvertVariant(v map[string]any, dst any) bool {
 	var buf bytes.Buffer
 	err := json.NewEncoder(&buf).Encode(v)
 	if err != nil {

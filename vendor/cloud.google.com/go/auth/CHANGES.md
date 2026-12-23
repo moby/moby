@@ -1,5 +1,54 @@
 # Changes
 
+## [0.24.7](https://github.com/googleapis/google-cloud-go/compare/auth/v0.24.6...auth/v0.24.7) (2026-12-14)
+
+
+### Bug Fixes
+
+* **auth/credentials/idtoken:** Authenticate IAM requests and honor custom HTTP client ([#21147](https://github.com/googleapis/google-cloud-go/issues/21147)) ([873a517](https://github.com/googleapis/google-cloud-go/commit/873a5177e129690153229417fa5fb151618cc052)), refs [#19939](https://github.com/googleapis/google-cloud-go/issues/19939)
+* **auth/credentials/idtoken:** Validate universe domain and return file read errors ([#21100](https://github.com/googleapis/google-cloud-go/issues/21100)) ([56a589d](https://github.com/googleapis/google-cloud-go/commit/56a589d7cdf39f958af4daa566de822b0057de76))
+
+## [0.24.6](https://github.com/googleapis/google-cloud-go/compare/auth/v0.24.5...auth/v0.24.6) (2026-12-10)
+
+
+### Bug Fixes
+
+* **auth/credentials/idtoken:** Reject null JWT header and payload segments ([#21076](https://github.com/googleapis/google-cloud-go/issues/21076)) ([ed889fc](https://github.com/googleapis/google-cloud-go/commit/ed889fc070d2b2271c57f8257b451e2f96a673d9))
+* **auth/internal/transport:** Guard non-GDU mTLS against hardcoded GDU endpoints ([#21077](https://github.com/googleapis/google-cloud-go/issues/21077)) ([a9ea753](https://github.com/googleapis/google-cloud-go/commit/a9ea75315ae2953fd99d034948b2d6f62eeaffe3))
+* **auth:** Disable redirection by default for created http clients ([#21102](https://github.com/googleapis/google-cloud-go/issues/21102)) ([12bf595](https://github.com/googleapis/google-cloud-go/commit/12bf5959b0db903374fe6ec5b2a57fd988af5fd4))
+
+## [0.24.5](https://github.com/googleapis/google-cloud-go/compare/auth/v0.24.4...auth/v0.24.5) (2026-11-25)
+
+
+### Bug Fixes
+
+* **auth/credentials/downscope:** Update universe resolution ([#20967](https://github.com/googleapis/google-cloud-go/issues/20967)) ([16e0475](https://github.com/googleapis/google-cloud-go/commit/16e0475f95988d1336f86b410bea47a6bf4dc741))
+* **auth:** Add ES256 length validation ([#20949](https://github.com/googleapis/google-cloud-go/issues/20949)) ([35958cc](https://github.com/googleapis/google-cloud-go/commit/35958cc69e5d5e711357140f3314ac5519776cf8))
+* **auth:** Improve directpath resolution ([#21004](https://github.com/googleapis/google-cloud-go/issues/21004)) ([ceeb6a1](https://github.com/googleapis/google-cloud-go/commit/ceeb6a14f159e696e83ef596e6fc8ffca1acfab8))
+
+## [0.24.4](https://github.com/googleapis/google-cloud-go/compare/auth/v0.24.3...auth/v0.24.4) (2026-11-09)
+
+
+### Bug Fixes
+
+* **auth/grpctransport:** Use TLS for DirectPath over Interconnect channels ([#20771](https://github.com/googleapis/google-cloud-go/issues/20771)) ([39436d1](https://github.com/googleapis/google-cloud-go/commit/39436d186675a64b1db5880b3346c6827d2bc5ec))
+* **auth:** Use JWT exp claim for ID token expiry ([#20859](https://github.com/googleapis/google-cloud-go/issues/20859)) ([726bdb3](https://github.com/googleapis/google-cloud-go/commit/726bdb377849a63250a7b1e6aa329a173c265b3f)), refs [#20839](https://github.com/googleapis/google-cloud-go/issues/20839)
+
+## [0.24.3](https://github.com/googleapis/google-cloud-go/compare/auth/v0.24.2...auth/v0.24.3) (2026-11-05)
+
+
+### Bug Fixes
+
+* **auth:** Strip -fips suffix from AWS service name in SigV4 signer ([#20805](https://github.com/googleapis/google-cloud-go/issues/20805)) ([7a1474c](https://github.com/googleapis/google-cloud-go/commit/7a1474c2200c170f8f087212567ac72e49be2378))
+
+## [0.24.2](https://github.com/googleapis/google-cloud-go/compare/auth/v0.24.1...auth/v0.24.2) (2026-10-28)
+
+
+### Bug Fixes
+
+* Adds additional validation for REST RPC requests ([#20753](https://github.com/googleapis/google-cloud-go/issues/20753)) ([7827181](https://github.com/googleapis/google-cloud-go/commit/7827181e7cb653fb69645c538b162b2c7490b0bb))
+* **auth/grpctransport:** Use storage-direct authority for Interconnect ([#20738](https://github.com/googleapis/google-cloud-go/issues/20738)) ([232cbe4](https://github.com/googleapis/google-cloud-go/commit/232cbe4bf444d2b697c456012cc703bff81006a3))
+
 ## [0.24.1](https://github.com/googleapis/google-cloud-go/compare/auth/v0.24.0...auth/v0.24.1) (2026-10-08)
 
 
