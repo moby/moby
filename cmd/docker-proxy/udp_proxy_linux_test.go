@@ -5,7 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/ipv4"
 	"gotest.tools/v3/assert"
+	is "gotest.tools/v3/assert/cmp"
 )
 
 // TestUDPOneSided makes sure that the conntrack entry isn't GC'd if the
@@ -75,4 +77,74 @@ func TestUDPOneSided(t *testing.T) {
 	msg := <-msgs
 	assert.Equal(t, string(msg.data), "hello")
 	assert.Check(t, msg.saddr.Port != expSaddr.Port)
+}
+
+// startUDPEchoProxy runs a UDP proxy, listening on the IPv4 wildcard address,
+// in front of an echo server. It returns the proxy's port.
+func startUDPEchoProxy(t *testing.T) int {
+	t.Helper()
+
+	backend := NewEchoServer(t, "udp", "127.0.0.1:0", EchoServerOptions{})
+	backend.Run()
+	t.Cleanup(backend.Close)
+
+	frontend, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero})
+	assert.NilError(t, err)
+	assert.NilError(t, ipv4.NewPacketConn(frontend).SetControlMessage(ipv4.FlagDst, true))
+
+	proxy, err := NewUDPProxy(frontend, backend.LocalAddr().(*net.UDPAddr), ip4)
+	assert.NilError(t, err)
+	t.Cleanup(proxy.Close)
+	go proxy.Run()
+
+	return frontend.LocalAddr().(*net.UDPAddr).Port
+}
+
+// udpEcho sends a datagram to dst and returns the source address of the reply.
+func udpEcho(t *testing.T, client *net.UDPConn, dst *net.UDPAddr) string {
+	t.Helper()
+
+	_, err := client.WriteToUDP([]byte("hello"), dst)
+	assert.NilError(t, err)
+	assert.NilError(t, client.SetReadDeadline(time.Now().Add(2*time.Second)))
+	_, from, err := client.ReadFromUDP(make([]byte, 16))
+	assert.NilError(t, err, "no reply to the datagram sent to %s", dst.IP)
+	return from.IP.String()
+}
+
+// TestUDPBroadcastReply makes sure replies to broadcast datagrams are sent from
+// a local unicast address, as a broadcast address can't be used as a source.
+func TestUDPBroadcastReply(t *testing.T) {
+	port := startUDPEchoProxy(t)
+
+	for _, tc := range []struct {
+		name string
+		dst  net.IP
+	}{
+		{name: "limited broadcast", dst: net.IPv4bcast},
+		{name: "subnet broadcast", dst: net.IPv4(127, 255, 255, 255)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero})
+			assert.NilError(t, err)
+			defer client.Close()
+
+			from := udpEcho(t, client, &net.UDPAddr{IP: tc.dst, Port: port})
+			assert.Check(t, from != tc.dst.String())
+		})
+	}
+}
+
+func TestReadReplyAddrFromCmsg(t *testing.T) {
+	for _, ipVer := range []ipVersion{ip4, ip6} {
+		addr, err := readReplyAddrFromCmsg(nil, ipVer)
+		assert.NilError(t, err)
+		assert.Check(t, is.Nil(addr))
+	}
+
+	// Marshal puts Src into ipi_spec_dst.
+	oob := (&ipv4.ControlMessage{Src: net.IPv4(192, 0, 2, 1).To4()}).Marshal()
+	addr, err := readReplyAddrFromCmsg(oob, ip4)
+	assert.NilError(t, err)
+	assert.Check(t, is.Equal(addr.String(), "192.0.2.1"))
 }
