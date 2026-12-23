@@ -24,12 +24,15 @@ const (
 	UDPBufSize = 65507
 )
 
-// A net.Addr where the IP is split into two fields so you can use it as a key
-// in a map:
+// connTrackKey identifies a flow. The client's IP is split into two fields so
+// that the struct can be used as a key in a map.
 type connTrackKey struct {
 	IPHigh uint64
 	IPLow  uint64
 	Port   int
+	// Local is the address replies are sent from. A client using one socket to
+	// send to several local addresses needs a flow for each of them.
+	Local string
 }
 
 func newConnTrackKey(addr *net.UDPAddr) *connTrackKey {
@@ -173,7 +176,14 @@ func (proxy *UDPProxy) Run() {
 			break
 		}
 
+		daddr, err := readReplyAddrFromCmsg(oob[:oobn], proxy.ipVer)
+		if err != nil {
+			log.Printf("Failed to parse control message: %v", err)
+			continue
+		}
+
 		fromKey := newConnTrackKey(from)
+		fromKey.Local = string(daddr)
 		proxy.connTrackLock.Lock()
 		cte, hit := proxy.connTrackTable[*fromKey]
 		if !hit {
@@ -185,13 +195,6 @@ func (proxy *UDPProxy) Run() {
 			}
 			cte = newConnTrackEntry(proxyConn)
 			proxy.connTrackTable[*fromKey] = cte
-
-			daddr, err := readReplyAddrFromCmsg(oob[:oobn], proxy.ipVer)
-			if err != nil {
-				log.Printf("Failed to parse control message: %v", err)
-				proxy.connTrackLock.Unlock()
-				continue
-			}
 
 			go proxy.replyLoop(cte, daddr, from, fromKey)
 		}

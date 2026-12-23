@@ -135,6 +135,27 @@ func TestUDPBroadcastReply(t *testing.T) {
 	}
 }
 
+// TestUDPReplyAddressPerDestination makes sure a client using one socket to
+// send to several addresses gets each reply from the matching address.
+func TestUDPReplyAddressPerDestination(t *testing.T) {
+	port := startUDPEchoProxy(t)
+
+	client, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero})
+	assert.NilError(t, err)
+	defer client.Close()
+
+	for i, tc := range []struct{ dst, from string }{
+		{dst: "127.255.255.255", from: "127.0.0.1"},
+		{dst: "127.0.0.2", from: "127.0.0.2"},
+		{dst: "127.0.0.1", from: "127.0.0.1"},
+		{dst: "127.0.0.2", from: "127.0.0.2"},
+		{dst: "127.255.255.255", from: "127.0.0.1"},
+	} {
+		from := udpEcho(t, client, &net.UDPAddr{IP: net.ParseIP(tc.dst), Port: port})
+		assert.Check(t, is.Equal(from, tc.from), "datagram %d, sent to %s", i, tc.dst)
+	}
+}
+
 func TestReadReplyAddrFromCmsg(t *testing.T) {
 	for _, ipVer := range []ipVersion{ip4, ip6} {
 		addr, err := readReplyAddrFromCmsg(nil, ipVer)
