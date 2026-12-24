@@ -24,44 +24,42 @@ import (
 
 func TestServiceCreateInit(t *testing.T) {
 	ctx := setupTest(t)
-	t.Run("daemonInitDisabled", testServiceCreateInit(ctx, false))
-	t.Run("daemonInitEnabled", testServiceCreateInit(ctx, true))
-}
 
-func testServiceCreateInit(ctx context.Context, daemonEnabled bool) func(t *testing.T) {
-	return func(t *testing.T) {
-		_ = testutil.StartSpan(ctx, t)
-		ops := []daemon.Option{}
+	tests := []struct {
+		name string
+		ops  []daemon.Option
+	}{
+		{name: "daemonInitDisabled"},
+		{name: "daemonInitEnabled", ops: []daemon.Option{daemon.WithInit()}},
+	}
 
-		if daemonEnabled {
-			ops = append(ops, daemon.WithInit())
-		}
-		d := swarm.NewSwarm(ctx, t, testEnv, ops...)
-		defer d.Stop(t)
-		apiClient := d.NewClientT(t)
-		defer apiClient.Close()
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_ = testutil.StartSpan(ctx, t)
 
-		booleanTrue := true
-		booleanFalse := false
+			d := swarm.NewSwarm(ctx, t, testEnv, tc.ops...)
+			defer d.Stop(t)
+			apiClient := d.NewClientT(t)
 
-		// An unset Init delegates to the daemon configuration, which is what this
-		// case is about - so ask for it explicitly, rather than relying on the
-		// spec helper leaving it unset.
-		serviceID := swarm.CreateService(ctx, t, d, swarm.ServiceWithInit(nil))
-		poll.WaitOn(t, swarm.RunningTasksCount(ctx, apiClient, serviceID, 1), swarm.ServicePoll)
-		i := inspectServiceContainer(ctx, t, apiClient, serviceID)
-		// HostConfig.Init == nil means that it delegates to daemon configuration
-		assert.Check(t, is.Nil(i.HostConfig.Init))
+			// An unset Init delegates to the daemon configuration, which is what this
+			// case is about - so ask for it explicitly, rather than relying on the
+			// spec helper leaving it unset.
+			serviceID := swarm.CreateService(ctx, t, d, swarm.ServiceWithInit(nil))
+			poll.WaitOn(t, swarm.RunningTasksCount(ctx, apiClient, serviceID, 1), swarm.ServicePoll)
+			i := inspectServiceContainer(ctx, t, apiClient, serviceID)
+			// HostConfig.Init == nil means that it delegates to daemon configuration
+			assert.Check(t, is.Nil(i.HostConfig.Init))
 
-		serviceID = swarm.CreateService(ctx, t, d, swarm.ServiceWithInit(&booleanTrue))
-		poll.WaitOn(t, swarm.RunningTasksCount(ctx, apiClient, serviceID, 1), swarm.ServicePoll)
-		i = inspectServiceContainer(ctx, t, apiClient, serviceID)
-		assert.Check(t, is.Equal(true, *i.HostConfig.Init))
+			serviceID = swarm.CreateService(ctx, t, d, swarm.ServiceWithInit(new(true)))
+			poll.WaitOn(t, swarm.RunningTasksCount(ctx, apiClient, serviceID, 1), swarm.ServicePoll)
+			i = inspectServiceContainer(ctx, t, apiClient, serviceID)
+			assert.Check(t, is.Equal(true, *i.HostConfig.Init))
 
-		serviceID = swarm.CreateService(ctx, t, d, swarm.ServiceWithInit(&booleanFalse))
-		poll.WaitOn(t, swarm.RunningTasksCount(ctx, apiClient, serviceID, 1), swarm.ServicePoll)
-		i = inspectServiceContainer(ctx, t, apiClient, serviceID)
-		assert.Check(t, is.Equal(false, *i.HostConfig.Init))
+			serviceID = swarm.CreateService(ctx, t, d, swarm.ServiceWithInit(new(false)))
+			poll.WaitOn(t, swarm.RunningTasksCount(ctx, apiClient, serviceID, 1), swarm.ServicePoll)
+			i = inspectServiceContainer(ctx, t, apiClient, serviceID)
+			assert.Check(t, is.Equal(false, *i.HostConfig.Init))
+		})
 	}
 }
 
