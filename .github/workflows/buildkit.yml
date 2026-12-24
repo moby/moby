@@ -170,7 +170,12 @@ jobs:
           TEST_DOCKERD: "1"
           TEST_DOCKERD_BINARY: "./build/moby/dockerd"
           TESTPKGS: "./${{ matrix.pkg }}"
-          TESTFLAGS: "-v --parallel=1 --timeout=30m --run=//worker=${{ matrix.worker }}$"
+          # TODO(thaJeztah): Re-enable zstd compatibility tests once BuildKit uses
+          # a stable zstd encoder for layer compression.
+          # See https://github.com/moby/buildkit/pull/7412
+          # and https://github.com/moby/moby/pull/54056.
+          # TESTFLAGS: "-v --parallel=1 --timeout=30m --run=//worker=${{ matrix.worker }}$"
+          TESTFLAGS: "-v --parallel=1 --timeout=30m --run=//worker=${{ matrix.worker }}$ --skip=^TestCompatibilityIntegration$///^(image|oci)$/^zstd-oci-types$"
         working-directory: buildkit
 
   build-windows:
