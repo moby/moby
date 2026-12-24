@@ -458,29 +458,30 @@ func (i *ImageService) CreateImage(ctx context.Context, config []byte, parent st
 		parentDigest = parentDesc.Digest
 	}
 
-	cs := i.content
-
-	ra, err := cs.ReaderAt(ctx, ocispec.Descriptor{Digest: layerDigest})
-	if err != nil {
-		return nil, fmt.Errorf("failed to read diff archive: %w", err)
-	}
-	defer ra.Close()
-
-	empty, err := archive.IsEmpty(content.NewReader(ra))
-	if err != nil {
-		return nil, fmt.Errorf("failed to check if archive is empty: %w", err)
-	}
-	if !empty {
-		info, err := cs.Info(ctx, layerDigest)
+	// A cached metadata-only instruction has no diff archive to read.
+	if layerDigest != "" {
+		ra, err := i.content.ReaderAt(ctx, ocispec.Descriptor{Digest: layerDigest})
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("failed to read diff archive: %w", err)
 		}
+		defer ra.Close()
 
-		layers = append(layers, ocispec.Descriptor{
-			MediaType: c8dimages.MediaTypeDockerSchema2LayerGzip,
-			Digest:    layerDigest,
-			Size:      info.Size,
-		})
+		empty, err := archive.IsEmpty(content.NewReader(ra))
+		if err != nil {
+			return nil, fmt.Errorf("failed to check if archive is empty: %w", err)
+		}
+		if !empty {
+			info, err := i.content.Info(ctx, layerDigest)
+			if err != nil {
+				return nil, err
+			}
+
+			layers = append(layers, ocispec.Descriptor{
+				MediaType: c8dimages.MediaTypeDockerSchema2LayerGzip,
+				Digest:    layerDigest,
+				Size:      info.Size,
+			})
+		}
 	}
 
 	createdImageId, err := i.createImageOCI(ctx, ociImgToCreate, parentDigest, layers, imgToCreate.ContainerConfig)
