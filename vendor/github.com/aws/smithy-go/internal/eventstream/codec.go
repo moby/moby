@@ -7,6 +7,7 @@ import (
 
 	"github.com/aws/smithy-go"
 	"github.com/aws/smithy-go/eventstream"
+	"github.com/aws/smithy-go/internal/serde"
 )
 
 // Codec orchestrates event stream message serde for protocols that use the
@@ -46,6 +47,9 @@ func (c *Codec) SerializeEventMessage(schema, variant *smithy.Schema, v smithy.S
 	ss := eventstream.NewShapeSerializer(&msg, inner)
 
 	v.Serialize(ss)
+	if err := serde.SerializationError(inner); err != nil {
+		return &smithy.SerializationError{Err: err}
+	}
 
 	// header order matches the legacy per-operation serializers: the event type
 	// is written before the message type
@@ -188,6 +192,9 @@ func (c *Codec) deserializeException(schema *smithy.Schema, types *smithy.TypeRe
 func (c *Codec) SerializeInitialRequest(schema *smithy.Schema, v smithy.Serializable, w io.Writer) error {
 	ss := c.Serializer()
 	v.Serialize(ss)
+	if err := serde.SerializationError(ss); err != nil {
+		return &smithy.SerializationError{Err: err}
+	}
 
 	var msg eventstream.Message
 	msg.Headers.Set(eventstream.MessageTypeHeader, eventstream.StringValue(eventstream.EventMessageType))

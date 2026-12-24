@@ -18,6 +18,18 @@ type Error struct {
 // TraitID identifies the trait.
 func (*Error) TraitID() smithy.ShapeID { return smithy.ShapeID{Namespace: "smithy.api", Name: "error"} }
 
+// Retryable represents smithy.api#retryable.
+//
+// Fields are added as the trait gains properties, so construct values with
+// keyed fields.
+type Retryable struct {
+	// Throttling indicates that the error is a throttling error.
+	Throttling bool
+}
+
+// TraitID identifies the trait.
+func (*Retryable) TraitID() smithy.ShapeID { return smithy.ShapeID{Namespace: "smithy.api", Name: "retryable"} }
+
 // EventHeader represents smithy.api#eventHeader.
 type EventHeader struct{}
 
