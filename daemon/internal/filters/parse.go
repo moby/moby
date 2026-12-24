@@ -15,7 +15,7 @@ import (
 
 // Args stores a mapping of keys to a set of multiple values.
 type Args struct {
-	fields   map[string]map[string]bool
+	fields map[string]map[string]bool
 	// Copies share the cache, as they share fields, while Clone gets a fresh one.
 	compiled *sync.Map
 }
