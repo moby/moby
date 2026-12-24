@@ -512,6 +512,8 @@ func (r *Resolver) forwardExtDNS(ctx context.Context, proto string, remoteAddr n
 	ctx, span := otel.Tracer("").Start(ctx, "resolver.forwardExtDNS")
 	defer span.End()
 
+	filterEDNSOptions(query)
+
 	proxyDNS := r.proxyDNS.Load()
 	for _, extDNS := range r.extDNS(netiputil.AddrPortFromNet(remoteAddr)) {
 		if extDNS.IPStr == "" {
@@ -572,6 +574,7 @@ func (r *Resolver) forwardExtDNS(ctx context.Context, proto string, remoteAddr n
 		if len(resp.Answer) == 0 {
 			r.log(ctx).Debugf("[resolver] external DNS %s:%s returned response with no answers:\n%s", proto, extDNS.IPStr, resp)
 		}
+		filterEDNSOptions(resp)
 		resp.Compress = true
 		span.AddEvent("response from upstream server")
 		return resp
@@ -579,6 +582,38 @@ func (r *Resolver) forwardExtDNS(ctx context.Context, proto string, remoteAddr n
 
 	span.AddEvent("no response from upstream servers")
 	return nil
+}
+
+// filterEDNSOptions rebuilds the list of EDNS options in msg, keeping only
+// options that are known to be safe to relay between the client and an external
+// DNS server.
+//
+// EDNS is hop-by-hop (RFC 6891, section 6), so an option must not be relayed
+// unless its specification allows it. For example, relaying an external
+// server's cookie makes clients that track cookie support per server drop our
+// own answers for container names, as those have no cookie. Options that are not
+// listed here, including ones that are not defined yet, are dropped, which is
+// equivalent to the resolver ignoring them (RFC 6891, section 6.1.2).
+func filterEDNSOptions(msg *dns.Msg) {
+	opt := msg.IsEdns0()
+	if opt == nil {
+		return
+	}
+	var options []dns.EDNS0
+	for _, o := range opt.Option {
+		switch o.Option() {
+		case dns.EDNS0DAU, dns.EDNS0DHU, dns.EDNS0N3U:
+			// Non-validating resolvers must copy these (RFC 6975, section 4.2.2).
+			options = append(options, o)
+		case dns.EDNS0SUBNET:
+			// May be relayed by resolvers that don't cache answers (RFC 7871).
+			options = append(options, o)
+		case dns.EDNS0EDE:
+			// May be passed along to the client (RFC 8914, section 2).
+			options = append(options, o)
+		}
+	}
+	opt.Option = options
 }
 
 func (r *Resolver) extDNS(remoteAddr netip.AddrPort) []extDNSEntry {

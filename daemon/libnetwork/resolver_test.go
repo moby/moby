@@ -331,6 +331,100 @@ func TestProxyNXDOMAIN(t *testing.T) {
 	assert.Equal(t, resp.Ns[0].String(), mockSOA.String())
 }
 
+// Regression test for https://github.com/moby/moby/issues/54460
+func TestProxyFiltersEDNSOptions(t *testing.T) {
+	const unassignedOption = 0xfd00
+	ednsOptions := func() []dns.EDNS0 {
+		return []dns.EDNS0{
+			// Hop-by-hop, or unknown to the resolver.
+			&dns.EDNS0_COOKIE{Code: dns.EDNS0COOKIE, Cookie: "0123456789abcdeffedcba9876543210"},
+			&dns.EDNS0_NSID{Code: dns.EDNS0NSID, Nsid: "abcd"},
+			&dns.EDNS0_PADDING{Padding: make([]byte, 8)},
+			&dns.EDNS0_LOCAL{Code: unassignedOption, Data: []byte{1, 2, 3}},
+			&dns.EDNS0_LOCAL{Code: dns.EDNS0LOCALSTART, Data: []byte{4, 5, 6}},
+			// Safe to relay.
+			&dns.EDNS0_DAU{Code: dns.EDNS0DAU, AlgCode: []uint8{dns.ECDSAP256SHA256}},
+			&dns.EDNS0_DHU{Code: dns.EDNS0DHU, AlgCode: []uint8{dns.SHA256}},
+			&dns.EDNS0_N3U{Code: dns.EDNS0N3U, AlgCode: []uint8{dns.SHA1}},
+			&dns.EDNS0_SUBNET{Code: dns.EDNS0SUBNET, Family: 1, SourceNetmask: 24, Address: net.IPv4(192, 0, 2, 0).To4()},
+			&dns.EDNS0_EDE{InfoCode: dns.ExtendedErrorCodeStaleAnswer, ExtraText: "stale"},
+		}
+	}
+	wantOptions := []uint16{dns.EDNS0DAU, dns.EDNS0DHU, dns.EDNS0N3U, dns.EDNS0SUBNET, dns.EDNS0EDE}
+	optionCodes := func(msg *dns.Msg) []uint16 {
+		var optCodes []uint16
+		if opt := msg.IsEdns0(); opt != nil {
+			for _, o := range opt.Option {
+				optCodes = append(optCodes, o.Option())
+			}
+		}
+		return optCodes
+	}
+
+	upstreamQuery := make(chan *dns.Msg, 1)
+	serveStarted := make(chan struct{})
+	srv := &dns.Server{
+		Net:  "udp",
+		Addr: "127.0.0.1:0",
+		Handler: dns.HandlerFunc(func(w dns.ResponseWriter, r *dns.Msg) {
+			upstreamQuery <- r
+			msg := new(dns.Msg).SetReply(r)
+			msg.Answer = append(msg.Answer, &dns.A{
+				Hdr: dns.RR_Header{Name: r.Question[0].Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+				A:   net.IPv4(192, 0, 2, 1),
+			})
+			msg.SetEdns0(dns.DefaultMsgSize, true)
+			msg.IsEdns0().Option = ednsOptions()
+			w.WriteMsg(msg)
+		}),
+		NotifyStartedFunc: func() { close(serveStarted) },
+	}
+	serveDone := make(chan error, 1)
+	go func() {
+		defer close(serveDone)
+		serveDone <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-serveDone:
+		t.Fatal(err)
+	case <-serveStarted:
+	}
+
+	defer func() {
+		if err := srv.Shutdown(); err != nil {
+			t.Error(err)
+		}
+		<-serveDone
+	}()
+
+	srvAddr := srv.PacketConn.LocalAddr().(*net.UDPAddr)
+	rsv := NewResolver("", true, noopDNSBackend{})
+	rsv.SetExtServers([]extDNSEntry{
+		{IPStr: srvAddr.IP.String(), port: uint16(srvAddr.Port), HostLoopback: true},
+	})
+	rsv.logger = testLogger(t)
+
+	w := &tstwriter{network: srvAddr.Network()}
+	q := new(dns.Msg).SetQuestion("example.net.", dns.TypeA)
+	q.SetEdns0(dns.DefaultMsgSize, true)
+	q.IsEdns0().Option = ednsOptions()
+	rsv.serveDNS(w, q)
+	resp := w.GetResponse()
+	checkNonNullResponse(t, resp)
+	t.Log("Response:\n" + resp.String())
+	checkDNSResponseCode(t, resp, dns.RcodeSuccess)
+	assert.Assert(t, is.Len(resp.Answer, 1))
+
+	for name, msg := range map[string]*dns.Msg{"query": <-upstreamQuery, "response": resp} {
+		opt := msg.IsEdns0()
+		assert.Assert(t, opt != nil, "OPT record was removed from the %s", name)
+		assert.Check(t, is.Equal(opt.UDPSize(), uint16(dns.DefaultMsgSize)), name)
+		assert.Check(t, opt.Do(), "DO bit was cleared in the %s", name)
+		assert.Check(t, is.DeepEqual(optionCodes(msg), wantOptions), name)
+	}
+}
+
 type ptrDNSBackend struct {
 	noopDNSBackend
 	zone map[string]string
