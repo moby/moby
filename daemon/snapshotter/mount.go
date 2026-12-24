@@ -60,14 +60,14 @@ type refCountMounter struct {
 func (m *refCountMounter) Mount(mounts []mount.Mount, containerID string) (target string, retErr error) {
 	target = m.base.target(containerID)
 
-	// Serialize reference changes with mount setup and cleanup for this target.
-	m.locker.Lock(target)
-	defer m.locker.Unlock(target)
-
 	_, err := os.Stat(target)
 	if err != nil && !os.IsNotExist(err) {
 		return "", err
 	}
+
+	// Serialize reference changes with mount setup and cleanup for this target.
+	m.locker.Lock(target)
+	defer m.locker.Unlock(target)
 
 	if count := m.rc.Increment(target); count > 1 {
 		return target, nil

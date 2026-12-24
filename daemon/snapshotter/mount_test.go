@@ -345,6 +345,37 @@ func TestRefCountMounterConcurrentActivateFails(t *testing.T) {
 	assert.Check(t, is.DeepEqual(mm.deactivated, []string{key, key}))
 }
 
+func TestRefCountMounterInvalidTargetDoesNotWaitForLock(t *testing.T) {
+	mm := &fakeMountManager{}
+	m := newMounter(t, t.TempDir(), currentUserIDMap(), mm)
+	target := m.base.target("ctr")
+	parent := filepath.Dir(target)
+	assert.NilError(t, os.MkdirAll(filepath.Dir(parent), 0o700))
+	assert.NilError(t, os.WriteFile(parent, nil, 0o600))
+	_, wantErr := os.Stat(target)
+	if wantErr == nil || os.IsNotExist(wantErr) {
+		t.Skip("this platform does not distinguish a non-directory parent from a missing target")
+	}
+
+	m.locker.Lock(target)
+	done := make(chan error, 1)
+	go func() {
+		_, err := m.Mount(nil, "ctr")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		m.locker.Unlock(target)
+		assert.Check(t, is.ErrorContains(err, wantErr.Error()))
+	case <-time.After(time.Second):
+		m.locker.Unlock(target)
+		<-done
+		t.Fatal("Mount waited for the target lock before validating the path")
+	}
+	assert.Check(t, is.Len(mm.activated, 0))
+	assert.Check(t, is.Len(mm.deactivated, 0))
+}
+
 func TestRefCountMounterMountFails(t *testing.T) {
 	home := t.TempDir()
 	mm := &fakeMountManager{}
