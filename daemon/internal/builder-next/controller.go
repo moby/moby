@@ -225,6 +225,7 @@ func newSnapshotterController(ctx context.Context, rt http.RoundTripper, opt Opt
 		LeaseManager:   wo.LeaseManager,
 		ContentStore:   wo.ContentStore,
 		GarbageCollect: w.GarbageCollect,
+		ProxyNetwork:   opt.BuilderConfig.ProxyNetwork,
 	})
 }
 
@@ -506,6 +507,7 @@ func newGraphDriverController(ctx context.Context, rt http.RoundTripper, opt Opt
 		HistoryDB:      historyDB,
 		HistoryConfig:  historyConf,
 		GarbageCollect: w.GarbageCollect,
+		ProxyNetwork:   opt.BuilderConfig.ProxyNetwork,
 	})
 }
 
