@@ -154,22 +154,20 @@ func TestCreateServiceConflict(t *testing.T) {
 
 	d := swarm.NewSwarm(ctx, t, testEnv)
 	defer d.Stop(t)
-	c := d.NewClientT(t)
-	defer c.Close()
-
 	serviceName := "TestService_" + t.Name()
-	serviceSpec := []swarm.ServiceSpecOpt{
-		swarm.ServiceWithName(serviceName),
-	}
 
-	swarm.CreateService(ctx, t, d, serviceSpec...)
+	apiClient := d.NewClientT(t)
 
-	spec := swarm.CreateServiceSpec(t, serviceSpec...)
-	_, err := c.ServiceCreate(ctx, client.ServiceCreateOptions{
-		Spec: spec,
+	_, err := apiClient.ServiceCreate(ctx, client.ServiceCreateOptions{
+		Spec: swarm.CreateServiceSpec(t, swarm.ServiceWithName(serviceName)),
+	})
+	assert.NilError(t, err)
+
+	_, err = apiClient.ServiceCreate(ctx, client.ServiceCreateOptions{
+		Spec: swarm.CreateServiceSpec(t, swarm.ServiceWithName(serviceName)),
 	})
 	assert.Check(t, cerrdefs.IsConflict(err))
-	assert.ErrorContains(t, err, "service "+serviceName+" already exists")
+	assert.Check(t, is.ErrorContains(err, "service "+serviceName+" already exists"))
 }
 
 func TestCreateServiceMaxReplicas(t *testing.T) {
