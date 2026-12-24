@@ -1,9 +1,13 @@
 # syntax=docker/dockerfile:1.19-labs
 
-ARG ALPINE_VERSION=3.22
+ARG GOLANG_VERSION=1.27
+# renovate: datasource=docker depName=alpine
+ARG ALPINE_VERSION=3.25
+# renovate: datasource=docker depName=tonistiigi/xx
+ARG XX_VERSION=1.10.0
+
 ARG ROOT_SIGNING_VERSION=main
-ARG GOLANG_VERSION=1.25
-ARG XX_VERSION=1.8.0
+
 ARG DOCKER_HARDENED_IMAGES_KEYRING_VERSION=main
 
 FROM scratch AS sigstore-root-signing

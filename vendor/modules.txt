@@ -1371,8 +1371,8 @@ github.com/moby/moby/extpoints/storage/kv/v0/protogen
 ## explicit; go 1.19
 github.com/moby/patternmatcher
 github.com/moby/patternmatcher/ignorefile
-# github.com/moby/policy-helpers v0.0.0-20261111163703-6acab594b423
-## explicit; go 1.25.8
+# github.com/moby/policy-helpers v0.0.0-20261221133647-dcf7dce6be88
+## explicit; go 1.26.0
 github.com/moby/policy-helpers
 github.com/moby/policy-helpers/image
 github.com/moby/policy-helpers/roots

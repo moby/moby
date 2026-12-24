@@ -80,6 +80,13 @@ target "lint-gopls" {
     target = "gopls-analyze"
 }
 
+target "gopls-fix" {
+  inherits = ["_common"]
+  dockerfile = "./hack/dockerfiles/lint.Dockerfile"
+  target = "gopls-fix"
+  output = ["."]
+}
+
 target "vendor" {
   inherits = ["_common"]
   dockerfile = "./hack/dockerfiles/vendor.Dockerfile"
