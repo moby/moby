@@ -140,9 +140,7 @@ func (ctx *Ctx) AuthZResponse(rm ResponseModifier, r *http.Request) error {
 		}
 	}
 
-	rm.FlushAll()
-
-	return nil
+	return rm.FlushAll()
 }
 
 func isAuthEndpoint(urlPath string) (bool, error) {
