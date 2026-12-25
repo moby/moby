@@ -1,12 +1,28 @@
 package plugin
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/moby/moby/api/types/plugin"
 	v2 "github.com/moby/moby/v2/daemon/pkg/plugin/v2"
 	"github.com/moby/moby/v2/pkg/plugingetter"
+	"gotest.tools/v3/assert"
 )
+
+func TestSetStateConcurrentIsEnabled(t *testing.T) {
+	s := NewStore()
+	p := &v2.Plugin{}
+	assert.NilError(t, s.Add(p))
+
+	var wg sync.WaitGroup
+	wg.Go(func() { s.SetState(p, true) })
+	// Either value is valid here. The race detector checks the concurrent read.
+	p.IsEnabled()
+	wg.Wait()
+
+	assert.Assert(t, p.IsEnabled())
+}
 
 func TestFilterByCapNeg(t *testing.T) {
 	p := v2.Plugin{PluginObj: plugin.Plugin{Name: "test:latest"}}

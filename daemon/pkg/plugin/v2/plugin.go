@@ -218,6 +218,14 @@ func (p *Plugin) IsEnabled() bool {
 	return p.PluginObj.Enabled
 }
 
+// SetEnabled sets the active state of the plugin.
+func (p *Plugin) SetEnabled(enabled bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.PluginObj.Enabled = enabled
+}
+
 // GetID returns the plugin's ID.
 func (p *Plugin) GetID() string {
 	p.mu.RLock()
