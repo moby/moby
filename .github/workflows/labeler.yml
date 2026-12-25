@@ -81,8 +81,9 @@ jobs:
             };
 
             let labels = Object.entries({
-              'module/client': anyFile('client/**'),
               'module/api': anyFile('api/**'),
+              'module/client': anyFile('client/**'),
+              'module/extpoints': anyFile('extpoints/**'),
               'area/daemon': anyFile('daemon/**') && !Object.entries(areas).some(([label, matched]) => matched || current.has(label)),
               ...areas,
               'area/systemd': anyFile('contrib/init/systemd/**') || anyNonVendorFile('**/*systemd*'),
