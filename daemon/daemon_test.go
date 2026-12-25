@@ -12,9 +12,12 @@ import (
 	cerrdefs "github.com/containerd/errdefs"
 	containertypes "github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/v2/daemon/config"
 	"github.com/moby/moby/v2/daemon/container"
+	"github.com/moby/moby/v2/daemon/internal/apisocket"
 	"github.com/moby/moby/v2/daemon/internal/idtools"
 	"github.com/moby/moby/v2/daemon/libnetwork"
+	"github.com/moby/moby/v2/daemon/pkg/plugin"
 	volumesservice "github.com/moby/moby/v2/daemon/volume/service"
 	"github.com/pkg/errors"
 	"gotest.tools/v3/assert"
@@ -444,4 +447,14 @@ func TestResolveSymlinkedDirectoryToFile(t *testing.T) {
 	if err = os.Remove("/tmp/fileLinkTest"); err != nil {
 		t.Errorf("failed to remove symlink: %s", err)
 	}
+}
+
+func TestShutdownWithIncompleteInitialization(t *testing.T) {
+	daemon := &Daemon{
+		PluginStore: plugin.NewStore(),
+		apiSockets:  apisocket.NewManager(),
+	}
+	daemon.configStore.Store(&configStore{Config: config.Config{}})
+
+	assert.NilError(t, daemon.Shutdown(t.Context()))
 }
