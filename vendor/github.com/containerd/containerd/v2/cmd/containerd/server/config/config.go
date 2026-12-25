@@ -437,7 +437,8 @@ func (c *Config) Decode(ctx context.Context, id string, config any) (any, error)
 	return config, nil
 }
 
-// LoadConfig loads the containerd server config from the provided path
+// LoadConfig loads the containerd server config from the provided path.
+// See LoadConfigWithPlugins for how imports already set in out are handled.
 func LoadConfig(ctx context.Context, path string, out *Config) error {
 	return LoadConfigWithPlugins(ctx, path, nil, out)
 }
@@ -447,12 +448,17 @@ type PluginFunc func() iter.Seq[plugin.Registration]
 
 // LoadConfigWithPlugins loads the containerd server config from the provided path
 // and using the migration functions from the provided plugins.
+//
+// Imports already set in out are defaults: they are loaded only when the config
+// file at path does not set imports. An empty path means there is no config file,
+// so only the default imports are loaded.
 func LoadConfigWithPlugins(ctx context.Context, path string, plugins PluginFunc, out *Config) error {
 	if out == nil {
 		return fmt.Errorf("argument out must not be nil: %w", errdefs.ErrInvalidArgument)
 	}
 
 	var (
+		root    = path
 		loaded  = map[string]bool{}
 		pending = []string{path}
 	)
@@ -465,9 +471,12 @@ func LoadConfigWithPlugins(ctx context.Context, path string, plugins PluginFunc,
 			continue
 		}
 
-		config, err := loadConfigFile(ctx, path)
-		if err != nil {
-			return err
+		config := &Config{Version: out.Version}
+		if path != "" {
+			var err error
+			if config, err = loadConfigFile(ctx, path); err != nil {
+				return err
+			}
 		}
 
 		if config.Version < out.Version {
@@ -493,6 +502,14 @@ func LoadConfigWithPlugins(ctx context.Context, path string, plugins PluginFunc,
 				}
 			}
 			log.G(ctx).WithField("t", time.Since(t1)).Warnf("Configuration migrated from version %d, use `containerd config migrate` to avoid migration", currentVersion)
+		}
+
+		if path == root {
+			if config.Imports == nil {
+				config.Imports = out.Imports
+			} else {
+				out.Imports = nil
+			}
 		}
 
 		if err := mergeConfig(out, config); err != nil {

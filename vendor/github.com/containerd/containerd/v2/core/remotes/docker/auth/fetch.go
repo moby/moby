@@ -27,6 +27,7 @@ import (
 	"time"
 
 	remoteserrors "github.com/containerd/containerd/v2/core/remotes/errors"
+	"github.com/containerd/containerd/v2/internal/netpolicy"
 	"github.com/containerd/containerd/v2/pkg/tracing"
 	"github.com/containerd/containerd/v2/version"
 	"github.com/containerd/log"
@@ -133,7 +134,7 @@ func FetchTokenWithOAuth(ctx context.Context, client *http.Client, headers http.
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, netpolicy.SanitizeDeniedURLError(err)
 	}
 	defer resp.Body.Close()
 
@@ -204,7 +205,7 @@ func FetchToken(ctx context.Context, client *http.Client, headers http.Header, t
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, netpolicy.SanitizeDeniedURLError(err)
 	}
 	defer resp.Body.Close()
 

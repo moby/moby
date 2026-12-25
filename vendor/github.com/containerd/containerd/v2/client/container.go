@@ -39,6 +39,7 @@ import (
 	"github.com/containerd/containerd/v2/core/images"
 	"github.com/containerd/containerd/v2/pkg/cio"
 	"github.com/containerd/containerd/v2/pkg/oci"
+	"github.com/containerd/containerd/v2/pkg/protobuf/proto"
 	"github.com/containerd/containerd/v2/pkg/tracing"
 )
 
@@ -46,6 +47,34 @@ const (
 	checkpointRuntimeNameLabel     = "io.containerd.checkpoint.runtime"
 	checkpointSnapshotterNameLabel = "io.containerd.checkpoint.snapshotter"
 )
+
+func validateCheckpointRuntime(name string) error {
+	if strings.ContainsAny(name, `/\`) {
+		return fmt.Errorf("runtime %q is a path, checkpoints only support runtime names: %w", name, errdefs.ErrInvalidArgument)
+	}
+	return nil
+}
+
+func validateCheckpointRuntimeOptions(runtimeOptions typeurl.Any) error {
+	if runtimeOptions == nil || len(runtimeOptions.GetValue()) == 0 {
+		return nil
+	}
+
+	const runcOptionsType = "containerd.runc.v1.Options"
+	typeURL := runtimeOptions.GetTypeUrl()
+	if typeURL != runcOptionsType && !strings.HasSuffix(typeURL, "/"+runcOptionsType) {
+		return fmt.Errorf("runtime options type %q is not supported in checkpoints, only runc options are: %w", typeURL, errdefs.ErrInvalidArgument)
+	}
+
+	var opts options.Options
+	if err := proto.Unmarshal(runtimeOptions.GetValue(), &opts); err != nil {
+		return fmt.Errorf("failed to decode checkpoint runtime options: %w", err)
+	}
+	if opts.BinaryName != "" {
+		return fmt.Errorf("runtime binary %q is set in checkpoint options, checkpoints only support the runtime's default binary: %w", opts.BinaryName, errdefs.ErrInvalidArgument)
+	}
+	return nil
+}
 
 // Container is a metadata object for container resources and task creation
 type Container interface {
@@ -429,6 +458,9 @@ func (c *container) Checkpoint(ctx context.Context, ref string, opts ...Checkpoi
 	}
 	info, err := c.Info(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := validateCheckpointRuntime(info.Runtime.Name); err != nil {
 		return nil, err
 	}
 
