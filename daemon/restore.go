@@ -23,3 +23,23 @@ func deleteCreatedRestartingTask(ctx context.Context, ctr *container.Container, 
 	}
 	return true, nil
 }
+
+// setRestoredStopped records the previous exit for an unstarted replacement task.
+// The caller holds the container lock.
+func setRestoredStopped(c *container.Container, es *containerd.ExitStatus, createdTaskDeleted bool) {
+	var ces container.ExitStatus
+	if es != nil {
+		ces.ExitCode = int(es.ExitCode())
+		ces.ExitedAt = es.ExitTime()
+	} else if createdTaskDeleted {
+		ces.ExitCode = c.State.ExitCode
+		ces.ExitedAt = c.State.FinishedAt
+	} else {
+		ces.ExitCode = 255
+	}
+	c.State.SetStopped(&ces)
+}
+
+func shouldRestartAfterRestore(c *container.Container, autoRestart bool) bool {
+	return autoRestart && c.ShouldRestart() && !c.NetworkSettings.HasSwarmEndpoint && c.HasBeenStartedBefore
+}

@@ -8,8 +8,10 @@ import (
 
 	containerd "github.com/containerd/containerd/v2/client"
 	cerrdefs "github.com/containerd/errdefs"
+	containertypes "github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/v2/daemon/container"
 	libcontainerdtypes "github.com/moby/moby/v2/daemon/internal/libcontainerd/types"
+	"github.com/moby/moby/v2/daemon/network"
 	"gotest.tools/v3/assert"
 )
 
@@ -173,4 +175,43 @@ func TestDeleteCreatedRestartingTaskTreatsMissingTaskAsDeleted(t *testing.T) {
 	assert.NilError(t, err)
 	assert.Assert(t, deleted)
 	assert.Equal(t, task.forceDeleteCalls, 1)
+}
+
+func TestRestoreCreatedRestartPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		policy   containertypes.RestartPolicyMode
+		exitCode int
+		restart  bool
+	}{
+		{"failed", containertypes.RestartPolicyOnFailure, 2, true},
+		{"successful", containertypes.RestartPolicyOnFailure, 0, false},
+		{"always", containertypes.RestartPolicyAlways, 0, true},
+		{"disabled", containertypes.RestartPolicyDisabled, 2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newRestartingContainer(t)
+			c.HostConfig = &containertypes.HostConfig{RestartPolicy: containertypes.RestartPolicy{Name: tc.policy}}
+			c.NetworkSettings = &network.Settings{}
+			c.HasBeenStartedBefore = true
+			c.State.ExitCode = tc.exitCode
+			finished := c.State.FinishedAt
+			task := attachRestoredTask(t, c, &restoreTestTask{status: containerd.Created})
+			status, err := task.Status(t.Context())
+			assert.NilError(t, err)
+			deleted, err := deleteCreatedRestartingTask(t.Context(), c, task, status.Status)
+			assert.NilError(t, err)
+			assert.Assert(t, deleted)
+			c.RestartManager().Cancel()
+			c.Lock()
+			setRestoredStopped(c, nil, deleted)
+			c.Unlock()
+			c.ResetRestartManager(false)
+			assert.Assert(t, !c.State.IsRestarting())
+			assert.Assert(t, !c.State.IsRunning())
+			assert.Equal(t, c.State.ExitCode, tc.exitCode)
+			assert.Equal(t, c.State.FinishedAt, finished)
+			assert.Equal(t, shouldRestartAfterRestore(c, true), tc.restart)
+		})
+	}
 }

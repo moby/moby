@@ -538,17 +538,7 @@ func (daemon *Daemon) restore(ctx context.Context, cfg *configStore, containers 
 				if !alive {
 					logger(c).Debug("setting stopped state")
 					c.Lock()
-					var ces container.ExitStatus
-					if es != nil {
-						ces.ExitCode = int(es.ExitCode())
-						ces.ExitedAt = es.ExitTime()
-					} else if createdTaskDeleted {
-						ces.ExitCode = c.State.ExitCode
-						ces.ExitedAt = c.State.FinishedAt
-					} else {
-						ces.ExitCode = 255
-					}
-					c.State.SetStopped(&ces)
+					setRestoredStopped(c, es, createdTaskDeleted)
 					daemon.Cleanup(context.TODO(), c)
 					if err := c.CheckpointTo(context.TODO(), daemon.containersReplica); err != nil {
 						baseLogger.WithError(err).Error("failed to update stopped container state")
@@ -595,7 +585,7 @@ func (daemon *Daemon) restore(ctx context.Context, cfg *configStore, containers 
 			// not initialized yet. We will start
 			// it after the cluster is
 			// initialized.
-			if cfg.AutoRestart && c.ShouldRestart() && !c.NetworkSettings.HasSwarmEndpoint && c.HasBeenStartedBefore {
+			if shouldRestartAfterRestore(c, cfg.AutoRestart) {
 				mapLock.Lock()
 				restartContainers[c] = make(chan struct{})
 				mapLock.Unlock()
