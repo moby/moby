@@ -47,6 +47,12 @@ func (i *ImageService) createOrReplaceImage(ctx context.Context, newImg c8dimage
 			return errdefs.System(errors.Wrapf(err, "failed to create image with name %s and target %s", newImg.Name, newImg.Target.Digest.String()))
 		}
 
+		// A dangling name already includes the exact target digest. Don't
+		// normalize it as a registry reference when restoring a cached image.
+		if creatingDangling {
+			return nil
+		}
+
 		replacedImg, all, err := i.resolveAllReferences(ctx, newImg.Name)
 		if err != nil {
 			return errdefs.Unknown(errors.Wrapf(err, "creating image %s failed because it already exists, but accessing it also failed", newImg.Name))
@@ -57,9 +63,7 @@ func (i *ImageService) createOrReplaceImage(ctx context.Context, newImg c8dimage
 		// Check if image we would replace already resolves to the same target.
 		// No need to do anything.
 		if replacedImg.Target.Digest == newImg.Target.Digest {
-			if !creatingDangling {
-				i.LogImageEvent(ctx, replacedImg.Target.Digest.String(), imageFamiliarName(newImg), events.ActionTag)
-			}
+			i.LogImageEvent(ctx, replacedImg.Target.Digest.String(), imageFamiliarName(newImg), events.ActionTag)
 			return nil
 		}
 
