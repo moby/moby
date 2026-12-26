@@ -1,18 +1,20 @@
-//go:build linux || freebsd
-
 package daemon
 
 import (
+	"runtime"
 	"testing"
 
 	containertypes "github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/network"
 	"gotest.tools/v3/assert"
+	"gotest.tools/v3/skip"
 )
 
-// TestContainerWarningHostAndPublishPorts that a warning is returned when setting network mode to host and specifying published ports.
-// This should not be tested on Windows because Windows doesn't support "host" network mode.
-func TestContainerWarningHostAndPublishPorts(t *testing.T) {
+// TestValidateNetworkHostAndPublishPorts that a warning is returned when setting
+// network mode to host and specifying published ports.
+func TestValidateNetworkHostAndPublishPorts(t *testing.T) {
+	skip.If(t, runtime.GOOS == "windows", "host network mode is not supported on Windows")
+
 	testCases := []struct {
 		doc        string
 		hostConfig *containertypes.HostConfig
