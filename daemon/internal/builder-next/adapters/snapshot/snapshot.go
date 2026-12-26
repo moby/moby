@@ -9,7 +9,9 @@ import (
 	"github.com/containerd/containerd/v2/core/leases"
 	"github.com/containerd/containerd/v2/core/mount"
 	"github.com/containerd/containerd/v2/core/snapshots"
+	"github.com/containerd/containerd/v2/pkg/namespaces"
 	cerrdefs "github.com/containerd/errdefs"
+	"github.com/containerd/log"
 	"github.com/moby/buildkit/identity"
 	"github.com/moby/buildkit/snapshot"
 	"github.com/moby/buildkit/util/leaseutil"
@@ -54,6 +56,7 @@ type snapshotter struct {
 	refs              map[string]layer.Layer
 	db                *bolt.DB
 	mu                sync.Mutex
+	restoring         bool
 	reg               graphIDRegistrar
 	layerCreateLocker *locker.Locker
 }
@@ -85,27 +88,69 @@ func NewSnapshotter(opt Opt, prevLM leases.Manager, ns string) (_ snapshot.Snaps
 		reg:               reg,
 		layerCreateLocker: locker.New(),
 	}
-
 	slm := newLeaseManager(s, prevLM)
 	lm := leaseutil.WithNamespace(slm, ns)
+	if err := s.restoreLeases(lm, slm, ns); err != nil {
+		return nil, nil, err
+	}
+	return s, lm, nil
+}
+
+func (s *snapshotter) restoreLeases(lm leases.Manager, slm *sLM, ns string) (retErr error) {
+	s.restoring = true
+	defer func() {
+		s.restoring = false
+		if retErr != nil {
+			// Restoration references correspond to durable leases. Forget the
+			// temporary cache entries without releasing those durable owners.
+			s.mu.Lock()
+			s.refs = map[string]layer.Layer{}
+			s.mu.Unlock()
+		}
+	}()
 
 	ll, err := lm.List(context.TODO())
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
 	for _, l := range ll {
 		rr, err := lm.ListResources(context.TODO(), l)
 		if err != nil {
-			return nil, nil, err
+			return err
 		}
 		for _, r := range rr {
-			if r.Type == "snapshots/default" {
-				slm.addRef(l.ID, r.ID)
+			if r.Type != "snapshots/default" {
+				continue
+			}
+			slm.mu.Lock()
+			err := slm.addRef(l.ID, r.ID)
+			var deleteErr error
+			if errors.Is(err, layer.ErrLayerDoesNotExist) {
+				log.G(context.TODO()).WithError(err).Warnf("deleting stale lease %s resource %s", l.ID, r.ID)
+				ctx := namespaces.WithNamespace(context.TODO(), ns)
+				if deleteErr = slm.manager.DeleteResource(ctx, l, r); deleteErr != nil {
+					log.G(context.TODO()).WithError(deleteErr).Warnf("failed to delete stale lease %s resource %s", l.ID, r.ID)
+				} else if _, ok := slm.byLease[l.ID]; !ok {
+					deleteErr = slm.deleteLeaseBucket(l.ID)
+					if deleteErr != nil {
+						log.G(context.TODO()).WithError(deleteErr).Warnf("failed to clean stale lease metadata bucket %s", l.ID)
+					}
+				}
+			}
+			slm.mu.Unlock()
+			if deleteErr != nil {
+				return errors.Wrapf(deleteErr, "failed to delete stale lease %s resource %s", l.ID, r.ID)
+			}
+			if err != nil {
+				if errors.Is(err, layer.ErrLayerDoesNotExist) {
+					// BuildKit performs its own cache-record recovery.
+					continue
+				}
+				return errors.Wrapf(err, "failed to restore lease %s resource %s", l.ID, r.ID)
 			}
 		}
 	}
-
-	return s, lm, nil
+	return nil
 }
 
 func (s *snapshotter) Name() string {
@@ -174,53 +219,89 @@ func (s *snapshotter) GetLayer(key string) (layer.Layer, error) {
 }
 
 func (s *snapshotter) getLayer(key string, withCommitted bool) (layer.Layer, error) {
+	l, _, _, err := s.getLayerWithRef(key, withCommitted)
+	return l, err
+}
+
+func (s *snapshotter) resolveLayerKey(key string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.refs[key]; ok {
+		return key, nil
+	}
+	if _, ok := s.chainID(key); ok {
+		return key, nil
+	}
+
+	var resolved string
+	if err := s.db.View(func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(key))
+		if b != nil {
+			resolved = string(b.Get(keyChainID))
+		}
+		return nil
+	}); err != nil {
+		return "", errors.WithStack(err)
+	}
+	if resolved == "" {
+		return key, nil
+	}
+	return resolved, nil
+}
+
+func (s *snapshotter) getLayerWithRef(key string, withCommitted bool) (layer.Layer, string, bool, error) {
 	s.mu.Lock()
 	l, ok := s.refs[key]
+	if ok {
+		s.mu.Unlock()
+		return l, key, false, nil
+	}
+	id, ok := s.chainID(key)
 	if !ok {
-		id, ok := s.chainID(key)
-		if !ok {
-			if !withCommitted {
-				s.mu.Unlock()
-				return nil, nil
-			}
-			if err := s.db.View(func(tx *bolt.Tx) error {
-				b := tx.Bucket([]byte(key))
-				if b == nil {
-					return nil
-				}
-				v := b.Get(keyChainID)
-				if v != nil {
-					id = layer.ChainID(v)
-				}
-				return nil
-			}); err != nil {
-				s.mu.Unlock()
-				return nil, errors.WithStack(err)
-			}
+		if !withCommitted {
 			s.mu.Unlock()
-			if id == "" {
-				return nil, nil
+			return nil, key, false, nil
+		}
+		if err := s.db.View(func(tx *bolt.Tx) error {
+			b := tx.Bucket([]byte(key))
+			if b != nil {
+				id = layer.ChainID(b.Get(keyChainID))
 			}
-			return s.getLayer(string(id), withCommitted)
-		}
-		var err error
-		l, err = s.opt.LayerStore.Get(id)
-		if err != nil {
-			s.mu.Unlock()
-			return nil, errors.WithStack(err)
-		}
-		s.refs[key] = l
-		if err := s.db.Update(func(tx *bolt.Tx) error {
-			_, err := tx.CreateBucketIfNotExists([]byte(key))
-			return errors.WithStack(err)
+			return nil
 		}); err != nil {
 			s.mu.Unlock()
-			return nil, err
+			return nil, "", false, errors.WithStack(err)
 		}
+		s.mu.Unlock()
+		if id == "" {
+			return nil, key, false, nil
+		}
+		return s.getLayerWithRef(string(id), withCommitted)
+	}
+
+	var err error
+	l, err = s.opt.LayerStore.Get(id)
+	if err != nil {
+		s.mu.Unlock()
+		return nil, key, false, errors.WithStack(err)
+	}
+	s.refs[key] = l
+	if err := s.db.Update(func(tx *bolt.Tx) error {
+		_, err := tx.CreateBucketIfNotExists([]byte(key))
+		return errors.WithStack(err)
+	}); err != nil {
+		if !s.restoring {
+			delete(s.refs, key)
+		}
+		s.mu.Unlock()
+		if !s.restoring {
+			layer.ReleaseAndLog(s.opt.LayerStore, l)
+		}
+		return nil, key, false, err
 	}
 	s.mu.Unlock()
 
-	return l, nil
+	return l, key, true, nil
 }
 
 func (s *snapshotter) getGraphDriverID(key string) (string, bool) {
