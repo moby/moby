@@ -7,6 +7,29 @@ import (
 	smithy "github.com/aws/smithy-go"
 )
 
+func serializeHttpAuthentication(s smithy.ShapeSerializer, schema *smithy.Schema, v HttpAuthentication) {
+	switch vv := v.(type) {
+	case *HttpAuthenticationMemberApiKey:
+		s.WriteUnion(schema, schemas.HttpAuthentication_apiKey)
+		s.WriteStruct(schemas.HttpAuthentication_apiKey)
+		vv.Value.SerializeMembers(s)
+		s.CloseStruct()
+		s.CloseUnion()
+	case *HttpAuthenticationMemberBearerToken:
+		s.WriteUnion(schema, schemas.HttpAuthentication_bearerToken)
+		s.WriteStruct(schemas.HttpAuthentication_bearerToken)
+		vv.Value.SerializeMembers(s)
+		s.CloseStruct()
+		s.CloseUnion()
+	case *HttpAuthenticationMemberHttpBasic:
+		s.WriteUnion(schema, schemas.HttpAuthentication_httpBasic)
+		s.WriteStruct(schemas.HttpAuthentication_httpBasic)
+		vv.Value.SerializeMembers(s)
+		s.CloseStruct()
+		s.CloseUnion()
+	}
+}
+
 func serializeIntegrationDetails(s smithy.ShapeSerializer, schema *smithy.Schema, v IntegrationDetails) {
 	switch vv := v.(type) {
 	case *IntegrationDetailsMemberOpenSearchIntegrationDetails:
@@ -27,6 +50,26 @@ func serializeResourceConfig(s smithy.ShapeSerializer, schema *smithy.Schema, v 
 		s.CloseStruct()
 		s.CloseUnion()
 	}
+}
+
+func deserializeHttpAuthentication(d smithy.ShapeDeserializer, s *smithy.Schema, v *HttpAuthentication) error {
+	return smithy.ReadUnion(d, s, func(ms *smithy.Schema) error {
+		switch ms {
+		case schemas.HttpAuthentication_apiKey:
+			vv := &HttpAuthenticationMemberApiKey{}
+			*v = vv
+			return vv.Deserialize(d)
+		case schemas.HttpAuthentication_bearerToken:
+			vv := &HttpAuthenticationMemberBearerToken{}
+			*v = vv
+			return vv.Deserialize(d)
+		case schemas.HttpAuthentication_httpBasic:
+			vv := &HttpAuthenticationMemberHttpBasic{}
+			*v = vv
+			return vv.Deserialize(d)
+		}
+		return nil
+	})
 }
 
 func deserializeIntegrationDetails(d smithy.ShapeDeserializer, s *smithy.Schema, v *IntegrationDetails) error {
@@ -3101,6 +3144,15 @@ func serializeHistogram(s smithy.ShapeSerializer, schema *smithy.Schema, v map[s
 	s.CloseMap()
 }
 
+func serializeHttpHeaders(s smithy.ShapeSerializer, schema *smithy.Schema, v map[string]string) {
+	s.WriteMap(schema)
+	for k, vv := range v {
+		s.WriteKey(schema.MapKey(), k)
+		s.WriteString(schema.MapValue(), string(vv))
+	}
+	s.CloseMap()
+}
+
 func serializeLogRecord(s smithy.ShapeSerializer, schema *smithy.Schema, v map[string]string) {
 	s.WriteMap(schema)
 	for k, vv := range v {
@@ -3258,6 +3310,27 @@ func deserializeHistogram(d smithy.ShapeDeserializer, s *smithy.Schema, v *map[s
 		}
 
 		if err := d.ReadInt64(s.MapValue(), &vv); err != nil {
+			return err
+		}
+
+		(*v)[k] = vv
+		return nil
+	})
+}
+
+func deserializeHttpHeaders(d smithy.ShapeDeserializer, s *smithy.Schema, v *map[string]string) error {
+	*v = make(map[string]string)
+	var vv string
+	return smithy.ReadMap(d, s, func(k string) error {
+		if isNil, err := d.ReadNil(s.MapValue()); err != nil {
+			return err
+		} else if isNil {
+			var zero string
+			(*v)[k] = zero
+			return nil
+		}
+
+		if err := d.ReadString(s.MapValue(), &vv); err != nil {
 			return err
 		}
 
