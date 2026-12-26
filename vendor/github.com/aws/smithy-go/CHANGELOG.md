@@ -1,3 +1,12 @@
+# Release (2026-12-23)
+
+## General Highlights
+* **Dependency Update**: Updated to the latest SDK module versions
+
+## Module Highlights
+* `github.com/aws/smithy-go`: v1.32.1
+  * **Bug Fix**: Fix concurrent event stream operations racing on shared codec state.
+
 # Release (2026-12-21)
 
 ## General Highlights
