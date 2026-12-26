@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,6 +20,8 @@ import (
 	"github.com/moby/moby/v2/daemon/server/backend"
 	"github.com/moby/pubsub"
 	"github.com/sirupsen/logrus"
+	"gotest.tools/v3/assert"
+	is "gotest.tools/v3/assert/cmp"
 )
 
 const (
@@ -125,6 +128,30 @@ func TestWaitCancel(t *testing.T) {
 	}
 }
 
+func startWaitAndCheckSubscription(t *testing.T, c *Controller, b *mockBackend) <-chan error {
+	t.Helper()
+	ready := make(chan struct{})
+	c.signalWaitReady = func() { close(ready) }
+	chErr := make(chan error, 1)
+	go func() {
+		chErr <- c.Wait(t.Context())
+	}()
+
+	select {
+	case <-ready:
+	case err := <-chErr:
+		t.Fatalf("wait returned unexpectedly: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("timeout waiting for subscription")
+	}
+
+	filter := plugintypes.Plugin{ID: c.pluginID}
+	assert.Assert(t, is.Contains(b.watchEvents, plugin.EventDisable{Plugin: filter}))
+	assert.Assert(t, is.Contains(b.watchEvents, plugin.EventRemove{Plugin: filter}))
+	assert.Assert(t, is.Contains(b.watchEvents, plugin.EventEnable{Plugin: filter}))
+	return chErr
+}
+
 func TestWaitDisabled(t *testing.T) {
 	b := newMockBackend()
 	c := newTestController(b, true)
@@ -157,44 +184,15 @@ func TestWaitDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ctxWaitReady, cancelCtxWaitReady := context.WithTimeout(ctx, 30*time.Second)
-	c.signalWaitReady = cancelCtxWaitReady
-	defer cancelCtxWaitReady()
-
-	go func() {
-		chErr <- c.Wait(ctx)
-	}()
-
-	chEvent, cancel := b.SubscribeEvents(1)
-	defer cancel()
-
+	waitErr := startWaitAndCheckSubscription(t, c, b)
 	if err := b.Disable("test", nil); err != nil {
 		t.Fatal(err)
 	}
-
-	select {
-	case <-chEvent:
-		<-ctxWaitReady.Done()
-		if err := ctxWaitReady.Err(); err == context.DeadlineExceeded {
-			t.Fatal(err)
-		}
-		select {
-		case <-chErr:
-			t.Fatal("wait returned unexpectedly")
-		default:
-			// all good
-		}
-	case <-chErr:
-		t.Fatal("wait returned unexpectedly")
-	case <-time.After(10 * time.Second):
-		t.Fatal("timeout waiting for event")
-	}
-
 	if err := b.Remove("test", nil); err != nil {
 		t.Fatal(err)
 	}
 	select {
-	case err := <-chErr:
+	case err := <-waitErr:
 		if err == nil {
 			t.Fatal("expected error")
 		}
@@ -238,44 +236,15 @@ func TestWaitEnabled(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ctxWaitReady, ctxWaitCancel := context.WithCancel(ctx)
-	c.signalWaitReady = ctxWaitCancel
-	defer ctxWaitCancel()
-
-	go func() {
-		chErr <- c.Wait(ctx)
-	}()
-
-	chEvent, cancel := b.SubscribeEvents(1)
-	defer cancel()
-
+	waitErr := startWaitAndCheckSubscription(t, c, b)
 	if err := b.Enable("test", nil); err != nil {
 		t.Fatal(err)
 	}
-
-	select {
-	case <-chEvent:
-		<-ctxWaitReady.Done()
-		if err := ctxWaitReady.Err(); err == context.DeadlineExceeded {
-			t.Fatal(err)
-		}
-		select {
-		case <-chErr:
-			t.Fatal("wait returned unexpectedly")
-		default:
-			// all good
-		}
-	case <-chErr:
-		t.Fatal("wait returned unexpectedly")
-	case <-time.After(10 * time.Second):
-		t.Fatal("timeout waiting for event")
-	}
-
 	if err := b.Remove("test", nil); err != nil {
 		t.Fatal(err)
 	}
 	select {
-	case err := <-chErr:
+	case err := <-waitErr:
 		if err == nil {
 			t.Fatal("expected error")
 		}
@@ -335,34 +304,51 @@ func newTestController(b Backend, disabled bool) *Controller {
 
 func newMockBackend() *mockBackend {
 	return &mockBackend{
-		pub: pubsub.NewPublisher(0, 0),
+		// Give Wait time to drain the preceding event before publishing removal.
+		pub: pubsub.NewPublisher(10*time.Second, 0),
 	}
 }
 
 type mockBackend struct {
-	p   *v2.Plugin
-	pub *pubsub.Publisher
+	mu          sync.Mutex
+	p           *v2.Plugin
+	pub         *pubsub.Publisher
+	watchEvents []plugin.Event
 }
 
 func (m *mockBackend) Disable(name string, config *backend.PluginDisableConfig) error {
-	m.p.PluginObj.Enabled = false
+	p, err := m.Get(name)
+	if err != nil {
+		return err
+	}
+	p.SetEnabled(false)
 	m.pub.Publish(plugin.EventDisable{})
 	return nil
 }
 
 func (m *mockBackend) Enable(name string, config *backend.PluginEnableConfig) error {
-	m.p.PluginObj.Enabled = true
+	p, err := m.Get(name)
+	if err != nil {
+		return err
+	}
+	p.SetEnabled(true)
 	m.pub.Publish(plugin.EventEnable{})
 	return nil
 }
 
 func (m *mockBackend) Remove(name string, config *backend.PluginRmConfig) error {
+	m.mu.Lock()
 	m.p = nil
+	m.mu.Unlock()
+
 	m.pub.Publish(plugin.EventRemove{})
 	return nil
 }
 
 func (m *mockBackend) Pull(ctx context.Context, ref reference.Named, name string, metaHeaders http.Header, authConfig *registry.AuthConfig, privileges plugintypes.Privileges, outStream io.Writer, opts ...plugin.CreateOpt) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	m.p = &v2.Plugin{
 		PluginObj: plugintypes.Plugin{
 			ID:              "1234",
@@ -374,11 +360,17 @@ func (m *mockBackend) Pull(ctx context.Context, ref reference.Named, name string
 }
 
 func (m *mockBackend) Upgrade(ctx context.Context, ref reference.Named, name string, metaHeaders http.Header, authConfig *registry.AuthConfig, privileges plugintypes.Privileges, outStream io.Writer) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	m.p.PluginObj.PluginReference = pluginTestRemoteUpgrade
 	return nil
 }
 
 func (m *mockBackend) Get(name string) (*v2.Plugin, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	if m.p == nil {
 		return nil, errors.New("not found")
 	}
@@ -386,6 +378,10 @@ func (m *mockBackend) Get(name string) (*v2.Plugin, error) {
 }
 
 func (m *mockBackend) SubscribeEvents(buffer int, events ...plugin.Event) (eventCh <-chan any, cancel func()) {
+	m.mu.Lock()
+	m.watchEvents = events
+	m.mu.Unlock()
+
 	ch := m.pub.SubscribeTopicWithBuffer(nil, buffer)
 	cancel = func() { m.pub.Evict(ch) }
 	return ch, cancel
