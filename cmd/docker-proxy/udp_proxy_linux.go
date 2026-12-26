@@ -6,12 +6,14 @@ import (
 	"log"
 	"net"
 	"os"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
 
 	"golang.org/x/net/ipv4"
 	"golang.org/x/net/ipv6"
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -22,12 +24,15 @@ const (
 	UDPBufSize = 65507
 )
 
-// A net.Addr where the IP is split into two fields so you can use it as a key
-// in a map:
+// connTrackKey identifies a flow. The client's IP is split into two fields so
+// that the struct can be used as a key in a map.
 type connTrackKey struct {
 	IPHigh uint64
 	IPLow  uint64
 	Port   int
+	// Local is the address replies are sent from. A client using one socket to
+	// send to several local addresses needs a flow for each of them.
+	Local string
 }
 
 func newConnTrackKey(addr *net.UDPAddr) *connTrackKey {
@@ -161,7 +166,7 @@ func (proxy *UDPProxy) Run() {
 	}
 
 	for {
-		read, _, _, from, err := proxy.listener.ReadMsgUDP(readBuf, oob)
+		read, oobn, _, from, err := proxy.listener.ReadMsgUDP(readBuf, oob)
 		if err != nil {
 			// The frontend listener socket might be closed by the signal
 			// handler. In that case, don't log anything - it's not an error.
@@ -171,7 +176,14 @@ func (proxy *UDPProxy) Run() {
 			break
 		}
 
+		daddr, err := readReplyAddrFromCmsg(oob[:oobn], proxy.ipVer)
+		if err != nil {
+			log.Printf("Failed to parse control message: %v", err)
+			continue
+		}
+
 		fromKey := newConnTrackKey(from)
+		fromKey.Local = string(daddr)
 		proxy.connTrackLock.Lock()
 		cte, hit := proxy.connTrackTable[*fromKey]
 		if !hit {
@@ -183,13 +195,6 @@ func (proxy *UDPProxy) Run() {
 			}
 			cte = newConnTrackEntry(proxyConn)
 			proxy.connTrackTable[*fromKey] = cte
-
-			daddr, err := readDestFromCmsg(oob, proxy.ipVer)
-			if err != nil {
-				log.Printf("Failed to parse control message: %v", err)
-				proxy.connTrackLock.Unlock()
-				continue
-			}
 
 			go proxy.replyLoop(cte, daddr, from, fromKey)
 		}
@@ -216,7 +221,9 @@ func (proxy *UDPProxy) Run() {
 	}
 }
 
-func readDestFromCmsg(oob []byte, ipVer ipVersion) (_ net.IP, err error) {
+// readReplyAddrFromCmsg returns the local address to reply from, according to
+// the control message of a received datagram.
+func readReplyAddrFromCmsg(oob []byte, ipVer ipVersion) (_ net.IP, err error) {
 	defer func() {
 		// In case of partial upgrade / downgrade, docker-proxy could read
 		// control messages from a socket which doesn't have the sockopt
@@ -235,7 +242,7 @@ func readDestFromCmsg(oob []byte, ipVer ipVersion) (_ net.IP, err error) {
 		if err := cm.Parse(oob); err != nil {
 			return nil, err
 		}
-		return cm.Dst, nil
+		return readSpecDst(oob)
 	}
 
 	cm := &ipv6.ControlMessage{}
@@ -243,6 +250,24 @@ func readDestFromCmsg(oob []byte, ipVer ipVersion) (_ net.IP, err error) {
 		return nil, err
 	}
 	return cm.Dst, nil
+}
+
+// readSpecDst returns ipi_spec_dst from an IP_PKTINFO control message. For a
+// unicast datagram it's the destination address. For a broadcast datagram, the
+// destination can't be used as the source of a reply, and ipi_spec_dst is a
+// local address that can. [ipv4.ControlMessage] doesn't expose it.
+func readSpecDst(oob []byte) (net.IP, error) {
+	msgs, err := unix.ParseSocketControlMessage(oob)
+	if err != nil {
+		return nil, err
+	}
+	for _, msg := range msgs {
+		if msg.Header.Level == unix.IPPROTO_IP && msg.Header.Type == unix.IP_PKTINFO && len(msg.Data) >= unix.SizeofInet4Pktinfo {
+			// struct in_pktinfo: ipi_ifindex, ipi_spec_dst, ipi_addr.
+			return net.IP(slices.Clone(msg.Data[4:8])), nil
+		}
+	}
+	return nil, nil
 }
 
 // Close ungracefully stops forwarding the traffic.
