@@ -307,6 +307,13 @@ func validateHealthCheck(healthConfig *containertypes.HealthConfig) error {
 	if healthConfig == nil {
 		return nil
 	}
+	if len(healthConfig.Test) > 0 {
+		switch v := healthConfig.Test[0]; v {
+		case "CMD", "CMD-SHELL", "NONE":
+		default:
+			return fmt.Errorf(`invalid healthcheck test (%q): must be one of "CMD", "CMD-SHELL", or "NONE"`, v)
+		}
+	}
 	if healthConfig.Interval != 0 && healthConfig.Interval < containertypes.MinimumDuration {
 		return errors.Errorf("Interval in Healthcheck cannot be less than %s", containertypes.MinimumDuration)
 	}
