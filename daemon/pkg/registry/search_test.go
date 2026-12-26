@@ -25,7 +25,7 @@ func spawnTestRegistrySession(t *testing.T) (*http.Client, *v1Endpoint) {
 	authConfig := &registry.AuthConfig{}
 	userAgent := "docker test client"
 	var tr http.RoundTripper = debugTransport{newTransport(nil), t.Log}
-	tr = transport.NewTransport(newAuthTransport(tr, authConfig, false), Headers(userAgent, nil)...)
+	tr = transport.NewTransport(newAuthTransport(tr, authConfig, endpoint.URL.Host, false), Headers(userAgent, nil)...)
 	client := httpClient(tr)
 
 	if err := authorizeClient(t.Context(), client, authConfig, endpoint); err != nil {

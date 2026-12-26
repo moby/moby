@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/containerd/log"
@@ -176,20 +177,31 @@ func httpClient(tr http.RoundTripper) *http.Client {
 	}
 }
 
+// trustedLocation reports whether req is addressed to a Docker-operated host
+// over HTTPS. It reads the host from req.URL, not from req.Host: net/http
+// leaves req.Host empty on the requests it synthesizes to follow a redirect,
+// which is the only kind of request this is called with in practice.
 func trustedLocation(req *http.Request) bool {
 	if req.URL.Scheme != "https" {
 		return false
 	}
-	var (
-		trusteds       = []string{"docker.com", "docker.io"}
-		hostname, _, _ = strings.Cut(req.Host, ":")
-	)
+	trusteds := []string{"docker.com", "docker.io"}
+	hostname := req.URL.Hostname()
 	for _, trusted := range trusteds {
 		if hostname == trusted || strings.HasSuffix(hostname, "."+trusted) {
 			return true
 		}
 	}
 	return false
+}
+
+// credentialHeaders are the headers that net/http itself refuses to copy to a
+// redirect target on another host. Re-adding them below would undo that.
+var credentialHeaders = []string{
+	"Authorization",
+	"Cookie",
+	"Cookie2",
+	"Www-Authenticate",
 }
 
 // addRequiredHeadersToRedirectedRequests adds the necessary redirection headers
@@ -201,10 +213,11 @@ func addRequiredHeadersToRedirectedRequests(req *http.Request, via []*http.Reque
 			return nil
 		}
 		for k, v := range via[0].Header {
-			if k != "Authorization" {
-				for _, vv := range v {
-					req.Header.Add(k, vv)
-				}
+			if slices.Contains(credentialHeaders, http.CanonicalHeaderKey(k)) {
+				continue
+			}
+			for _, vv := range v {
+				req.Header.Add(k, vv)
 			}
 		}
 	}
