@@ -287,8 +287,8 @@ github.com/aws/aws-sdk-go-v2/service/sts
 github.com/aws/aws-sdk-go-v2/service/sts/internal/endpoints
 github.com/aws/aws-sdk-go-v2/service/sts/schemas
 github.com/aws/aws-sdk-go-v2/service/sts/types
-# github.com/aws/smithy-go v1.28.13
-## explicit; go 1.24
+# github.com/aws/smithy-go v1.32.0
+## explicit; go 1.25
 github.com/aws/smithy-go
 github.com/aws/smithy-go/auth
 github.com/aws/smithy-go/auth/bearer
@@ -303,6 +303,7 @@ github.com/aws/smithy-go/endpoints
 github.com/aws/smithy-go/endpoints/private/bdd
 github.com/aws/smithy-go/endpoints/private/rulesfn
 github.com/aws/smithy-go/eventstream
+github.com/aws/smithy-go/internal/bignum
 github.com/aws/smithy-go/internal/errors
 github.com/aws/smithy-go/internal/eventstream
 github.com/aws/smithy-go/internal/serde

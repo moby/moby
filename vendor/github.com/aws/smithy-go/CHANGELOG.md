@@ -1,3 +1,85 @@
+# Release (2026-12-21)
+
+## General Highlights
+* **Dependency Update**: Updated to the latest SDK module versions
+
+## Module Highlights
+* `github.com/aws/smithy-go`: v1.32.0
+  * **Feature**: Generate a SmithySchema method on modeled error types that returns the error's schema, and include the smithy.api#retryable trait (traits.Retryable) in generated schemas.
+  * **Bug Fix**: Reject empty httpLabel values during serialization instead of sending a request with a collapsed path, and stop discarding errors from writing path labels.
+
+# Release (2026-12-17)
+
+## General Highlights
+* **Bug Fix**: WriteTo on a closed request body now returns a nil error instead of io.EOF.
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# Release (2026-12-16)
+
+## General Highlights
+* **Dependency Update**: Bump minimum Go version to 1.25.
+* **Dependency Update**: Updated to the latest SDK module versions
+
+## Module Highlights
+* `github.com/aws/smithy-go`: v1.31.1
+  * **Bug Fix**: Fix a data race, and spans overwriting each other, when two tracing spans are started from the same context.
+  * **Bug Fix**: Fix generated deserializers for flattened lists and maps discarding earlier elements when other members are interleaved between them in the response, e.g. S3 `ListObjectVersions` dropping `Version` elements that precede a `DeleteMarker`.
+
+# Release (2026-12-15)
+
+## General Highlights
+* **Dependency Update**: Updated to the latest SDK module versions
+
+## Module Highlights
+* `github.com/aws/smithy-go`: v1.31.0
+  * **Feature**: Add support for the smithy.protocols#rpcv2Json protocol.
+  * **Feature**: Support arbitrary-precision numbers (bigInteger and bigDecimal) under schema serde.
+  * **Bug Fix**: **BREAKING CHANGE**: Replace `ShapeSerializer.WriteBigFloat` and `ShapeDeserializer.ReadBigFloat` with `WriteBigDecimal` and `ReadBigDecimal`, which take a `*smithy.BigDecimal` (`**smithy.BigDecimal` for reads). `big.Float` has a binary mantissa and cannot represent arbitrary-precision base 10 values, so a value such as 0.1 was rounded, and it has no notion of scale. `smithy.BigDecimal` holds an arbitrary-size base 10 coefficient and a scale, so values and their scale, including trailing zeros, survive serialization exactly. `ShapeDeserializer.ReadBigInt` also now takes a `**big.Int` so the deserializer can allocate the result.
+
+# Release (2026-12-14)
+
+## General Highlights
+* **Dependency Update**: Updated to the latest SDK module versions
+
+## Module Highlights
+* `github.com/aws/smithy-go`: v1.30.1
+  * **Bug Fix**: Errors from the restXml, awsQuery and ec2Query protocols now also report the S3 host ID found in the XML error body (the <HostId> element) through a ServiceHostID() method, alongside ServiceRequestID(). The AWS SDK for Go v2 uses it when the response has no host ID header.
+  * **Bug Fix**: Fix restXml schema serialization leaving out the @xmlNamespace of the member holding a flattened map on each of the map's entry elements.
+  * **Bug Fix**: Fix restXml schema serialization naming each element of a flattened list of lists or maps "member" instead of the name of the member holding the list.
+  * **Bug Fix**: Fix restXml schema serialization sending the JSON body "{}" when an optional @httpPayload structure is unset, such as S3 CreateBucket without a CreateBucketConfiguration. No body is sent, as before schema serde.
+  * **Bug Fix**: Fix restXml schema serialization writing a float or double in exponent form in the XML body when it is 1e6 or more, or non-zero and below 1e-4 (1.2345675e+06, 9e-05). Numbers use the same text as before schema serde, with an exponent only below 1e-6 or from 1e21.
+
+# Release (2026-12-11)
+
+## General Highlights
+* **Dependency Update**: Updated to the latest SDK module versions
+
+## Module Highlights
+* `github.com/aws/smithy-go`: v1.30.0
+  * **Feature**: Add the auth.IdentityInvalidator interface, which an IdentityResolver may implement to be notified when a request signed with the identity it produced fails, so it can stop vending that identity. Generated GetIdentity middleware now invokes it on a failed request.
+  * **Bug Fix**: Errors from the restXml, awsQuery and ec2Query protocols now report the request ID found in the XML error body (the <RequestId> element) through a ServiceRequestID() method. The AWS SDK for Go v2 uses it when the response has no request ID header, as clients did before schema serde.
+  * **Bug Fix**: Fix REST protocol request serialization dropping any path, raw path or query already set on the request URL, such as an S3 bucket added to the path by a custom endpoint resolver, instead of joining the operation URI onto it.
+  * **Bug Fix**: Fix restXml schema serialization of a union bound to @httpPayload, which wrote an element with an empty name.
+  * **Bug Fix**: Generated schema serde structure deserializers now call the custom deserializer function that a codegen integration registers for a shape (RuntimeClientPlugin.addShapeDeserializer). The AWS SDK for Go v2 uses this for the S3 Expires header, so a value that isn't an HTTP date no longer fails the response.
+
+# Release (2026-12-08.2)
+
+## General Highlights
+* **Dependency Update**: Updated to the latest SDK module versions
+
+## Module Highlights
+* `github.com/aws/smithy-go`: v1.29.0
+  * **Feature**: Generate schemas as statically initialized package-level variables, so schema packages no longer build or allocate anything at init. Adds NewStaticSchema, StaticSchema, SchemaMembers, MemberHash, ShapeName, SchemaExtensions, TraitSet, Schema.Dump and SchemaDump, for use by generated code only.
+
+# Release (2026-12-08)
+
+## General Highlights
+* **Dependency Update**: Updated to the latest SDK module versions
+
+## Module Highlights
+* `github.com/aws/smithy-go`: v1.28.14
+  * **Bug Fix**: Fix awsQuery and ec2Query schema serialization of nested collections and of shapes that carry @xmlName, and accept comments inside XML text.
+
 # Release (2026-12-01.2)
 
 ## General Highlights
