@@ -601,6 +601,10 @@ func filterEDNSOptions(msg *dns.Msg) {
 	}
 	var options []dns.EDNS0
 	for _, o := range opt.Option {
+		// Explicitly account for all known EDNS0 option codes.
+		//
+		// Keep this list up to date when updating github.com/miekg/dns;
+		// https://github.com/miekg/dns/blob/v1.1.74/edns.go#L12-L33
 		switch o.Option() {
 		case dns.EDNS0DAU, dns.EDNS0DHU, dns.EDNS0N3U:
 			// Non-validating resolvers must copy these (RFC 6975, section 4.2.2).
@@ -611,6 +615,19 @@ func filterEDNSOptions(msg *dns.Msg) {
 		case dns.EDNS0EDE:
 			// May be passed along to the client (RFC 8914, section 2).
 			options = append(options, o)
+		case dns.EDNS0LLQ,
+			dns.EDNS0UL,
+			dns.EDNS0NSID,
+			dns.EDNS0ESU,
+			dns.EDNS0EXPIRE,
+			dns.EDNS0COOKIE,
+			dns.EDNS0TCPKEEPALIVE,
+			dns.EDNS0PADDING,
+			dns.EDNS0REPORTING,
+			dns.EDNS0ZONEVERSION:
+			// Do not relay these options.
+		default:
+			// Do not relay unknown or experimental options.
 		}
 	}
 	opt.Option = options
