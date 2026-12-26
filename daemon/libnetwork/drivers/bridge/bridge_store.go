@@ -109,7 +109,36 @@ func (d *driver) populateEndpoints() error {
 		log.G(context.TODO()).Debugf("Endpoint (%.7s) restored to network (%.7s)", ep.id, ep.nid)
 	}
 
+	// Legacy link rules can only be restored once every endpoint has been loaded,
+	// because the endpoints may be listed in any order and a link refers to other
+	// endpoints on the same network.
+	d.restoreLegacyLinks()
+
 	return nil
+}
+
+// restoreLegacyLinks re-creates the firewall rules for legacy links between
+// restored endpoints on networks with inter-container communication disabled.
+// These rules are otherwise only added when an endpoint joins, so without this
+// linked containers that keep running across a live-restore can't reach each
+// other.
+func (d *driver) restoreLegacyLinks() {
+	for _, n := range d.networks {
+		if n.config.EnableICC {
+			continue
+		}
+		for _, ep := range n.endpoints {
+			// Skip references to endpoints that are no longer in the store, so a
+			// stale peer doesn't prevent links to surviving peers from being restored.
+			if err := d.linkEndpoints(n, ep, true, true); err != nil {
+				log.G(context.TODO()).WithFields(log.Fields{
+					"error": err,
+					"ep.id": ep.id,
+					"nid":   n.id,
+				}).Warn("Failed to restore legacy link rules")
+			}
+		}
+	}
 }
 
 func (d *driver) storeUpdate(ctx context.Context, kvObject datastore.KVObject) error {

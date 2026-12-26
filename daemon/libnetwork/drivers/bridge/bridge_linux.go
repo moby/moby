@@ -2002,7 +2002,18 @@ func LegacyContainerLinkOptions(parentEndpoints, childEndpoints []string) map[st
 	}
 }
 
-func (d *driver) link(network *bridgeNetwork, endpoint *bridgeEndpoint, enable bool) (retErr error) {
+func (d *driver) link(network *bridgeNetwork, endpoint *bridgeEndpoint, enable bool) error {
+	return d.linkEndpoints(network, endpoint, enable, false)
+}
+
+// linkEndpoints adds or removes the legacy link rules for endpoint. If
+// skipMissing is true, references to endpoints that are no longer on the network
+// are logged and skipped instead of failing, so that links to endpoints that
+// are still present are kept. This is used when restoring links, where a stale
+// reference must not prevent healthy links from being restored. Join keeps the
+// atomic behaviour of failing and rolling back when a referenced endpoint is
+// missing.
+func (d *driver) linkEndpoints(network *bridgeNetwork, endpoint *bridgeEndpoint, enable, skipMissing bool) (retErr error) {
 	cc := endpoint.containerConfig
 	ec := endpoint.extConnConfig
 	if cc == nil || ec == nil || (len(cc.ParentEndpoints) == 0 && len(cc.ChildEndpoints) == 0) {
@@ -2015,7 +2026,7 @@ func (d *driver) link(network *bridgeNetwork, endpoint *bridgeEndpoint, enable b
 	if enable {
 		defer func() {
 			if retErr != nil {
-				d.link(network, endpoint, false)
+				d.linkEndpoints(network, endpoint, false, skipMissing)
 			}
 		}()
 	}
@@ -2027,6 +2038,13 @@ func (d *driver) link(network *bridgeNetwork, endpoint *bridgeEndpoint, enable b
 				return err
 			}
 			if parentEndpoint == nil {
+				if skipMissing {
+					log.G(context.TODO()).WithFields(log.Fields{
+						"ep.id":     endpoint.id,
+						"parent.id": p,
+					}).Debug("Skipping legacy link to missing parent endpoint")
+					continue
+				}
 				return invalidEndpointIDError(p)
 			}
 			parentAddr, ok := netip.AddrFromSlice(parentEndpoint.addr.IP)
@@ -2056,6 +2074,13 @@ func (d *driver) link(network *bridgeNetwork, endpoint *bridgeEndpoint, enable b
 			return err
 		}
 		if childEndpoint == nil {
+			if skipMissing {
+				log.G(context.TODO()).WithFields(log.Fields{
+					"ep.id":    endpoint.id,
+					"child.id": c,
+				}).Debug("Skipping legacy link to missing child endpoint")
+				continue
+			}
 			return invalidEndpointIDError(c)
 		}
 		if childEndpoint.extConnConfig == nil || childEndpoint.extConnConfig.ExposedPorts == nil {
