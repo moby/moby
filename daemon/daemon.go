@@ -560,7 +560,7 @@ func (daemon *Daemon) restore(ctx context.Context, cfg *configStore, containers 
 					mapLock.Lock()
 					activeSandboxes[c.NetworkSettings.SandboxID] = libnetwork.ActiveSandboxOptionBuilder(func(controller *libnetwork.Controller) []libnetwork.SandboxOption {
 						setHostGatewayIP(controller, &cfg.Config)
-						options, err := buildSandboxOptions(&cfg.Config, c)
+						options, err := buildSandboxOptions(&cfg.Config, c, swarmUserOverlayLookup(controller))
 						if err != nil {
 							logger(c).WithError(err).Warn("failed to build sandbox option to restore container")
 						}
