@@ -153,7 +153,7 @@ func TestInspectCfgdMAC(t *testing.T) {
 
 	ctx := setupTest(t)
 
-	d := daemon.New(t, daemon.WithEnvVars("DOCKER_MIN_API_VERSION=1.43"))
+	d := daemon.New(t)
 	d.StartWithBusybox(ctx, t)
 	defer d.Stop(t)
 
