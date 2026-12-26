@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Graylog2/go-gelf/gelf"
@@ -47,18 +48,8 @@ func New(info logger.Info) (logger.Logger, error) {
 		return nil, err
 	}
 
-	extra := map[string]any{
-		"_container_id":   info.ContainerID,
-		"_container_name": info.Name(),
-		"_image_id":       info.ContainerImageID,
-		"_image_name":     info.ContainerImageName,
-		"_command":        info.Command(),
-		"_tag":            tag,
-		"_created":        info.ContainerCreated,
-	}
-
 	extraAttrs, err := info.ExtraAttributes(func(key string) string {
-		if key[0] == '_' {
+		if strings.HasPrefix(key, "_") {
 			return key
 		}
 		return "_" + key
@@ -67,9 +58,21 @@ func New(info logger.Info) (logger.Logger, error) {
 		return nil, err
 	}
 
+	// Extra attributes are taken from the container's labels and environment,
+	// which are controlled by the image author, so the fields below are set
+	// last; an image must not be able to pick the identity its log records are
+	// attributed to.
+	extra := make(map[string]any, len(extraAttrs)+7)
 	for k, v := range extraAttrs {
 		extra[k] = v
 	}
+	extra["_container_id"] = info.ContainerID
+	extra["_container_name"] = info.Name()
+	extra["_image_id"] = info.ContainerImageID
+	extra["_image_name"] = info.ContainerImageName
+	extra["_command"] = info.Command()
+	extra["_tag"] = tag
+	extra["_created"] = info.ContainerCreated
 
 	rawExtra, err := json.Marshal(extra)
 	if err != nil {

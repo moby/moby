@@ -3,10 +3,14 @@
 package gelf
 
 import (
+	"encoding/json"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/moby/moby/v2/daemon/logger"
+	"gotest.tools/v3/assert"
+	is "gotest.tools/v3/assert/cmp"
 )
 
 // Validate parseAddress
@@ -258,4 +262,40 @@ func TestNewUDP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestNewExtraAttributesDoNotOverrideDriverFields(t *testing.T) {
+	info := logger.Info{
+		ContainerID:        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		ContainerName:      "/test-container",
+		ContainerImageID:   "sha256:feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface",
+		ContainerImageName: "test-image:latest",
+		ContainerCreated:   time.Unix(0, 0).UTC(),
+		ContainerLabels: map[string]string{
+			"_container_id":   "spoofed-id",
+			"_container_name": "/spoofed-name",
+			"_image_name":     "spoofed-image",
+			"custom":          "value",
+		},
+		ContainerEnv: []string{"_tag=spoofed-tag"},
+		Config: map[string]string{
+			"gelf-address":         "udp://127.0.0.1:12201",
+			logger.AttrLabelsRegex: ".*",
+			logger.AttrEnvRegex:    ".*",
+		},
+	}
+
+	l, err := New(info)
+	assert.NilError(t, err)
+	defer l.Close()
+
+	var extra map[string]any
+	assert.NilError(t, json.Unmarshal(l.(*gelfLogger).rawExtra, &extra))
+
+	assert.Check(t, is.Equal(extra["_container_id"], info.ContainerID))
+	assert.Check(t, is.Equal(extra["_container_name"], "test-container"))
+	assert.Check(t, is.Equal(extra["_image_id"], info.ContainerImageID))
+	assert.Check(t, is.Equal(extra["_image_name"], info.ContainerImageName))
+	assert.Check(t, is.Equal(extra["_tag"], info.ID()))
+	assert.Check(t, is.Equal(extra["_custom"], "value"))
 }
