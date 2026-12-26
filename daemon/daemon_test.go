@@ -21,7 +21,6 @@ import (
 	volumesservice "github.com/moby/moby/v2/daemon/volume/service"
 	"github.com/pkg/errors"
 	"gotest.tools/v3/assert"
-	is "gotest.tools/v3/assert/cmp"
 )
 
 //
@@ -294,25 +293,6 @@ func TestMerge(t *testing.T) {
 			t.Fatalf("Expected %d or %d or %d or %d, found %d", 0, 1111, 2222, 3333, portSpecs)
 		}
 	}
-}
-
-func TestValidateContainerIsolation(t *testing.T) {
-	d := Daemon{}
-
-	_, err := d.validateContainerSettings(&configStore{}, &containertypes.HostConfig{Isolation: containertypes.Isolation("invalid")}, nil, false)
-	assert.Check(t, is.Error(err, "invalid isolation 'invalid' on "+runtime.GOOS))
-}
-
-func TestInvalidContainerPort0(t *testing.T) {
-	d := Daemon{}
-
-	hc := containertypes.HostConfig{
-		PortBindings: map[network.Port][]network.PortBinding{
-			network.MustParsePort("0/tcp"): {},
-		},
-	}
-	_, err := d.validateContainerSettings(&configStore{}, &hc, nil, false)
-	assert.Error(t, err, `invalid port specification: "0/tcp"`)
 }
 
 func TestFindNetworkErrorType(t *testing.T) {

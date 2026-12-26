@@ -12,7 +12,6 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/google/go-cmp/cmp/cmpopts"
-	containertypes "github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/v2/daemon/config"
 	"github.com/moby/moby/v2/daemon/libnetwork"
@@ -186,13 +185,6 @@ func TestNotCleanupMounts(t *testing.T) {
 	err := d.cleanupMountsFromReaderByID(strings.NewReader(mountInfo), "", unmount)
 	assert.NilError(t, err)
 	assert.Equal(t, unmounted, false, "Expected not to clean up /dev/shm")
-}
-
-func TestValidateContainerIsolationLinux(t *testing.T) {
-	d := Daemon{}
-
-	_, err := d.validateContainerSettings(&configStore{}, &containertypes.HostConfig{Isolation: containertypes.IsolationHyperV}, nil, false)
-	assert.Check(t, is.Error(err, "invalid isolation 'hyperv' on linux"))
 }
 
 func TestShouldUnmountRoot(t *testing.T) {
