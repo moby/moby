@@ -5,10 +5,17 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/moby/moby/v2/daemon/internal/filters"
 	"gotest.tools/v3/assert"
 	"gotest.tools/v3/fs"
 )
+
+// Compare filter values; the derived regex cache is not part of the configuration.
+var builderGCFilterCmp = cmp.Options{
+	cmp.AllowUnexported(BuilderGCFilter{}),
+	cmpopts.IgnoreFields(BuilderGCFilter{}, "compiled"),
+}
 
 func TestBuilderGC(t *testing.T) {
 	tempFile := fs.NewFile(t, "config", fs.WithContent(`{
@@ -33,12 +40,14 @@ func TestBuilderGC(t *testing.T) {
 	f1.Add("unused-for", "2200h")
 	f2 := filters.NewArgs()
 	f2.Add("unused-for", "3300h")
+	// Populate only the expected filter's cache before comparing configurations.
+	assert.Assert(t, !f1.Match("unused-for", "3300h"))
 	expectedPolicy := []BuilderGCRule{
 		{ReservedSpace: "10GB", Filter: BuilderGCFilter(f1)},
 		{ReservedSpace: "50GB", Filter: BuilderGCFilter(f2)}, /* parsed from deprecated form */
 		{ReservedSpace: "100GB", MinFreeSpace: "10GB", MaxUsedSpace: "200GB", All: true},
 	}
-	assert.DeepEqual(t, cfg.Builder.GC.Policy, expectedPolicy, cmp.AllowUnexported(BuilderGCFilter{}))
+	assert.DeepEqual(t, cfg.Builder.GC.Policy, expectedPolicy, builderGCFilterCmp)
 	// double check to please the skeptics
 	assert.Assert(t, filters.Args(cfg.Builder.GC.Policy[0].Filter).UniqueExactMatch("unused-for", "2200h"))
 	assert.Assert(t, filters.Args(cfg.Builder.GC.Policy[1].Filter).UniqueExactMatch("unused-for", "3300h"))
@@ -71,7 +80,7 @@ func TestBuilderGC_DeprecatedKeepStorage(t *testing.T) {
 		{ReservedSpace: "50GB", Filter: BuilderGCFilter(f2)}, /* parsed from deprecated form */
 		{ReservedSpace: "100GB", All: true},
 	}
-	assert.DeepEqual(t, cfg.Builder.GC.Policy, expectedPolicy, cmp.AllowUnexported(BuilderGCFilter{}))
+	assert.DeepEqual(t, cfg.Builder.GC.Policy, expectedPolicy, builderGCFilterCmp)
 	// double check to please the skeptics
 	assert.Assert(t, filters.Args(cfg.Builder.GC.Policy[0].Filter).UniqueExactMatch("unused-for", "2200h"))
 	assert.Assert(t, filters.Args(cfg.Builder.GC.Policy[1].Filter).UniqueExactMatch("unused-for", "3300h"))
@@ -87,7 +96,7 @@ func TestBuilderGCFilterUnmarshal(t *testing.T) {
 	expectedPolicy := []BuilderGCRule{{
 		ReservedSpace: "10GB", Filter: BuilderGCFilter(filters.NewArgs(filters.Arg("unused-for2200h", ""))),
 	}}
-	assert.DeepEqual(t, cfg.Policy, expectedPolicy, cmp.AllowUnexported(BuilderGCFilter{}))
+	assert.DeepEqual(t, cfg.Policy, expectedPolicy, builderGCFilterCmp)
 }
 
 func TestBuilderGC_Enabled(t *testing.T) {
