@@ -26,6 +26,8 @@ import (
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/containerd/log"
 	"github.com/containerd/typeurl/v2"
+	"github.com/google/uuid"
+	"github.com/moby/locker"
 	"github.com/moby/moby/v2/daemon/internal/libcontainerd/queue"
 	libcontainerdtypes "github.com/moby/moby/v2/daemon/internal/libcontainerd/types"
 	"github.com/moby/moby/v2/errdefs"
@@ -49,6 +51,8 @@ type client struct {
 
 	backend libcontainerdtypes.Backend
 	eventQ  queue.Queue
+
+	checkpointStarts locker.Locker
 }
 
 type container struct {
@@ -60,7 +64,8 @@ type container struct {
 
 type task struct {
 	containerd.Task
-	ctr *container
+	ctr              *container
+	checkpointDigest string
 }
 
 type process struct {
@@ -152,21 +157,20 @@ func (c *container) NewTask(ctx context.Context, checkpointDir string, withStdin
 
 	var checkpoint *types.Descriptor
 	if checkpointDir != "" {
-		// write checkpoint to the content store
-		tar := archive.Diff(ctx, "", checkpointDir)
-		var err error
-		checkpoint, err = c.client.writeContent(ctx, c8dimages.MediaTypeContainerd1Checkpoint, checkpointDir, tar)
-		// remove the checkpoint when we're done
+		// Identical checkpoints share a blob even when their directories differ.
+		// Keep it leased until containerd has unpacked it for this task.
+		leasedCtx, release, err := c.client.client.WithLease(ctx)
+		if err != nil {
+			return nil, pkgerrors.Wrap(err, "failed to create checkpoint lease")
+		}
 		defer func() {
-			if checkpoint != nil {
-				if err := c.client.client.ContentStore().Delete(ctx, digest.Digest(checkpoint.Digest)); err != nil {
-					c.client.logger.WithError(err).WithFields(log.Fields{
-						"ref":    checkpointDir,
-						"digest": checkpoint.Digest,
-					}).Warnf("failed to delete temporary checkpoint entry")
-				}
+			if err := release(context.WithoutCancel(ctx)); err != nil {
+				c.client.logger.WithError(err).Warn("failed to release checkpoint lease")
 			}
 		}()
+
+		tar := archive.Diff(ctx, "", checkpointDir)
+		checkpoint, err = c.client.writeContent(leasedCtx, c8dimages.MediaTypeContainerd1Checkpoint, tar)
 		if err := tar.Close(); err != nil {
 			return nil, pkgerrors.Wrap(err, "failed to close checkpoint tar stream")
 		}
@@ -234,12 +238,21 @@ func (c *container) NewTask(ctx context.Context, checkpointDir string, withStdin
 	// Signal c.createIO that it can call CloseIO
 	stdinCloseSync <- t
 
-	return c.newTask(t), nil
+	created := c.newTask(t)
+	created.checkpointDigest = checkpoint.GetDigest()
+	return created, nil
 }
 
 func (t *task) Start(ctx context.Context) error {
 	ctx, span := otel.Tracer("").Start(ctx, "libcontainerd.remote.task.Start")
 	defer span.End()
+	// The runtime restores the process at Start. Concurrent CRIU restores of
+	// the same image can fail even when they use different directories.
+	if t.checkpointDigest != "" {
+		starts := &t.ctr.client.checkpointStarts
+		starts.Lock(t.checkpointDigest)
+		defer starts.Unlock(t.checkpointDigest)
+	}
 	return t.Task.Start(ctx)
 }
 
@@ -699,25 +712,25 @@ func (c *client) processEventStream(ctx context.Context, ns string) {
 	}
 }
 
-func (c *client) writeContent(ctx context.Context, mediaType, ref string, r io.Reader) (*types.Descriptor, error) {
-	writer, err := c.client.ContentStore().Writer(ctx, content.WithRef(ref))
+func (c *client) writeContent(ctx context.Context, mediaType string, r io.Reader) (*types.Descriptor, error) {
+	writer, err := c.client.ContentStore().Writer(ctx, content.WithRef(uuid.NewString()))
 	if err != nil {
 		return nil, err
 	}
 	defer writer.Close()
-	size, err := io.Copy(writer, r)
+	// A duplicate commit attaches the existing blob to the lease, but the
+	// writer need not return a digest on ErrAlreadyExists.
+	digester := digest.Canonical.Digester()
+	size, err := io.Copy(writer, io.TeeReader(r, digester.Hash()))
 	if err != nil {
 		return nil, err
 	}
-	labels := map[string]string{
-		"containerd.io/gc.root": time.Now().UTC().Format(time.RFC3339),
-	}
-	if err := writer.Commit(ctx, 0, "", content.WithLabels(labels)); err != nil {
+	if err := writer.Commit(ctx, size, ""); err != nil && !cerrdefs.IsAlreadyExists(err) {
 		return nil, err
 	}
 	return &types.Descriptor{
 		MediaType: mediaType,
-		Digest:    writer.Digest().String(),
+		Digest:    digester.Digest().String(),
 		Size:      size,
 	}, nil
 }

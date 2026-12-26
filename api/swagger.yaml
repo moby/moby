@@ -8774,6 +8774,18 @@ paths:
             single character `[a-Z]` or `ctrl-<value>` where `<value>` is one
             of: `a-z`, `@`, `^`, `[`, `,` or `_`.
           type: "string"
+        - name: "checkpoint"
+          in: "query"
+          description: |
+            ID of the checkpoint to restore. Requires experimental mode on the daemon.
+          type: "string"
+        - name: "checkpoint-dir"
+          in: "query"
+          description: |
+            Directory on the daemon host containing the named checkpoint directory.
+            Requires `checkpoint`. If omitted, the daemon looks for the checkpoint
+            in the container's default checkpoint directory.
+          type: "string"
       produces:
         - "application/json"
       responses:

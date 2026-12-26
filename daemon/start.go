@@ -47,6 +47,9 @@ func validateState(ctr *container.Container) error {
 
 // ContainerStart starts a container.
 func (daemon *Daemon) ContainerStart(ctx context.Context, name string, checkpoint string, checkpointDir string) error {
+	if checkpointDir != "" && checkpoint == "" {
+		return errdefs.InvalidParameter(errors.New("checkpoint-dir requires a checkpoint ID"))
+	}
 	if checkpoint != "" {
 		if err := validateCheckpointID(checkpoint); err != nil {
 			return err
@@ -89,11 +92,6 @@ func (daemon *Daemon) containerStart(ctx context.Context, daemonCfg *configStore
 		otelutil.RecordStatus(span, retErr)
 		span.End()
 	}()
-
-	if checkpointDir != "" {
-		// TODO(mlaventure): how would we support that?
-		return errdefs.Forbidden(errors.New("custom checkpointdir is not supported"))
-	}
 
 	start := time.Now()
 	container.Lock()

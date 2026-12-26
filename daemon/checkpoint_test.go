@@ -90,6 +90,20 @@ func TestCheckpointOperationsValidateBeforeContainerLookup(t *testing.T) {
 	}
 }
 
+func TestContainerStartCheckpointDirRequiresID(t *testing.T) {
+	d, ctr := newContainerStateTestDaemon(t, &container.State{Running: true})
+	err := d.ContainerStart(t.Context(), ctr.ID, "", t.TempDir())
+	assert.Check(t, is.ErrorType(err, cerrdefs.IsInvalidArgument))
+	assert.Check(t, is.ErrorContains(err, "checkpoint-dir requires a checkpoint ID"))
+}
+
+func TestContainerStartCheckpointDirRequiresExperimental(t *testing.T) {
+	d := &Daemon{}
+	err := d.ContainerStart(t.Context(), "missing", "saved", t.TempDir())
+	assert.Check(t, is.ErrorType(err, cerrdefs.IsInvalidArgument))
+	assert.Check(t, is.ErrorContains(err, "checkpoint is only supported in experimental mode"))
+}
+
 func TestCheckpointListMissingDefaultDirectory(t *testing.T) {
 	t.Parallel()
 
