@@ -13,36 +13,23 @@ import (
 	"github.com/moby/moby/v2/daemon/libnetwork/internal/modprobe"
 )
 
-// setupIPv4BridgeNetFiltering checks whether IPv4 forwarding is enabled and, if
-// it is, sets kernel param "bridge-nf-call-iptables=1" so that packets traversing
-// the bridge are filtered.
+// setupIPv4BridgeNetFiltering sets kernel param "bridge-nf-call-iptables=1" so
+// that packets traversing the bridge are filtered. This doesn't depend on IP
+// forwarding, because packets bridged between containers on the same network
+// aren't forwarded.
 func setupIPv4BridgeNetFiltering(*networkConfiguration, *bridgeInterface) error {
-	if enabled, err := getKernelBoolParam("/proc/sys/net/ipv4/ip_forward"); err != nil {
-		log.G(context.TODO()).Warnf("failed to check IPv4 forwarding: %v", err)
-		return nil
-	} else if enabled {
-		return enableBridgeNetFiltering("/proc/sys/net/bridge/bridge-nf-call-iptables")
-	}
-	return nil
+	return enableBridgeNetFiltering("/proc/sys/net/bridge/bridge-nf-call-iptables")
 }
 
-// setupIPv6BridgeNetFiltering checks whether IPv6 forwarding is enabled for the
-// bridge and, if it is, sets kernel param "bridge-nf-call-ip6tables=1" so that
-// packets traversing the bridge are filtered.
+// setupIPv6BridgeNetFiltering sets kernel param "bridge-nf-call-ip6tables=1" so
+// that packets traversing the bridge are filtered. This doesn't depend on IPv6
+// forwarding, because packets bridged between containers on the same network
+// aren't forwarded.
 func setupIPv6BridgeNetFiltering(config *networkConfiguration, _ *bridgeInterface) error {
 	if !config.EnableIPv6 {
 		return nil
 	}
-	if config.BridgeName == "" {
-		return errors.New("unable to check IPv6 forwarding, no bridge name specified")
-	}
-	if enabled, err := getKernelBoolParam("/proc/sys/net/ipv6/conf/" + config.BridgeName + "/forwarding"); err != nil {
-		log.G(context.TODO()).Warnf("failed to check IPv6 forwarding: %v", err)
-		return nil
-	} else if enabled {
-		return enableBridgeNetFiltering("/proc/sys/net/bridge/bridge-nf-call-ip6tables")
-	}
-	return nil
+	return enableBridgeNetFiltering("/proc/sys/net/bridge/bridge-nf-call-ip6tables")
 }
 
 func loadBridgeNetFilterModule(fullPath string) error {
