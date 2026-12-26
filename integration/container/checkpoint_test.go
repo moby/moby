@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"testing"
 
+	"github.com/containerd/continuity/fs"
 	"github.com/moby/moby/api/types/checkpoint"
 	"github.com/moby/moby/api/types/common"
 
@@ -17,7 +20,9 @@ import (
 	mounttypes "github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/client"
 	"github.com/moby/moby/v2/integration/internal/container"
+	"github.com/moby/moby/v2/internal/testutil"
 	"github.com/moby/moby/v2/internal/testutil/request"
+	"golang.org/x/sync/errgroup"
 	"gotest.tools/v3/assert"
 	is "gotest.tools/v3/assert/cmp"
 	"gotest.tools/v3/poll"
@@ -35,6 +40,108 @@ func TestCheckpointInvalidID(t *testing.T) {
 	var errorResponse common.ErrorResponse
 	assert.NilError(t, json.NewDecoder(body).Decode(&errorResponse))
 	assert.Check(t, is.ErrorContains(errorResponse, `invalid checkpoint ID "../outside"`))
+}
+
+func TestCheckpointDirectoryWithoutID(t *testing.T) {
+	ctx := setupTest(t)
+	query := url.Values{"checkpoint-dir": {t.TempDir()}}
+	res, body, err := request.Post(ctx, "/containers/missing/start?"+query.Encode())
+	assert.NilError(t, err)
+	defer body.Close()
+	assert.Equal(t, res.StatusCode, http.StatusBadRequest)
+
+	var errorResponse common.ErrorResponse
+	assert.NilError(t, json.NewDecoder(body).Decode(&errorResponse))
+	assert.Check(t, is.ErrorContains(errorResponse, "checkpoint-dir requires a checkpoint ID"))
+}
+
+func TestCheckpointCustomDirectoryNotDir(t *testing.T) {
+	skip.If(t, testEnv.DaemonInfo.OSType != "linux")
+	skip.If(t, !testEnv.DaemonInfo.ExperimentalBuild)
+	skip.If(t, testEnv.IsRemoteDaemon, "the daemon must have access to the test directory")
+
+	ctx := setupTest(t)
+	apiClient := testEnv.APIClient()
+	dir := testutil.TempDir(t)
+	// A file in the custom directory lets us verify the lookup without CRIU.
+	path := filepath.Join(dir, "saved")
+	assert.NilError(t, os.WriteFile(path, nil, 0o600))
+	id := container.Create(ctx, t, apiClient, container.WithNetworkMode("none"))
+	_, err := apiClient.ContainerStart(ctx, id, client.ContainerStartOptions{
+		CheckpointID:  "saved",
+		CheckpointDir: dir,
+	})
+	assert.Check(t, is.ErrorContains(err, path+" exists and is not a directory"))
+
+	_, err = apiClient.ContainerStart(ctx, id, client.ContainerStartOptions{})
+	assert.NilError(t, err)
+}
+
+func TestCheckpointCustomDirectory(t *testing.T) {
+	skip.If(t, testEnv.DaemonInfo.OSType != "linux")
+	skip.If(t, !testEnv.DaemonInfo.ExperimentalBuild)
+	skip.If(t, testEnv.IsRemoteDaemon, "the daemon must have access to the test directory")
+	skip.If(t, testEnv.IsRootless, "checkpoint requires a rootful daemon")
+	skip.If(t, testEnv.IsNonRootClient, "requires access to the daemon-owned checkpoint files")
+	skip.If(t, testEnv.IsUserNamespace, "host networking is incompatible with user namespace remapping")
+	if _, err := exec.LookPath("criu"); err != nil {
+		t.Skip("criu is not installed")
+	}
+
+	ctx := setupTest(t)
+	apiClient := testEnv.APIClient()
+	dir := t.TempDir()
+	src := container.Run(ctx, t, apiClient, container.WithNetworkMode("host"), container.WithCmd("sleep", "300"))
+	_, err := apiClient.CheckpointCreate(ctx, src, client.CheckpointCreateOptions{
+		CheckpointID:  "saved",
+		CheckpointDir: dir,
+		Exit:          true,
+	})
+	assert.NilError(t, err)
+	poll.WaitOn(t, container.IsInState(ctx, apiClient, src, containertypes.StateExited))
+
+	defaults, err := apiClient.CheckpointList(ctx, src, client.CheckpointListOptions{})
+	assert.NilError(t, err)
+	assert.Check(t, is.Len(defaults.Items, 0))
+	custom, err := apiClient.CheckpointList(ctx, src, client.CheckpointListOptions{CheckpointDir: dir})
+	assert.NilError(t, err)
+	assert.Assert(t, is.Len(custom.Items, 1))
+	assert.Check(t, is.Equal(custom.Items[0].Name, "saved"))
+
+	restore := func(t *testing.T, otherDir string) {
+		t.Helper()
+		// A normal start would run false instead of restoring the saved sleep process.
+		var destinations [2]string
+		for i := range destinations {
+			destinations[i] = container.Create(ctx, t, apiClient, container.WithNetworkMode("host"), container.WithCmd("false"))
+		}
+		var group errgroup.Group
+		for i, root := range []string{dir, otherDir} {
+			group.Go(func() error {
+				_, err := apiClient.ContainerStart(ctx, destinations[i], client.ContainerStartOptions{
+					CheckpointID:  "saved",
+					CheckpointDir: root,
+				})
+				return err
+			})
+		}
+		assert.NilError(t, group.Wait())
+		for _, dst := range destinations {
+			result, err := container.Exec(ctx, apiClient, dst, []string{"cat", "/proc/1/cmdline"})
+			assert.NilError(t, err)
+			result.AssertSuccess(t)
+			assert.Check(t, is.Equal(result.Stdout(), "sleep\x00300\x00"))
+		}
+	}
+
+	t.Run("same directory", func(t *testing.T) {
+		restore(t, dir)
+	})
+	t.Run("copied directory", func(t *testing.T) {
+		copyDir := t.TempDir()
+		assert.NilError(t, fs.CopyDir(filepath.Join(copyDir, "saved"), filepath.Join(dir, "saved")))
+		restore(t, copyDir)
+	})
 }
 
 func TestCheckpoint(t *testing.T) {

@@ -9192,6 +9192,20 @@ paths:
             of: `a-z`, `@`, `^`, `[`, `,` or `_`.
           schema:
             type: "string"
+        - name: "checkpoint"
+          in: "query"
+          description: |
+            ID of the checkpoint to restore. Requires experimental mode on the daemon.
+          schema:
+            type: "string"
+        - name: "checkpoint-dir"
+          in: "query"
+          description: |
+            Directory on the daemon host containing the named checkpoint directory.
+            Requires `checkpoint`. If omitted, the daemon looks for the checkpoint
+            in the container's default checkpoint directory.
+          schema:
+            type: "string"
       tags: ["Container"]
   /containers/{id}/stop:
     post:
