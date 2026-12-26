@@ -50,3 +50,24 @@ func setAuthzPlugins(m *Middleware, plugins []Plugin) {
 	m.plugins = plugins
 	m.mu.Unlock()
 }
+
+func TestRemovePlugin(t *testing.T) {
+	m := NewMiddleware([]string{"plugin1", "plugin2", "plugin3"}, nil)
+
+	// A request that is already being authorized holds the plugin list that
+	// getAuthzPlugins returned before the plugin was removed.
+	inFlight := m.getAuthzPlugins()
+
+	m.RemovePlugin("plugin1")
+
+	assert.DeepEqual(t, pluginNames(inFlight), []string{"plugin1", "plugin2", "plugin3"})
+	assert.DeepEqual(t, pluginNames(m.getAuthzPlugins()), []string{"plugin2", "plugin3"})
+}
+
+func pluginNames(plugins []Plugin) []string {
+	names := make([]string, 0, len(plugins))
+	for _, p := range plugins {
+		names = append(names, p.Name())
+	}
+	return names
+}
