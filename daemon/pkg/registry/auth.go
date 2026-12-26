@@ -77,7 +77,8 @@ func loginV2(ctx context.Context, authConfig *registry.AuthConfig, endpoint APIE
 
 	var (
 		modifiers            = Headers(userAgent, nil)
-		authTrans            = transport.NewTransport(newTransport(endpoint.TLSConfig), modifiers...)
+		baseTrans            = &loginRetryTransport{ctx: ctx, base: newTransport(endpoint.TLSConfig)}
+		authTrans            = transport.NewTransport(baseTrans, modifiers...)
 		credentialAuthConfig = *authConfig
 		creds                = loginCredentialStore{authConfig: &credentialAuthConfig}
 	)
