@@ -26,22 +26,13 @@ import (
 	"sync"
 
 	"github.com/containerd/containerd/v2/core/content"
+	"github.com/containerd/containerd/v2/core/internal/traversal"
 	"github.com/containerd/errdefs"
 	"github.com/containerd/log"
 	"github.com/containerd/platforms"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/semaphore"
-)
-
-const (
-	// defaultMaxConcurrency bounds the number of concurrent handler
-	// goroutines when Dispatch is called with a nil limiter.
-	defaultMaxConcurrency = 32
-
-	// maxReferences caps the references in a single Dispatch or Walk.
-	// Duplicate references count toward this limit.
-	maxReferences = 10_000
 )
 
 var (
@@ -120,8 +111,8 @@ type walker struct {
 }
 
 func (w *walker) walk(ctx context.Context, handler Handler, descs ...ocispec.Descriptor) error {
-	if w.referenceCount+len(descs) > maxReferences {
-		return fmt.Errorf("too many descriptors (limit %d): %w", maxReferences, errdefs.ErrResourceExhausted)
+	if w.referenceCount+len(descs) > traversal.MaxReferences {
+		return fmt.Errorf("too many descriptors (limit %d): %w", traversal.MaxReferences, errdefs.ErrResourceExhausted)
 	}
 	w.referenceCount += len(descs)
 
@@ -201,7 +192,7 @@ func Dispatch(ctx context.Context, handler Handler, limiter *semaphore.Weighted,
 	}
 
 	if limiter == nil {
-		limiter = semaphore.NewWeighted(defaultMaxConcurrency)
+		limiter = semaphore.NewWeighted(traversal.DefaultMaxConcurrency)
 	}
 
 	var (
@@ -213,8 +204,8 @@ func Dispatch(ctx context.Context, handler Handler, limiter *semaphore.Weighted,
 	admit := func(descs []ocispec.Descriptor) error {
 		mu.Lock()
 		defer mu.Unlock()
-		if referenceCount+len(descs) > maxReferences {
-			return fmt.Errorf("too many descriptors (limit %d): %w", maxReferences, errdefs.ErrResourceExhausted)
+		if referenceCount+len(descs) > traversal.MaxReferences {
+			return fmt.Errorf("too many descriptors (limit %d): %w", traversal.MaxReferences, errdefs.ErrResourceExhausted)
 		}
 		referenceCount += len(descs)
 		next = append(next, descs...)
