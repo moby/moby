@@ -299,7 +299,7 @@ func TestMerge(t *testing.T) {
 func TestValidateContainerIsolation(t *testing.T) {
 	d := Daemon{}
 
-	_, err := d.verifyContainerSettings(&configStore{}, &containertypes.HostConfig{Isolation: containertypes.Isolation("invalid")}, nil, false)
+	_, err := d.validateContainerSettings(&configStore{}, &containertypes.HostConfig{Isolation: containertypes.Isolation("invalid")}, nil, false)
 	assert.Check(t, is.Error(err, "invalid isolation 'invalid' on "+runtime.GOOS))
 }
 
@@ -311,7 +311,7 @@ func TestInvalidContainerPort0(t *testing.T) {
 			network.MustParsePort("0/tcp"): {},
 		},
 	}
-	_, err := d.verifyContainerSettings(&configStore{}, &hc, nil, false)
+	_, err := d.validateContainerSettings(&configStore{}, &hc, nil, false)
 	assert.Error(t, err, `invalid port specification: "0/tcp"`)
 }
 

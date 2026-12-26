@@ -51,7 +51,7 @@ func TestContainerWarningHostAndPublishPorts(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.doc, func(t *testing.T) {
 			d := &Daemon{}
-			wrns, err := d.verifyContainerSettings(&configStore{}, tc.hostConfig, &containertypes.Config{}, false)
+			wrns, err := d.validateContainerSettings(&configStore{}, tc.hostConfig, &containertypes.Config{}, false)
 			assert.NilError(t, err)
 			assert.DeepEqual(t, tc.warnings, wrns)
 		})
