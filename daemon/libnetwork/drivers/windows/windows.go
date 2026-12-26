@@ -104,9 +104,11 @@ type hnsNetwork struct {
 }
 
 type driver struct {
-	name     string
-	networks map[string]*hnsNetwork
-	store    *datastore.Store
+	name                string
+	networks            map[string]*hnsNetwork
+	containerNamespaces *containerNamespaceCache
+	useHCN              bool
+	store               *datastore.Store
 	sync.Mutex
 }
 
@@ -177,11 +179,13 @@ func IsAdoptableNetworkType(networkType string) bool {
 	return !ok
 }
 
-func newDriver(networkType string, store *datastore.Store) (*driver, error) {
+func newDriver(networkType string, store *datastore.Store, containerNamespaces *containerNamespaceCache, useHCN bool) (*driver, error) {
 	d := &driver{
-		name:     networkType,
-		store:    store,
-		networks: map[string]*hnsNetwork{},
+		name:                networkType,
+		store:               store,
+		networks:            map[string]*hnsNetwork{},
+		containerNamespaces: containerNamespaces,
+		useHCN:              useHCN,
 	}
 	err := d.initStore()
 	if err != nil {
@@ -191,9 +195,10 @@ func newDriver(networkType string, store *datastore.Store) (*driver, error) {
 }
 
 // RegisterBuiltinLocalDrivers registers the builtin local drivers.
-func RegisterBuiltinLocalDrivers(r driverapi.Registerer, store *datastore.Store) error {
+func RegisterBuiltinLocalDrivers(r driverapi.Registerer, store *datastore.Store, useHCN bool) error {
+	containerNamespaces := newContainerNamespaceCache()
 	for networkType := range builtinLocalDrivers {
-		d, err := newDriver(networkType, store)
+		d, err := newDriver(networkType, store, containerNamespaces, useHCN)
 		if err != nil {
 			return err
 		}
@@ -830,6 +835,10 @@ func (d *driver) DeleteEndpoint(nid, eid string) error {
 		return err
 	}
 
+	if d.useHCN {
+		return d.deleteHCNEndpoint(n, ep, eid)
+	}
+
 	if n.config.Type == "l2bridge" || n.config.Type == "l2tunnel" {
 		ReleasePorts(n.pa, ep.portMapping)
 	}
@@ -911,11 +920,17 @@ func (d *driver) Join(ctx context.Context, nid, eid string, sboxKey string, jinf
 
 	endpoint.sandboxID = sboxKey
 
-	err = hcsshim.HotAttachEndpoint(endpoint.sandboxID, endpoint.profileID)
-	if err != nil {
-		// If container doesn't exists in hcs, do not throw error for hot add/remove
-		if err != hcsshim.ErrComputeSystemDoesNotExist {
+	if d.useHCN {
+		if err := d.joinHCNEndpoint(endpoint); err != nil {
 			return err
+		}
+	} else {
+		err = hcsshim.HotAttachEndpoint(endpoint.sandboxID, endpoint.profileID)
+		if err != nil {
+			// If container doesn't exists in hcs, do not throw error for hot add/remove
+			if err != hcsshim.ErrComputeSystemDoesNotExist {
+				return err
+			}
 		}
 	}
 
@@ -936,11 +951,17 @@ func (d *driver) Leave(nid, eid string) error {
 		return err
 	}
 
-	err = hcsshim.HotDetachEndpoint(endpoint.sandboxID, endpoint.profileID)
-	if err != nil {
-		// If container doesn't exists in hcs, do not throw error for hot add/remove
-		if err != hcsshim.ErrComputeSystemDoesNotExist {
+	if d.useHCN {
+		if err := d.leaveHCNEndpoint(endpoint); err != nil {
 			return err
+		}
+	} else {
+		err = hcsshim.HotDetachEndpoint(endpoint.sandboxID, endpoint.profileID)
+		if err != nil {
+			// If container doesn't exists in hcs, do not throw error for hot add/remove
+			if err != hcsshim.ErrComputeSystemDoesNotExist {
+				return err
+			}
 		}
 	}
 	return nil

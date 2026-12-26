@@ -1789,7 +1789,7 @@ func (daemon *Daemon) networkOptions(conf *config.Config, pg plugingetter.Plugin
 		nwconfig.OptionFirewallBackend(conf.FirewallBackend),
 	}
 
-	options = append(options, networkPlatformOptions(conf)...)
+	options = append(options, daemon.networkPlatformOptions(conf)...)
 
 	defaultAddressPools := ipamutils.GetLocalScopeDefaultNetworks()
 	if len(conf.NetworkConfig.DefaultAddressPools.Value()) > 0 {

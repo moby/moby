@@ -13,7 +13,7 @@ import (
 	"github.com/moby/moby/v2/daemon/libnetwork/drvregistry"
 )
 
-func registerNetworkDrivers(r driverapi.Registerer, _ *config.Config, store *datastore.Store, _ *drvregistry.PortMappers) error {
+func registerNetworkDrivers(r driverapi.Registerer, cfg *config.Config, store *datastore.Store, _ *drvregistry.PortMappers) error {
 	for _, nr := range []struct {
 		ntype    string
 		register func(driverapi.Registerer) error
@@ -26,7 +26,7 @@ func registerNetworkDrivers(r driverapi.Registerer, _ *config.Config, store *dat
 		}
 	}
 
-	return windows.RegisterBuiltinLocalDrivers(r, store)
+	return windows.RegisterBuiltinLocalDrivers(r, store, cfg.UseWindowsHCN)
 }
 
 func registerPortMappers(ctx context.Context, r *drvregistry.PortMappers, cfg *config.Config) error {
