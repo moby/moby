@@ -1024,6 +1024,21 @@ func TestMaskURLCredentials(t *testing.T) {
 		}, {
 			rawURL:    "http://USER%40docker:pa%3Fsword@proxy.example.com:80/hello%20world",
 			maskedURL: "http://xxxxx:xxxxx@proxy.example.com:80/hello%20world",
+		}, {
+			// A proxy address without a scheme is used by net/http with the
+			// credentials it carries, so they must be masked here too.
+			rawURL:    "USER:PASSWORD@proxy.example.com:3128",
+			maskedURL: "xxxxx:xxxxx@proxy.example.com:3128",
+		}, {
+			rawURL:    "USER%40docker:PASSWORD@proxy.example.com",
+			maskedURL: "xxxxx:xxxxx@proxy.example.com",
+		}, {
+			rawURL:    "proxy.example.com:3128",
+			maskedURL: "proxy.example.com:3128",
+		}, {
+			// NO_PROXY is not a URL, and is passed through unchanged.
+			rawURL:    "localhost,.example.com,10.0.0.0/8",
+			maskedURL: "localhost,.example.com,10.0.0.0/8",
 		},
 	}
 	for _, test := range tests {
