@@ -25,9 +25,21 @@ func (i *ImageService) GetLayerFolders(img *image.Image, layer container.RWLayer
 		return nil, errors.Wrapf(err, "snapshotter.Mounts failed: container %s", containerID)
 	}
 
-	// This is the same logic used by the hcsshim containerd runtime shim's createInternal
-	// to convert an array of Mounts into windows layers.
-	// See https://github.com/microsoft/hcsshim/blob/release/0.11/cmd/containerd-shim-runhcs-v1/service_internal.go
+	// The "windows" snapshotter returns a single "windows-layer" mount. Its
+	// Source is the scratch layer, and the "parentLayerPaths=" option lists the
+	// read-only layers, top-most first. Windows.LayerFolders uses the same order,
+	// with the scratch layer last. This matches how hcsshim parses a
+	// "windows-layer" rootfs mount; see ParseWCOWLayers in
+	// https://github.com/microsoft/hcsshim/blob/v0.15.0/internal/layers/wcow_parse.go
+	//
+	// Other mount types, such as "CimFS" or "BlockCIM" from the cimfs and
+	// blockcim snapshotters, cannot be expressed as layer folders.
+	if len(mounts) != 1 {
+		return nil, fmt.Errorf("expected a single mount for container %s, got %d", containerID, len(mounts))
+	}
+	if mounts[0].Type != "windows-layer" {
+		return nil, fmt.Errorf("unsupported mount type %q for container %s: only the windows snapshotter is supported", mounts[0].Type, containerID)
+	}
 	parentPaths, err := mounts[0].GetParentPaths()
 	if err != nil {
 		return nil, errors.Wrapf(err, "GetParentPaths failed: container %s", containerID)
