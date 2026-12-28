@@ -95,6 +95,9 @@ func WithCheckpointTask(ctx context.Context, client *Client, c *containers.Conta
 
 // WithCheckpointRuntime includes the container runtime info
 func WithCheckpointRuntime(ctx context.Context, client *Client, c *containers.Container, index *imagespec.Index, copts *options.CheckpointOptions) error {
+	if err := validateCheckpointRuntimeOptions(c.Runtime.Options); err != nil {
+		return err
+	}
 	if c.Runtime.Options != nil && c.Runtime.Options.GetValue() != nil {
 		opt := typeurl.MarshalProto(c.Runtime.Options)
 		data, err := proto.Marshal(opt)

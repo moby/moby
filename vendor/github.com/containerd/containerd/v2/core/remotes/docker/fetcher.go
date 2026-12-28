@@ -30,6 +30,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/containerd/callscreen"
 	"github.com/containerd/errdefs"
 	"github.com/containerd/log"
 	"github.com/klauspost/compress/zstd"
@@ -236,17 +237,57 @@ func effectivePort(u *url.URL) string {
 	}
 }
 
-func isRegistryOrigin(u *url.URL, hosts []RegistryHost) bool {
+// equalASCIIFold reports whether a and b are equal under ASCII case folding.
+// URL schemes and DNS hostnames are ASCII case-insensitive only, whereas
+// strings.EqualFold performs full Unicode case folding (for example, U+212A
+// 'K' folds to 'k' and U+017F 'ſ' folds to 's').
+func equalASCIIFold(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range len(a) {
+		ca, cb := a[i], b[i]
+		if ca >= 'A' && ca <= 'Z' {
+			ca += 'a' - 'A'
+		}
+		if cb >= 'A' && cb <= 'Z' {
+			cb += 'a' - 'A'
+		}
+		if ca != cb {
+			return false
+		}
+	}
+	return true
+}
+
+func isCanonicalRegistryHost(host RegistryHost, refHost string) bool {
+	hostURL := &url.URL{Scheme: host.Scheme, Host: host.Host}
+	refURL := &url.URL{Scheme: host.Scheme, Host: refHost}
+	if effectivePort(hostURL) != effectivePort(refURL) {
+		return false
+	}
+	if equalASCIIFold(hostURL.Hostname(), refURL.Hostname()) {
+		return true
+	}
+	defaultHost, err := DefaultHost(refURL.Hostname())
+	return err == nil && defaultHost != refURL.Hostname() && equalASCIIFold(hostURL.Hostname(), defaultHost)
+}
+
+func matchingRegistryHost(u *url.URL, refHost string, hosts []RegistryHost, excludeMirrors bool) (RegistryHost, bool) {
 	for _, host := range hosts {
-		if !strings.EqualFold(u.Scheme, host.Scheme) {
+		if excludeMirrors && !isCanonicalRegistryHost(host, refHost) {
+			continue
+		}
+		if !equalASCIIFold(u.Scheme, host.Scheme) {
 			continue
 		}
 		hostURL := &url.URL{Scheme: host.Scheme, Host: host.Host}
-		if strings.EqualFold(u.Hostname(), hostURL.Hostname()) && effectivePort(u) == effectivePort(hostURL) {
-			return true
+		if equalASCIIFold(u.Hostname(), hostURL.Hostname()) &&
+			effectivePort(u) == effectivePort(hostURL) {
+			return host, true
 		}
 	}
-	return false
+	return RegistryHost{}, false
 }
 
 func (r dockerFetcher) Fetch(ctx context.Context, desc ocispec.Descriptor) (io.ReadCloser, error) {
@@ -255,8 +296,8 @@ func (r dockerFetcher) Fetch(ctx context.Context, desc ocispec.Descriptor) (io.R
 		return nil, fmt.Errorf("invalid descriptor size %d: %w", desc.Size, errdefs.ErrInvalidArgument)
 	}
 
-	hosts := r.filterHosts(HostCapabilityPull)
-	if len(hosts) == 0 {
+	pullHosts := r.filterHosts(HostCapabilityPull)
+	if len(pullHosts) == 0 {
 		return nil, fmt.Errorf("no pull hosts: %w", errdefs.ErrNotFound)
 	}
 
@@ -285,30 +326,46 @@ func (r dockerFetcher) Fetch(ctx context.Context, desc ocispec.Descriptor) (io.R
 				continue
 			}
 
-			ctx = log.WithLogger(ctx, log.G(ctx).WithField("url", u))
-			log.G(ctx).Info("request")
-
 			// Try this first, parse it
 			host := RegistryHost{
-				Client:       http.DefaultClient,
 				Host:         u.Host,
 				Scheme:       u.Scheme,
 				Path:         u.Path,
 				Capabilities: HostCapabilityPull,
 			}
+			excludeMirrors := r.customDescriptorURLClient != nil
+			regHost, sameOrigin := matchingRegistryHost(u, r.refspec.Hostname(), pullHosts, excludeMirrors)
+			if sameOrigin {
+				host.Client = regHost.Client
+			} else if r.customDescriptorURLClient != nil {
+				host.Client = r.customDescriptorURLClient
+			} else {
+				host.Client = http.DefaultClient
+			}
 			req := r.request(host, http.MethodGet)
-			if !isRegistryOrigin(u, hosts) {
+			if !sameOrigin {
 				stripSensitiveHeadersForExternalURLs(req.header)
 			}
-			req.path = u.Path
+			req.path = u.EscapedPath()
 			if u.RawQuery != "" {
 				req.path = req.path + "?" + u.RawQuery
 			}
+
+			ctx := log.WithLogger(ctx, log.G(ctx).WithFields(log.Fields{
+				"ref":       r.refspec.String(),
+				"mediatype": desc.MediaType,
+				"url":       req.sanitizedURL(),
+			}))
+			log.G(ctx).Info("following url in descriptor")
 
 			rc, _, err := r.open(ctx, req, desc.MediaType, offset, false)
 			if err != nil {
 				if errdefs.IsNotFound(err) {
 					continue // try one of the other urls.
+				}
+				if errors.Is(err, callscreen.ErrDenied) {
+					log.G(ctx).WithError(err).Warn("destination policy denied descriptor URL; trying fallback")
+					continue
 				}
 
 				return nil, err
@@ -321,13 +378,13 @@ func (r dockerFetcher) Fetch(ctx context.Context, desc ocispec.Descriptor) (io.R
 		if images.IsManifestType(desc.MediaType) || images.IsIndexType(desc.MediaType) {
 
 			var firstErr error
-			for i, host := range r.hosts {
+			for i, host := range pullHosts {
 				req := r.request(host, http.MethodGet, "manifests", desc.Digest.String())
 				if err := req.addNamespace(r.refspec.Hostname()); err != nil {
 					return nil, err
 				}
 
-				rc, _, err := r.open(ctx, req, desc.MediaType, offset, i == len(r.hosts)-1)
+				rc, _, err := r.open(ctx, req, desc.MediaType, offset, i == len(pullHosts)-1)
 				if err != nil {
 					// Store the error for referencing later
 					if firstErr == nil {
@@ -344,13 +401,13 @@ func (r dockerFetcher) Fetch(ctx context.Context, desc ocispec.Descriptor) (io.R
 
 		// Finally use blobs endpoints
 		var firstErr error
-		for i, host := range r.hosts {
+		for i, host := range pullHosts {
 			req := r.request(host, http.MethodGet, "blobs", desc.Digest.String())
 			if err := req.addNamespace(r.refspec.Hostname()); err != nil {
 				return nil, err
 			}
 
-			rc, _, err := r.open(ctx, req, desc.MediaType, offset, i == len(r.hosts)-1)
+			rc, _, err := r.open(ctx, req, desc.MediaType, offset, i == len(pullHosts)-1)
 			if err != nil {
 				// Store the error for referencing later
 				if firstErr == nil {
@@ -412,8 +469,8 @@ func (r dockerFetcher) FetchByDigest(ctx context.Context, dgst digest.Digest, op
 		}
 	}
 
-	hosts := r.filterHosts(HostCapabilityPull)
-	if len(hosts) == 0 {
+	pullHosts := r.filterHosts(HostCapabilityPull)
+	if len(pullHosts) == 0 {
 		return nil, desc, fmt.Errorf("no pull hosts: %w", errdefs.ErrNotFound)
 	}
 
@@ -434,8 +491,8 @@ func (r dockerFetcher) FetchByDigest(ctx context.Context, dgst digest.Digest, op
 		firstErr error
 	)
 
-	for i, host := range r.hosts {
-		getReq, sz, err = r.createGetReq(ctx, host, i == len(r.hosts)-1, config.Mediatype, "blobs", dgst.String())
+	for i, host := range pullHosts {
+		getReq, sz, err = r.createGetReq(ctx, host, i == len(pullHosts)-1, config.Mediatype, "blobs", dgst.String())
 		if err == nil {
 			break
 		}
@@ -447,8 +504,8 @@ func (r dockerFetcher) FetchByDigest(ctx context.Context, dgst digest.Digest, op
 
 	if getReq == nil {
 		// Fall back to the "manifests" endpoint
-		for i, host := range r.hosts {
-			getReq, sz, err = r.createGetReq(ctx, host, i == len(r.hosts)-1, config.Mediatype, "manifests", dgst.String())
+		for i, host := range pullHosts {
+			getReq, sz, err = r.createGetReq(ctx, host, i == len(pullHosts)-1, config.Mediatype, "manifests", dgst.String())
 			if err == nil {
 				break
 			}

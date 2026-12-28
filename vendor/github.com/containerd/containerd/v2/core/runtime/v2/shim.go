@@ -202,8 +202,10 @@ func cleanupAfterDeadShim(ctx context.Context, id string, rt *runtime.NSMap[Shim
 // which by then may be cancelled or out of budget.
 //
 // A failed delete returns before shutting the shim down and closing its client,
-// so both are done here. It also leaves the bundle in place (only a successful
-// delete removes it), so callers that own one must remove it on error. The shim
+// so both are done here. Closing the client runs the shim binary's delete
+// action in the bundle, and this waits for it to finish. A failed delete also
+// leaves the bundle in place (only a successful delete removes it), so callers
+// that own one must remove it on error. The shim
 // map is untouched: callers reach this having already removed the task, or never
 // added it.
 func cleanupShimTask(ctx context.Context, st *shimTask) error {
@@ -226,6 +228,17 @@ func cleanupShimTask(ctx context.Context, st *shimTask) error {
 
 	st.Shutdown(dctx)
 	st.Close()
+
+	// The delete action reads the bundle, which callers remove after this
+	// returns. Wait for it with a new timeout, since Shutdown may have used up
+	// the previous one.
+	if c, ok := st.Client().(onCloseWaiter); ok {
+		dctx, cancel = timeout.WithContext(context.WithoutCancel(ctx), cleanupTimeout)
+		defer cancel()
+		if werr := c.UserOnCloseWait(dctx); werr != nil {
+			return errors.Join(err, fmt.Errorf("close wait error: %w", werr))
+		}
+	}
 
 	return err
 }
@@ -476,6 +489,18 @@ func (gc *grpcConn) UserOnCloseWait(ctx context.Context) error {
 	}
 }
 
+// onCloseWaiter is implemented by shim clients that run an on-close callback
+// when the connection closes.
+type onCloseWaiter interface {
+	// UserOnCloseWait blocks until the on-close callback returns or ctx is done.
+	UserOnCloseWait(ctx context.Context) error
+}
+
+var (
+	_ onCloseWaiter = (*ttrpc.Client)(nil)
+	_ onCloseWaiter = (*grpcConn)(nil)
+)
+
 type shim struct {
 	bundle  *Bundle
 	client  any
@@ -531,36 +556,21 @@ func (s *shim) Client() any {
 
 // Close closes the underlying client connection.
 func (s *shim) Close() error {
-	if ttrpcClient, ok := s.client.(*ttrpc.Client); ok {
-		return ttrpcClient.Close()
+	if c, ok := s.client.(io.Closer); ok {
+		return c.Close()
 	}
-
-	if grpcClient, ok := s.client.(*grpcConn); ok {
-		return grpcClient.Close()
-	}
-
 	return nil
 }
 
 func (s *shim) Delete(ctx context.Context) error {
 	var result []error
 
-	if ttrpcClient, ok := s.client.(*ttrpc.Client); ok {
-		if err := ttrpcClient.Close(); err != nil {
-			result = append(result, fmt.Errorf("failed to close ttrpc client: %w", err))
-		}
-
-		if err := ttrpcClient.UserOnCloseWait(ctx); err != nil {
-			result = append(result, fmt.Errorf("close wait error: %w", err))
-		}
+	if err := s.Close(); err != nil {
+		result = append(result, fmt.Errorf("failed to close shim client: %w", err))
 	}
 
-	if grpcClient, ok := s.client.(*grpcConn); ok {
-		if err := grpcClient.Close(); err != nil {
-			result = append(result, fmt.Errorf("failed to close grpc client: %w", err))
-		}
-
-		if err := grpcClient.UserOnCloseWait(ctx); err != nil {
+	if c, ok := s.client.(onCloseWaiter); ok {
+		if err := c.UserOnCloseWait(ctx); err != nil {
 			result = append(result, fmt.Errorf("close wait error: %w", err))
 		}
 	}
@@ -954,9 +964,6 @@ func (s *shimTask) State(ctx context.Context) (runtime.State, error) {
 		ID: s.ID(),
 	})
 	if err != nil {
-		if errdefs.IsDeadlineExceeded(err) {
-			return runtime.State{}, err
-		}
 		if !errors.Is(err, ttrpc.ErrClosed) {
 			return runtime.State{}, errgrpc.ToNative(err)
 		}

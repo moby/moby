@@ -81,6 +81,10 @@ func WithRestoreRuntime(ctx context.Context, id string, client *Client, checkpoi
 			return ErrRuntimeNameNotFoundInIndex
 		}
 
+		if err := validateCheckpointRuntime(name); err != nil {
+			return err
+		}
+
 		// restore options if present
 		m, err := GetIndexByMediaType(index, images.MediaTypeContainerd1CheckpointRuntimeOptions)
 		if err != nil {
@@ -98,6 +102,9 @@ func WithRestoreRuntime(ctx context.Context, id string, client *Client, checkpoi
 			if err := proto.Unmarshal(data, &options); err != nil {
 				return err
 			}
+		}
+		if err := validateCheckpointRuntimeOptions(&options); err != nil {
+			return err
 		}
 
 		c.Runtime = containers.RuntimeInfo{
