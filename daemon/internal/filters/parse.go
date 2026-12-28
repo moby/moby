@@ -10,11 +10,19 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // Args stores a mapping of keys to a set of multiple values.
 type Args struct {
 	fields map[string]map[string]bool
+	// Copies share the cache, as they share fields, while Clone gets a fresh one.
+	compiled *sync.Map
+}
+
+type compiledPattern struct {
+	once sync.Once
+	re   *regexp.Regexp
 }
 
 // KeyValuePair are used to initialize a new Args
@@ -30,7 +38,7 @@ func Arg(key, value string) KeyValuePair {
 
 // NewArgs returns a new Args populated with the initial args
 func NewArgs(initialArgs ...KeyValuePair) Args {
-	args := Args{fields: map[string]map[string]bool{}}
+	args := Args{fields: map[string]map[string]bool{}, compiled: new(sync.Map)}
 	for _, arg := range initialArgs {
 		args.Add(arg.Key, arg.Value)
 	}
@@ -85,6 +93,7 @@ func FromJSON(p string) (Args, error) {
 
 // UnmarshalJSON populates the Args from JSON encode bytes
 func (args *Args) UnmarshalJSON(raw []byte) error {
+	args.compiled = new(sync.Map)
 	return json.Unmarshal(raw, &args.fields)
 }
 
@@ -99,6 +108,9 @@ func (args Args) Get(key string) []string {
 
 // Add a new value to the set of values
 func (args *Args) Add(key, value string) {
+	if args.compiled == nil {
+		args.compiled = new(sync.Map)
+	}
 	if args.fields == nil {
 		args.fields = make(map[string]map[string]bool)
 	}
@@ -113,6 +125,9 @@ func (args *Args) Add(key, value string) {
 // Del removes a value from the set
 func (args Args) Del(key, value string) {
 	delete(args.fields[key], value)
+	if args.compiled != nil {
+		args.compiled.Delete(value)
+	}
 	if len(args.fields[key]) == 0 {
 		delete(args.fields, key)
 	}
@@ -160,15 +175,28 @@ func (args Args) Match(field, source string) bool {
 
 	fieldValues := args.fields[field]
 	for name2match := range fieldValues {
-		match, err := regexp.MatchString(name2match, source)
-		if err != nil {
-			continue
-		}
-		if match {
+		if args.matchPattern(name2match, source) {
 			return true
 		}
 	}
 	return false
+}
+
+func (args Args) matchPattern(pattern, source string) bool {
+	if args.compiled == nil {
+		matched, _ := regexp.MatchString(pattern, source)
+		return matched
+	}
+
+	value, ok := args.compiled.Load(pattern)
+	if !ok {
+		value, _ = args.compiled.LoadOrStore(pattern, new(compiledPattern))
+	}
+	compiled := value.(*compiledPattern)
+	compiled.once.Do(func() {
+		compiled.re, _ = regexp.Compile(pattern)
+	})
+	return compiled.re != nil && compiled.re.MatchString(source)
 }
 
 // GetBoolOrDefault returns a boolean value of the key if the key is present
@@ -272,7 +300,7 @@ func (args Args) Clone() Args {
 	for k, values := range fields {
 		fields[k] = maps.Clone(values)
 	}
-	return Args{fields: fields}
+	return Args{fields: fields, compiled: new(sync.Map)}
 }
 
 func deprecatedArgs(d map[string][]string) map[string]map[string]bool {
