@@ -22,11 +22,22 @@ func TestExtensionDaemonAPIClient(t *testing.T) {
 
 	extDir := buildExtension(ctx, t, apiclient.ID, "./testdata/apiclient/cmd/apiclient")
 	startArgs := []string{"--extension-dir", extDir}
-	if testEnv.DaemonInfo.OSType == "linux" {
+	var opts []daemon.Option
+
+	switch runtime.GOOS {
+	case "linux":
 		startArgs = append(startArgs, "--iptables=false", "--ip6tables=false")
+	case "windows":
+		// Windows container layer storage requires NTFS, but the
+		// test workspace may be on a ReFS volume.
+		//
+		// See
+		// - https://github.com/actions/runner-images/issues/15315
+		// - https://github.com/moby/moby/issues/54330
+		opts = append(opts, daemon.WithDataRoot(t.TempDir()))
 	}
 
-	d := daemon.New(t)
+	d := daemon.New(t, opts...)
 	d.Start(t, startArgs...)
 	defer func() {
 		if runtime.GOOS == "windows" {
