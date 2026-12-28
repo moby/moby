@@ -77,15 +77,16 @@ func (daemon *Daemon) registerMountPoints(ctr *container.Container, defaultReadO
 
 		for _, m := range c.MountPoints {
 			cp := &volumemounts.MountPoint{
-				Type:        m.Type,
-				Name:        m.Name,
-				Source:      m.Source,
-				RW:          m.RW && parser.ReadWrite(mode),
-				Driver:      m.Driver,
-				Destination: m.Destination,
-				Propagation: m.Propagation,
-				Spec:        m.Spec,
-				CopyData:    false,
+				Type:                   m.Type,
+				Name:                   m.Name,
+				Source:                 m.Source,
+				RW:                     m.RW && parser.ReadWrite(mode),
+				Driver:                 m.Driver,
+				Destination:            m.Destination,
+				Propagation:            m.Propagation,
+				Spec:                   m.Spec,
+				CopyData:               false,
+				SkipMountpointCreation: m.SkipMountpointCreation,
 			}
 
 			if cp.Source == "" {
