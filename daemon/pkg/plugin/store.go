@@ -91,7 +91,7 @@ func (ps *Store) SetState(p *v2.Plugin, state bool) {
 	ps.Lock()
 	defer ps.Unlock()
 
-	p.PluginObj.Enabled = state
+	p.SetEnabled(state)
 }
 
 func (ps *Store) setSpecOpts(p *v2.Plugin) {

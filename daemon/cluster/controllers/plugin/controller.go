@@ -167,7 +167,12 @@ func (p *Controller) Wait(ctx context.Context) error {
 		return err
 	}
 
-	events, cancel := p.backend.SubscribeEvents(1, plugin.EventDisable{Plugin: pl.PluginObj}, plugin.EventRemove{Plugin: pl.PluginObj}, plugin.EventEnable{Plugin: pl.PluginObj})
+	filter := plugintypes.Plugin{ID: pl.GetID()}
+	events, cancel := p.backend.SubscribeEvents(1,
+		plugin.EventDisable{Plugin: filter},
+		plugin.EventRemove{Plugin: filter},
+		plugin.EventEnable{Plugin: filter},
+	)
 	defer cancel()
 
 	if p.signalWaitReady != nil {
