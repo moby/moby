@@ -18,14 +18,13 @@ import (
 )
 
 // maxAllocateAttempts is the maximum number of times OSAllocator.RequestPortsInRange
-// will try to allocate a port before returning an error. This is an arbitrary
-// limit.
+// will try to allocate a port before returning an error. Ports that are in use
+// by another process don't count. This is an arbitrary limit.
 const maxAllocateAttempts = 10
 
 type OSAllocator struct {
 	// allocator is used to logically reserve ports, to avoid those we know
-	// are already in use. This is useful to ensure callers don't burn their
-	// retry budget unnecessarily.
+	// are already in use.
 	allocator *PortAllocator
 }
 
@@ -39,8 +38,11 @@ func NewOSAllocator() OSAllocator {
 // for all the specified addrs, and then try to bind/listen those addresses to
 // allocate the port from the OS.
 //
-// It returns the allocated port, and all the sockets bound, or an error if the
-// reserved port isn't available. These sockets have a filter set to ensure that
+// Ports that are in use by another process are skipped, until the whole range has
+// been tried.
+//
+// It returns the allocated port, and all the sockets bound, or an error if no
+// port is available. These sockets have a filter set to ensure that
 // the kernel doesn't accept connections on these. Callers must take care of
 // calling DetachSocketFilter once they're ready to accept connections (e.g. after
 // setting up DNAT rules, and before starting the userland proxy), and they must
@@ -48,45 +50,55 @@ func NewOSAllocator() OSAllocator {
 //
 // It's safe for concurrent use.
 func (pa OSAllocator) RequestPortsInRange(addrs []net.IP, proto types.Protocol, portStart, portEnd int) (_ int, _ []*os.File, retErr error) {
-	var port int
-	var socks []*os.File
-	var err error
+	// tried holds the ports that couldn't be bound, to not request them again.
+	tried := map[int]struct{}{}
+	var lastErr error
 
-	// Try up to maxAllocatePortAttempts times to get a port that's not already allocated.
-	for i := range maxAllocateAttempts {
-		port, socks, err = pa.attemptAllocation(addrs, proto, portStart, portEnd)
+	for attempt := 1; attempt <= maxAllocateAttempts; {
+		port, socks, err := pa.attemptAllocation(addrs, proto, portStart, portEnd, tried)
 		if err == nil {
-			break
+			return port, socks, nil
 		}
 		// There is no point in immediately retrying to map an explicitly chosen port.
 		if portStart != 0 && portStart == portEnd {
 			log.G(context.TODO()).WithError(err).Warnf("Failed to allocate port")
 			return 0, nil, err
 		}
-		// Do not retry if a port range is specified and all ports in that range are already allocated.
+		// Do not retry if all ports in the range are already allocated, or have been tried.
 		if errors.Is(err, errAllPortsAllocated) {
-			return 0, nil, err
+			if lastErr == nil {
+				lastErr = err
+			}
+			break
 		}
+		lastErr = err
+		tried[port] = struct{}{}
+
+		// The other ports in the range may still be free, no matter how many of
+		// them are in use. For any other error, trying the whole range is unlikely
+		// to help.
+		if errors.Is(err, syscall.EADDRINUSE) {
+			log.G(context.TODO()).WithError(err).Debug("Skipping port that is in use")
+			continue
+		}
+
 		log.G(context.TODO()).WithFields(log.Fields{
 			"error":   err,
-			"attempt": i + 1,
+			"attempt": attempt,
 		}).Warn("Failed to allocate port")
+		attempt++
 	}
 
-	if err != nil {
-		// If the retry budget is exhausted and no free port could be found, return
-		// the latest error.
-		return 0, nil, err
-	}
-
-	return port, socks, nil
+	// No free port could be found, return the latest error.
+	return 0, nil, lastErr
 }
 
 // attemptAllocation requests a port from the allocator and tries to bind/listen on that port
-// on each of addrs. If the bind/listen fails, it means the allocator thought the port was free,
-// but it was in use by some other process.
-func (pa OSAllocator) attemptAllocation(addrs []net.IP, proto types.Protocol, portStart, portEnd int) (_ int, _ []*os.File, retErr error) {
-	port, err := pa.allocator.RequestPortsInRange(addrs, proto.String(), portStart, portEnd)
+// on each of addrs. If the bind/listen fails, for instance because another process uses the port,
+// the port is returned along with the error, such that the caller can add it to skip for the next
+// attempt.
+func (pa OSAllocator) attemptAllocation(addrs []net.IP, proto types.Protocol, portStart, portEnd int, skip map[int]struct{}) (_ int, _ []*os.File, retErr error) {
+	port, err := pa.allocator.requestPortsInRange(addrs, proto.String(), portStart, portEnd, skip)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -130,7 +142,7 @@ func (pa OSAllocator) attemptAllocation(addrs []net.IP, proto types.Protocol, po
 		}
 
 		if err != nil {
-			return 0, nil, err
+			return port, nil, err
 		}
 
 		boundSocks = append(boundSocks, sock)

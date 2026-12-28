@@ -181,6 +181,50 @@ func TestAllocateRangePortInUse(t *testing.T) {
 	}
 }
 
+// TestAllocateManyPortsInUse checks that ports used by other processes don't
+// make an allocation fail as long as another port in the range is free.
+func TestAllocateManyPortsInUse(t *testing.T) {
+	const (
+		begin = 20000
+		// The last port of the range is the only free one.
+		end = begin + maxAllocateAttempts + 1
+	)
+	addrs := []net.IP{net.IPv4zero}
+
+	for _, proto := range []types.Protocol{types.TCP, types.UDP, types.SCTP} {
+		t.Run(proto.String(), func(t *testing.T) {
+			alloc := OSAllocator{allocator: &PortAllocator{
+				ipMap: makeIpMapping(begin, end),
+				begin: begin,
+				end:   end,
+			}}
+
+			var listeners []io.Closer
+			for port := begin; port < end; port++ {
+				l := listen(t, proto, net.ParseIP("127.0.0.1"), port)
+				defer l.Close()
+				listeners = append(listeners, l)
+			}
+
+			port, socks, err := alloc.RequestPortsInRange(addrs, proto, 0, 0)
+			defer closeSocks(t, socks)
+			assert.NilError(t, err)
+			assert.Equal(t, port, end)
+
+			// Now every port is taken, so the search has to end with an error.
+			_, _, err = alloc.RequestPortsInRange(addrs, proto, 0, 0)
+			assert.ErrorIs(t, err, syscall.EADDRINUSE)
+
+			// A port that was in use can be allocated once it's free again.
+			assert.NilError(t, listeners[0].Close())
+			port, socks, err = alloc.RequestPortsInRange(addrs, proto, 0, 0)
+			defer closeSocks(t, socks)
+			assert.NilError(t, err)
+			assert.Equal(t, port, begin)
+		})
+	}
+}
+
 func TestRepeatAllocation(t *testing.T) {
 	alloc := NewOSAllocator()
 	addrs := []net.IP{net.ParseIP("127.0.0.1")}

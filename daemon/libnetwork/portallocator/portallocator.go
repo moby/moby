@@ -145,6 +145,12 @@ func (p *PortAllocator) RequestPortInRange(ip net.IP, proto string, portStart, p
 // Otherwise, (portStart == portEnd) it checks port availability in the requested proto's port-pool
 // and returns that port or error if port is already busy.
 func (p *PortAllocator) RequestPortsInRange(ips []net.IP, proto string, portStart, portEnd int) (int, error) {
+	return p.requestPortsInRange(ips, proto, portStart, portEnd, nil)
+}
+
+// requestPortsInRange is equivalent to [PortAllocator.RequestPortsInRange], but
+// it doesn't consider the ports in skip when it looks for a free port in a range.
+func (p *PortAllocator) requestPortsInRange(ips []net.IP, proto string, portStart, portEnd int, skip map[int]struct{}) (int, error) {
 	if proto != "tcp" && proto != "udp" && proto != "sctp" {
 		return 0, errUnknownProtocol
 	}
@@ -251,6 +257,10 @@ func (p *PortAllocator) RequestPortsInRange(ips []net.IP, proto string, portStar
 		port++
 		if port > firstRange.end {
 			port = firstRange.begin
+		}
+
+		if _, ok := skip[port]; ok {
+			continue
 		}
 
 		if skipReserved && port >= 0 && port <= math.MaxUint16 {
