@@ -392,6 +392,7 @@ func TestCreateWithInvalidHealthcheckParams(t *testing.T) {
 
 	testCases := []struct {
 		doc           string
+		test          []string
 		interval      time.Duration
 		timeout       time.Duration
 		retries       int
@@ -399,6 +400,11 @@ func TestCreateWithInvalidHealthcheckParams(t *testing.T) {
 		startInterval time.Duration
 		expectedErr   string
 	}{
+		{
+			doc:         "test invalid Test in Healthcheck: unknown type",
+			test:        []string{"INVALID", "true"},
+			expectedErr: `invalid healthcheck test ("INVALID"): must be one of "CMD", "CMD-SHELL", or "NONE"`,
+		},
 		{
 			doc:         "test invalid Interval in Healthcheck: less than 0s",
 			interval:    -10 * time.Millisecond,
@@ -453,6 +459,7 @@ func TestCreateWithInvalidHealthcheckParams(t *testing.T) {
 			cfg := container.Config{
 				Image: "busybox",
 				Healthcheck: &container.HealthConfig{
+					Test:          tc.test,
 					Interval:      tc.interval,
 					Timeout:       tc.timeout,
 					Retries:       tc.retries,
