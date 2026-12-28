@@ -112,13 +112,16 @@ func (f *fluentd) Log(msg *logger.Message) (err error) {
 		}
 	}()
 
-	data := map[string]string{
-		"container_id":   f.containerID,
-		"container_name": f.containerName,
-		"source":         msg.Source,
-		"log":            string(msg.Line),
-	}
+	// Extra attributes are taken from the container's labels and environment,
+	// which are controlled by the image author, so the fields below are set
+	// last; an image must not be able to pick the identity its log records are
+	// attributed to, or replace the logged line itself.
+	data := make(map[string]string, len(f.extra)+4)
 	maps.Copy(data, f.extra)
+	data["container_id"] = f.containerID
+	data["container_name"] = f.containerName
+	data["source"] = msg.Source
+	data["log"] = string(msg.Line)
 	if msg.PLogMetaData != nil {
 		data["partial_message"] = "true"
 		data["partial_id"] = msg.PLogMetaData.ID

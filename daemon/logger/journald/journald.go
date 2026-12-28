@@ -109,20 +109,25 @@ func newJournald(info logger.Info) (*journald, error) {
 
 	epoch := stringid.GenerateRandomID()
 
-	vars := map[string]string{
-		fieldContainerID:      info.ContainerID[:12],
-		fieldContainerIDFull:  info.ContainerID,
-		fieldContainerName:    info.Name(),
-		fieldContainerTag:     tag,
-		fieldImageName:        info.ImageName(),
-		fieldSyslogIdentifier: tag,
-		fieldLogEpoch:         epoch,
-	}
 	extraAttrs, err := info.ExtraAttributes(sanitizeKeyMod)
 	if err != nil {
 		return nil, err
 	}
+
+	// Extra attributes are taken from the container's labels and environment,
+	// which are controlled by the image author, so the fields below are set
+	// last; an image must not be able to pick the identity its log records are
+	// attributed to.
+	vars := make(map[string]string, len(extraAttrs)+7)
 	maps.Copy(vars, extraAttrs)
+	vars[fieldContainerID] = info.ContainerID[:12]
+	vars[fieldContainerIDFull] = info.ContainerID
+	vars[fieldContainerName] = info.Name()
+	vars[fieldContainerTag] = tag
+	vars[fieldImageName] = info.ImageName()
+	vars[fieldSyslogIdentifier] = tag
+	vars[fieldLogEpoch] = epoch
+
 	return &journald{
 		epoch:         epoch,
 		vars:          vars,

@@ -1,6 +1,7 @@
 package fluentd
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"maps"
@@ -436,4 +437,62 @@ func noAckConnectionHandler(ctx context.Context, conn net.Conn) {
 	case <-readDone:
 	}
 	_ = conn.Close()
+}
+
+func TestLogExtraAttributesDoNotOverrideDriverFields(t *testing.T) {
+	const containerID = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	assert.NilError(t, err)
+	defer l.Close()
+
+	received := make(chan []byte, 1)
+	go func() {
+		conn, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		buf := make([]byte, 4096)
+		n, err := conn.Read(buf)
+		if err != nil {
+			return
+		}
+		received <- buf[:n]
+	}()
+
+	f, err := New(logger.Info{
+		ContainerID:   containerID,
+		ContainerName: "/test-container",
+		ContainerLabels: map[string]string{
+			"container_id":   "spoofed-id",
+			"container_name": "spoofed-name",
+			"source":         "spoofed-source",
+			"log":            "spoofed-line",
+		},
+		Config: map[string]string{
+			"fluentd-address":      "tcp://" + l.Addr().String(),
+			"fluentd-async":        "false",
+			"fluentd-max-retries":  "1",
+			"fluentd-retry-wait":   "10ms",
+			logger.AttrLabelsRegex: ".*",
+		},
+	})
+	assert.NilError(t, err)
+	defer f.Close()
+
+	assert.NilError(t, f.Log(&logger.Message{
+		Line:      []byte("hello"),
+		Source:    "stdout",
+		Timestamp: time.Unix(10, 0),
+	}))
+
+	select {
+	case payload := <-received:
+		assert.Check(t, bytes.Contains(payload, []byte("hello")), "logged line is missing from %q", payload)
+		assert.Check(t, bytes.Contains(payload, []byte(containerID)), "container ID is missing from %q", payload)
+		assert.Check(t, !bytes.Contains(payload, []byte("spoofed")), "label value overrode a driver field in %q", payload)
+	case <-time.After(30 * time.Second):
+		t.Fatal("timed out waiting for the log message")
+	}
 }
