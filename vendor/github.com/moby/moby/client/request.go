@@ -119,7 +119,11 @@ func (cli *Client) sendRequest(ctx context.Context, method, path string, query u
 
 	// Successfully made a request; return the response and handle any
 	// API HTTP response errors.
-	return resp, checkResponseErr(resp)
+	if err := checkResponseErr(resp); err != nil {
+		ensureReaderClosed(resp)
+		return resp, err
+	}
+	return resp, nil
 }
 
 // doRequest sends an HTTP request and returns an HTTP response. It is a
