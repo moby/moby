@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 type mockLogger struct{ c chan *Message }
@@ -89,6 +91,59 @@ func TestRingCap(t *testing.T) {
 	}
 	if len(r.queue) != 0 {
 		t.Fatalf("expected queue to be empty, got: %d", len(r.queue))
+	}
+}
+
+// droppedLogEntries returns the current value of the counter of log entries
+// dropped by the ring buffer, as exposed by the default Prometheus registry.
+func droppedLogEntries(t *testing.T) float64 {
+	t.Helper()
+	const name = "logger_log_entries_dropped_total"
+
+	families, err := prometheus.DefaultGatherer.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, family := range families {
+		if family.GetName() == name {
+			return family.GetMetric()[0].GetCounter().GetValue()
+		}
+	}
+	t.Fatalf("metric %s is not registered", name)
+	return 0
+}
+
+func TestRingDroppedCount(t *testing.T) {
+	before := droppedLogEntries(t)
+
+	r := newRing(5)
+	for i := range 5 {
+		if err := r.Enqueue(&Message{Line: []byte(strconv.Itoa(i))}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if dropped := droppedLogEntries(t) - before; dropped != 0 {
+		t.Fatalf("expected no dropped messages while the buffer has room, got: %v", dropped)
+	}
+
+	// the buffer is full, these messages should be dropped
+	for i := range 3 {
+		if err := r.Enqueue(&Message{Line: []byte(strconv.Itoa(i))}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if dropped := droppedLogEntries(t) - before; dropped != 3 {
+		t.Fatalf("expected 3 dropped messages, got: %v", dropped)
+	}
+
+	r.Drain()
+
+	// a message that's bigger than the buffer cap is still added to an empty queue
+	if err := r.Enqueue(&Message{Line: []byte("hello world")}); err != nil {
+		t.Fatal(err)
+	}
+	if dropped := droppedLogEntries(t) - before; dropped != 3 {
+		t.Fatalf("expected an oversized message in an empty queue not to be dropped, got: %v", dropped)
 	}
 }
 
