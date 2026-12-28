@@ -19,6 +19,10 @@ type authTransport struct {
 	base       http.RoundTripper
 	authConfig *registry.AuthConfig
 
+	// host is the "host:port" of the endpoint this transport authenticates
+	// to. Credentials are not sent to any other host.
+	host string
+
 	alwaysSetBasicAuth bool
 	token              []string
 
@@ -27,6 +31,9 @@ type authTransport struct {
 }
 
 // newAuthTransport handles the auth layer when communicating with a v1 registry (private or official)
+//
+// Credentials are only sent to host (the "host:port" of the endpoint) and to
+// trusted locations; see [trustedLocation].
 //
 // For private v1 registries, set alwaysSetBasicAuth to true.
 //
@@ -39,13 +46,14 @@ type authTransport struct {
 // If the server sends a token without the client having requested it, it is ignored.
 //
 // This RoundTripper also has a CancelRequest method important for correct timeout handling.
-func newAuthTransport(base http.RoundTripper, authConfig *registry.AuthConfig, alwaysSetBasicAuth bool) *authTransport {
+func newAuthTransport(base http.RoundTripper, authConfig *registry.AuthConfig, host string, alwaysSetBasicAuth bool) *authTransport {
 	if base == nil {
 		base = http.DefaultTransport
 	}
 	return &authTransport{
 		base:               base,
 		authConfig:         authConfig,
+		host:               host,
 		alwaysSetBasicAuth: alwaysSetBasicAuth,
 		modReq:             make(map[*http.Request]*http.Request),
 	}
@@ -83,12 +91,13 @@ func (r *onEOFReader) runFunc() {
 // RoundTrip changes an HTTP request's headers to add the necessary
 // authentication-related headers
 func (tr *authTransport) RoundTrip(orig *http.Request) (*http.Response, error) {
-	// Authorization should not be set on 302 redirect for untrusted locations.
+	// Authorization must not be set on a redirect to an untrusted location.
 	// This logic mirrors the behavior in addRequiredHeadersToRedirectedRequests.
-	// As the authorization logic is currently implemented in RoundTrip,
-	// a 302 redirect is detected by looking at the Referrer header as go http package adds said header.
-	// This is safe as Docker doesn't set Referrer in other scenarios.
-	if orig.Header.Get("Referer") != "" && !trustedLocation(orig) {
+	// Redirects used to be detected through the Referer header that net/http
+	// adds, but it omits that header when a redirect downgrades from HTTPS to
+	// HTTP (RFC 9110, section 10.1.3), so the target is compared with the
+	// endpoint this transport authenticates to instead.
+	if !strings.EqualFold(orig.URL.Host, tr.host) && !trustedLocation(orig) {
 		return tr.base.RoundTrip(orig)
 	}
 
@@ -166,7 +175,7 @@ func authorizeClient(ctx context.Context, client *http.Client, authConfig *regis
 
 	// Annotate the transport unconditionally so that v2 can
 	// properly fallback on v1 when an image is not found.
-	client.Transport = newAuthTransport(client.Transport, authConfig, alwaysSetBasicAuth)
+	client.Transport = newAuthTransport(client.Transport, authConfig, endpoint.URL.Host, alwaysSetBasicAuth)
 
 	jar, err := cookiejar.New(nil)
 	if err != nil {

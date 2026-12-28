@@ -1,8 +1,11 @@
 package registry
 
 import (
+	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -182,6 +185,15 @@ func TestTrustedLocation(t *testing.T) {
 		req, _ := http.NewRequest(http.MethodGet, u, http.NoBody)
 		assert.Check(t, trustedLocation(req))
 	}
+
+	// net/http leaves Host empty on the requests it synthesizes to follow a
+	// redirect, which is the only kind of request trustedLocation sees in
+	// production, so the host must be taken from the URL.
+	for _, u := range []string{"https://docker.io", "https://test.docker.com:80"} {
+		req, _ := http.NewRequest(http.MethodGet, u, http.NoBody)
+		req.Host = ""
+		assert.Check(t, trustedLocation(req))
+	}
 }
 
 func TestAddRequiredHeadersToRedirectedRequests(t *testing.T) {
@@ -232,5 +244,85 @@ func TestAddRequiredHeadersToRedirectedRequests(t *testing.T) {
 		if reqTo.Header.Get("Authorization") != "super_secret" {
 			t.Fatal("'Authorization' should be 'super_secret'")
 		}
+	}
+}
+
+func TestAddRequiredHeadersToRedirectedRequestsCredentials(t *testing.T) {
+	// A redirect to an untrusted location must not carry over the headers
+	// that authenticate the request to the original host, or that make
+	// authTransport attach credentials.
+	reqFrom, _ := http.NewRequest(http.MethodGet, "https://registry.example.com/v1/search?q=foo", http.NoBody)
+	reqFrom.Header.Set("User-Agent", "docker test client")
+	reqFrom.Header.Set("Authorization", "Basic c2VjcmV0")
+	reqFrom.Header.Set("Cookie", "session=s3cret")
+	reqFrom.Header.Set("Www-Authenticate", `Basic realm="registry"`)
+
+	reqTo, _ := http.NewRequest(http.MethodGet, "http://attacker.example.com/", http.NoBody)
+	assert.NilError(t, addRequiredHeadersToRedirectedRequests(reqTo, []*http.Request{reqFrom}))
+
+	assert.Check(t, is.Equal(reqTo.Header.Get("User-Agent"), "docker test client"))
+	for _, k := range credentialHeaders {
+		assert.Check(t, is.Equal(reqTo.Header.Get(k), ""), "header %s should not be carried over", k)
+	}
+}
+
+func TestAuthTransportCredentialsNotSentToRedirectTarget(t *testing.T) {
+	var gotAuth, gotCookie string
+	redirectTarget := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotCookie = r.Header.Get("Cookie")
+	}))
+
+	// Listen on "localhost" rather than the "127.0.0.1" httptest uses by
+	// default, so that the redirect below is addressed to a different host
+	// name and net/http treats it as crossing hosts. The target is plain HTTP
+	// so that net/http omits the Referer header (RFC 9110, section 10.1.3).
+	ln, err := net.Listen("tcp", "localhost:0")
+	assert.NilError(t, err)
+	assert.NilError(t, redirectTarget.Listener.Close())
+	redirectTarget.Listener = ln
+	redirectTarget.Start()
+	defer redirectTarget.Close()
+
+	_, port, err := net.SplitHostPort(ln.Addr().String())
+	assert.NilError(t, err)
+	redirectTo := "http://localhost:" + port + "/"
+
+	registrySrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.SetCookie(w, &http.Cookie{
+			Name:     "session",
+			Value:    "s3cret",
+			Secure:   true,
+			HttpOnly: true,
+			SameSite: http.SameSiteStrictMode,
+		})
+		http.Redirect(w, r, redirectTo, http.StatusFound)
+	}))
+	defer registrySrv.Close()
+
+	registryURL, err := url.Parse(registrySrv.URL)
+	assert.NilError(t, err)
+
+	authConfig := &registry.AuthConfig{Username: "testuser", Password: "testpassword"}
+	for _, alwaysSetBasicAuth := range []bool{false, true} {
+		jar, err := cookiejar.New(nil)
+		assert.NilError(t, err)
+		client := &http.Client{
+			Transport:     newAuthTransport(registrySrv.Client().Transport, authConfig, registryURL.Host, alwaysSetBasicAuth),
+			CheckRedirect: addRequiredHeadersToRedirectedRequests,
+			Jar:           jar,
+		}
+
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, registrySrv.URL+"/v1/search?q=foo", http.NoBody)
+		assert.NilError(t, err)
+		req.Header.Set("X-Docker-Token", "true")
+
+		gotAuth, gotCookie = "", ""
+		resp, err := client.Do(req)
+		assert.NilError(t, err)
+		_ = resp.Body.Close()
+
+		assert.Check(t, is.Equal(gotAuth, ""), "credentials sent to redirect target (alwaysSetBasicAuth=%v)", alwaysSetBasicAuth)
+		assert.Check(t, is.Equal(gotCookie, ""), "cookies sent to redirect target (alwaysSetBasicAuth=%v)", alwaysSetBasicAuth)
 	}
 }
