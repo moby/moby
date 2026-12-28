@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/containerd/log"
@@ -15,6 +16,7 @@ import (
 	"github.com/moby/buildkit/solver/pb"
 	"github.com/moby/buildkit/util/network"
 	"github.com/moby/buildkit/util/network/proxyprovider"
+	"github.com/moby/sys/userns"
 	"github.com/opencontainers/runtime-spec/specs-go"
 	"github.com/pkg/errors"
 )
@@ -76,6 +78,8 @@ func newExecutor(opts executorOpts) (executor.Executor, network.ProxyProvider, e
 		ownsProxyProvider = true
 	}
 
+	buildOOMScoreAdj := buildContainerOOMScoreAdj(opts.rootless || userns.RunningInUserNS(), currentOOMScoreAdj())
+
 	exec, err := runcexecutor.New(runcexecutor.Opt{
 		Root:                filepath.Join(opts.root, "executor"),
 		CommandCandidates:   runcCmds,
@@ -84,6 +88,7 @@ func newExecutor(opts executorOpts) (executor.Executor, network.ProxyProvider, e
 		NoPivot:             os.Getenv("DOCKER_RAMDISK") != "",
 		IdentityMapping:     idmap,
 		DNS:                 opts.dnsConfig,
+		OOMScoreAdj:         &buildOOMScoreAdj,
 		ApparmorProfile:     opts.apparmorProfile,
 		ResourceMonitor:     rm,
 		CDIManager:          opts.cdiManager,
@@ -96,6 +101,31 @@ func newExecutor(opts executorOpts) (executor.Executor, network.ProxyProvider, e
 		return nil, nil, err
 	}
 	return exec, proxyProvider, nil
+}
+
+// buildContainerOOMScoreAdj returns the neutral OOM score used for build
+// containers. In a user namespace, decreasing a positive inherited score is
+// not permitted, so the inherited score is kept in that case.
+func buildContainerOOMScoreAdj(inUserNS bool, currentOOMScoreAdj int) int {
+	if inUserNS && currentOOMScoreAdj > 0 {
+		return currentOOMScoreAdj
+	}
+	return 0
+}
+
+func currentOOMScoreAdj() int {
+	b, err := os.ReadFile("/proc/self/oom_score_adj")
+	if err != nil {
+		log.G(context.TODO()).WithError(err).Warn("failed to read /proc/self/oom_score_adj")
+		return 0
+	}
+	s := strings.TrimSpace(string(b))
+	i, err := strconv.Atoi(s)
+	if err != nil {
+		log.G(context.TODO()).WithError(err).Warnf("failed to parse /proc/self/oom_score_adj (%q)", s)
+		return 0
+	}
+	return i
 }
 
 // newExecutorGD calls newExecutor() on Linux. It returns a stubExecutor on
