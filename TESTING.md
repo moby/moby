@@ -21,6 +21,13 @@ The legacy test suite `integration-cli/` is deprecated. No new tests will be
 added to this suite. Any tests in this suite which require updates should be 
 ported to either the unit test suite or the new API integration test suite.
 
+### VM integration runs
+
+Pull requests run the VM tests on AlmaLinux 8. The
+[nightly openSUSE Tumbleweed runs](https://github.com/moby/moby/actions/workflows/vm.yml?query=event%3Aschedule)
+cover a recent kernel with SELinux enforcing. To test both distributions on
+a branch, run the `vm` workflow manually.
+
 ## Writing new tests
 
 Most code changes will fall into one of the following categories.

@@ -28,7 +28,7 @@ jobs:
   integration:
     runs-on: ubuntu-26.04
     timeout-minutes: 60
-    continue-on-error: ${{ github.event_name != 'pull_request' }}
+    continue-on-error: ${{ github.event_name != 'pull_request' && github.event_name != 'schedule' }}
     if: ${{ github.event_name != 'pull_request' || !contains(github.event.pull_request.labels.*.name, 'ci/validate-only') }}
     strategy:
       fail-fast: false
@@ -195,7 +195,7 @@ jobs:
   integration-report:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
-    continue-on-error: ${{ github.event_name != 'pull_request' }}
+    continue-on-error: ${{ github.event_name != 'pull_request' && github.event_name != 'schedule' }}
     if: always() && (github.event_name != 'pull_request' || !contains(github.event.pull_request.labels.*.name, 'ci/validate-only'))
     needs:
       - integration
