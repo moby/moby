@@ -434,14 +434,8 @@ func (rc *ResolvConf) WriteFile(path, hashPath string, perm os.FileMode) error {
 
 	// Write the hash file.
 	if hashPath != "" {
-		hashFile, err := atomicwriter.New(hashPath, perm)
-		if err != nil {
+		if err := atomicwriter.WriteFile(hashPath, []byte(digest.FromBytes(content)), perm); err != nil {
 			return systemError{err}
-		}
-		defer hashFile.Close()
-
-		if _, err = hashFile.Write([]byte(digest.FromBytes(content))); err != nil {
-			return err
 		}
 	}
 
