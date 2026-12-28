@@ -71,7 +71,7 @@ func (m *Middleware) WrapHandler(handler func(ctx context.Context, w http.Respon
 			userAuthNMethod = "TLS"
 		}
 
-		authCtx := NewCtx(plugins, user, userAuthNMethod, r.Method, r.RequestURI)
+		authCtx := NewCtx(plugins, user, userAuthNMethod, r.Method, canonicalRequestURI(r))
 
 		if err := authCtx.AuthZRequest(w, r); err != nil {
 			log.G(ctx).Errorf("AuthZRequest for %s %s returned error: %s", r.Method, r.RequestURI, err)
@@ -107,4 +107,31 @@ func (m *Middleware) WrapHandler(handler func(ctx context.Context, w http.Respon
 
 		return nil
 	}
+}
+
+// canonicalRequestURI returns the request target in the form the daemon routes
+// and handles the request on.
+//
+// net/http decodes percent-encoded bytes of the request target into the URL's
+// path, and that decoded path is what the router matches and what the handlers
+// act on, while [http.Request.RequestURI] keeps the spelling the client sent.
+// A target such as "/v1.51/containers/%63reate" therefore reaches the
+// container-create endpoint under a path the plugin never sees.
+//
+// Re-encoding the decoded path collapses those alternative spellings without
+// adding new delimiters: only bytes that cannot appear literally in a path,
+// such as "%", "?" and "#", are escaped again. The query string is passed
+// through unchanged, as the daemon parses it from the same field.
+func canonicalRequestURI(r *http.Request) string {
+	if r.URL == nil {
+		return r.RequestURI
+	}
+	u := *r.URL
+	// Drop the spelling the client sent, so that String re-encodes the path
+	// from the decoded form the router matched on.
+	u.RawPath = ""
+	if u.Path == "" && u.Opaque == "" {
+		return r.RequestURI
+	}
+	return u.String()
 }
