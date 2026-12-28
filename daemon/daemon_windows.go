@@ -534,8 +534,10 @@ func (daemon *Daemon) conditionalUnmountOnCleanup(container *container.Container
 	return daemon.Unmount(container)
 }
 
-func networkPlatformOptions(_ *config.Config) []nwconfig.Option {
-	return nil
+func (daemon *Daemon) networkPlatformOptions(_ *config.Config) []nwconfig.Option {
+	return []nwconfig.Option{
+		nwconfig.OptionUseWindowsHCN(daemon.containerdClient != nil),
+	}
 }
 
 // setDefaultIsolation determine the default isolation mode for the

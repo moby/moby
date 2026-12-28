@@ -199,6 +199,7 @@ func (ep *hnsEndpoint) MarshalJSON() ([]byte, error) {
 	epMap["nid"] = ep.nid
 	epMap["Type"] = ep.Type
 	epMap["profileID"] = ep.profileID
+	epMap["sandboxID"] = ep.sandboxID
 	epMap["MacAddress"] = ep.macAddress.String()
 	if ep.addr.IP != nil {
 		epMap["Addr"] = ep.addr.String()
@@ -239,6 +240,9 @@ func (ep *hnsEndpoint) UnmarshalJSON(b []byte) error {
 	ep.Type = epMap["Type"].(string)
 	ep.nid = epMap["nid"].(string)
 	ep.profileID = epMap["profileID"].(string)
+	if v, ok := epMap["sandboxID"]; ok {
+		ep.sandboxID, _ = v.(string)
+	}
 	d, _ := json.Marshal(epMap["epOption"])
 	if err := json.Unmarshal(d, &ep.epOption); err != nil {
 		log.G(context.TODO()).Warnf("Failed to decode endpoint container config %v", err)
