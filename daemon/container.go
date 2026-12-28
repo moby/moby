@@ -207,9 +207,13 @@ func (daemon *Daemon) setSecurityOptions(cfg *config.Config, container *containe
 	return daemon.parseSecurityOpt(cfg, &container.SecurityOptions, container.HostConfig)
 }
 
-// verifyContainerSettings performs validation of the hostconfig and config
-// structures.
-func (daemon *Daemon) verifyContainerSettings(daemonCfg *configStore, hostConfig *containertypes.HostConfig, config *containertypes.Config, update bool) (warnings []string, _ error) {
+// validateContainerSettings validates container settings against the daemon's
+// configuration and host capabilities. If update is true, validation is
+// performed in the context of updating an existing container.
+//
+// The caller must provide the daemon configuration snapshot used for the
+// operation to ensure consistency across configuration reloads.
+func (daemon *Daemon) validateContainerSettings(daemonCfg *configStore, hostConfig *containertypes.HostConfig, config *containertypes.Config, update bool) (warnings []string, _ error) {
 	// First perform verification of settings common across all platforms.
 	if err := validateContainerConfig(config); err != nil {
 		return nil, err
