@@ -12,9 +12,13 @@ import (
 	"github.com/moby/moby/v2/daemon/internal/lazyregexp"
 )
 
+// domainLabel matches a single DNS label: alphanumeric, optionally containing
+// hyphens, but not starting or ending with a hyphen.
+const domainLabel = `[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?`
+
 var (
 	alphaRegexp  = lazyregexp.New(`[a-zA-Z]`)
-	domainRegexp = lazyregexp.New(`^(:?(:?[a-zA-Z0-9]|(:?[a-zA-Z0-9][a-zA-Z0-9\-]*[a-zA-Z0-9]))(:?\.(:?[a-zA-Z0-9]|(:?[a-zA-Z0-9][a-zA-Z0-9\-]*[a-zA-Z0-9])))*)\.?\s*$`)
+	domainRegexp = lazyregexp.New(`^(` + domainLabel + `(?:\.` + domainLabel + `)*)\.?\s*$`)
 )
 
 // ListOpts holds a list of values and a validation function.
