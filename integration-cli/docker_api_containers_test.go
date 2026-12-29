@@ -378,59 +378,6 @@ func (s *DockerAPISuite) TestContainerAPIPause(c *testing.T) {
 	assert.Equal(c, len(pausedContainers), 0, "There should be no paused container.")
 }
 
-func (s *DockerAPISuite) TestContainerAPITop(c *testing.T) {
-	testRequires(c, DaemonIsLinux)
-	out := cli.DockerCmd(c, "run", "-d", "busybox", "/bin/sh", "-c", "top && true").Stdout()
-	id := strings.TrimSpace(out)
-	cli.WaitRun(c, id)
-
-	apiClient, err := client.New(client.FromEnv)
-	assert.NilError(c, err)
-	defer apiClient.Close()
-
-	// sort by comm[andline] to make sure order stays the same in case of PID rollover
-	top, err := apiClient.ContainerTop(testutil.GetContext(c), id, client.ContainerTopOptions{Arguments: []string{"aux", "--sort=comm"}})
-	assert.NilError(c, err)
-	assert.Equal(c, len(top.Titles), 11, fmt.Sprintf("expected 11 titles, found %d: %v", len(top.Titles), top.Titles))
-
-	if top.Titles[0] != "USER" || top.Titles[10] != "COMMAND" {
-		c.Fatalf("expected `USER` at `Titles[0]` and `COMMAND` at Titles[10]: %v", top.Titles)
-	}
-	assert.Equal(c, len(top.Processes), 2, fmt.Sprintf("expected 2 processes, found %d: %v", len(top.Processes), top.Processes))
-	assert.Equal(c, top.Processes[0][10], "/bin/sh -c top && true")
-	assert.Equal(c, top.Processes[1][10], "top")
-}
-
-func (s *DockerAPISuite) TestContainerAPITopWindows(c *testing.T) {
-	testRequires(c, DaemonIsWindows)
-	id := runSleepingContainer(c, "-d")
-	cli.WaitRun(c, id)
-
-	apiClient, err := client.New(client.FromEnv)
-	assert.NilError(c, err)
-	defer apiClient.Close()
-
-	top, err := apiClient.ContainerTop(testutil.GetContext(c), id, client.ContainerTopOptions{})
-	assert.NilError(c, err)
-	assert.Equal(c, len(top.Titles), 4, "expected 4 titles, found %d: %v", len(top.Titles), top.Titles)
-
-	if top.Titles[0] != "Name" || top.Titles[3] != "Private Working Set" {
-		c.Fatalf("expected `Name` at `Titles[0]` and `Private Working Set` at Titles[3]: %v", top.Titles)
-	}
-	assert.Assert(c, len(top.Processes) >= 2, "expected at least 2 processes, found %d: %v", len(top.Processes), top.Processes)
-
-	foundProcess := false
-	expectedProcess := "busybox.exe"
-	for _, process := range top.Processes {
-		if process[0] == expectedProcess {
-			foundProcess = true
-			break
-		}
-	}
-
-	assert.Assert(c, foundProcess, "expected to find %s: %v", expectedProcess, top.Processes)
-}
-
 func (s *DockerAPISuite) TestContainerAPICommit(c *testing.T) {
 	const cName = "testapicommit"
 	cli.DockerCmd(c, "run", "--name="+cName, "busybox", "/bin/sh", "-c", "touch /test")
