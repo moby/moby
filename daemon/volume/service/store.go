@@ -371,12 +371,12 @@ func (s *VolumeStore) Find(ctx context.Context, by By) (vols []volume.Volume, wa
 		// deleted before we acquire a lock on its name
 		if exists && storedV.DriverName() != v.DriverName() {
 			log.G(ctx).Warnf("Volume name %s already exists for driver %s, not including volume returned by %s", v.Name(), storedV.DriverName(), v.DriverName())
-			s.locks.Unlock(v.Name())
-			continue
+		} else {
+			out = append(out, v)
 		}
-
-		out = append(out, v)
-		s.locks.Unlock(v.Name())
+		if err := s.locks.Unlock(name); err != nil {
+			return nil, nil, errors.Wrapf(err, "unlock volume %q", name)
+		}
 	}
 	return out, warnings, nil
 }
