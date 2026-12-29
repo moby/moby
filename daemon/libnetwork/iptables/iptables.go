@@ -65,6 +65,8 @@ const (
 	IPv6 IPVersion = "ipv6"
 )
 
+var ensureJumpRuleLock sync.Mutex
+
 var iptablesPath = sync.OnceValues(func() (string, error) {
 	path, err := exec.LookPath("iptables")
 	if err != nil {
@@ -422,15 +424,28 @@ func (iptable IPTable) AddReturnRule(table Table, chain string) error {
 	return nil
 }
 
-// EnsureJumpRule ensures the jump rule is on top
+// EnsureJumpRule ensures exactly one matching jump rule exists
+// at the beginning of the specified chain.
 func (iptable IPTable) EnsureJumpRule(table Table, fromChain, toChain string, rule ...string) error {
-	if err := iptable.DeleteJumpRule(table, fromChain, toChain, rule...); err != nil {
-		return err
+	ensureJumpRuleLock.Lock()
+	defer ensureJumpRuleLock.Unlock()
+
+	jumpRule := append(append([]string{}, rule...), "-j", toChain)
+
+	// Remove all existing matching jumps.
+	for iptable.Exists(table, fromChain, jumpRule...) {
+		if err := iptable.DeleteJumpRule(table, fromChain, toChain, rule...); err != nil {
+			return err
+		}
 	}
-	rule = append(rule, "-j", toChain)
-	if err := iptable.RawCombinedOutput(append([]string{"-t", string(table), "-I", fromChain}, rule...)...); err != nil {
-		return fmt.Errorf("unable to insert jump to %s rule in %s chain: %v", toChain, fromChain, err)
+
+	// Insert one jump at the beginning.
+	if err := iptable.RawCombinedOutput(
+		append([]string{"-t", string(table), "-I", fromChain}, jumpRule...)...,
+	); err != nil {
+		return fmt.Errorf("unable to insert jump to %s rule in %s chain: %w", toChain, fromChain, err)
 	}
+
 	return nil
 }
 
