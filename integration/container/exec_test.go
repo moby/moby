@@ -82,6 +82,44 @@ func TestExecWithCloseStdin(t *testing.T) {
 	}
 }
 
+// TestExecCreateErrors verifies the errors returned when creating an exec
+// instance with an invalid request or in an invalid container state.
+func TestExecCreateErrors(t *testing.T) {
+	ctx := setupTest(t)
+	apiClient := testEnv.APIClient()
+
+	t.Run("no cmd", func(t *testing.T) {
+		cID := container.Create(ctx, t, apiClient)
+
+		res, body, err := req.Post(ctx, "/containers/"+cID+"/exec", req.JSONBody(map[string]any{"Cmd": nil}))
+		assert.NilError(t, err)
+		defer body.Close()
+		assert.Check(t, is.Equal(res.StatusCode, http.StatusBadRequest))
+
+		var errResp common.ErrorResponse
+		assert.NilError(t, json.NewDecoder(body).Decode(&errResp))
+		assert.Check(t, is.Contains(errResp.Message, "No exec command specified"))
+	})
+
+	t.Run("paused container", func(t *testing.T) {
+		// Windows containers cannot be paused.
+		skip.If(t, testEnv.DaemonInfo.OSType == "windows", "cannot pause Windows containers")
+
+		cID := container.Run(ctx, t, apiClient)
+		_, err := apiClient.ContainerPause(ctx, cID, client.ContainerPauseOptions{})
+		assert.NilError(t, err)
+		defer func() {
+			_, _ = apiClient.ContainerUnpause(ctx, cID, client.ContainerUnpauseOptions{})
+		}()
+
+		_, err = apiClient.ExecCreate(ctx, cID, client.ExecCreateOptions{
+			Cmd: []string{"true"},
+		})
+		assert.Check(t, is.ErrorType(err, cerrdefs.IsConflict))
+		assert.Check(t, is.ErrorContains(err, "is paused, unpause the container before exec"))
+	})
+}
+
 func TestExec(t *testing.T) {
 	ctx := setupTest(t)
 	apiClient := testEnv.APIClient()

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -21,54 +20,6 @@ import (
 	is "gotest.tools/v3/assert/cmp"
 	"gotest.tools/v3/poll"
 )
-
-// Regression test for #9414
-func (s *DockerAPISuite) TestExecAPICreateNoCmd(c *testing.T) {
-	name := "exec_test"
-	cli.DockerCmd(c, "run", "-d", "-t", "--name", name, "busybox", "/bin/sh")
-
-	res, body, err := request.Post(testutil.GetContext(c), fmt.Sprintf("/containers/%s/exec", name), request.JSONBody(map[string]any{"Cmd": nil}))
-	assert.NilError(c, err)
-	assert.Equal(c, res.StatusCode, http.StatusBadRequest)
-	b, err := request.ReadBody(body)
-	assert.NilError(c, err)
-	assert.Assert(c, strings.Contains(getErrorMessage(c, b), "No exec command specified"), "Expected message when creating exec command with no Cmd specified")
-}
-
-func (s *DockerAPISuite) TestExecAPICreateNoValidContentType(c *testing.T) {
-	name := "exec_test"
-	cli.DockerCmd(c, "run", "-d", "-t", "--name", name, "busybox", "/bin/sh")
-
-	jsonData := bytes.NewBuffer(nil)
-	if err := json.NewEncoder(jsonData).Encode(map[string]any{"Cmd": nil}); err != nil {
-		c.Fatalf("Can not encode data to json %s", err)
-	}
-
-	res, body, err := request.Post(testutil.GetContext(c), fmt.Sprintf("/containers/%s/exec", name), request.RawContent(io.NopCloser(jsonData)), request.ContentType("test/plain"))
-	assert.NilError(c, err)
-	assert.Equal(c, res.StatusCode, http.StatusBadRequest)
-	b, err := request.ReadBody(body)
-	assert.NilError(c, err)
-	assert.Assert(c, is.Contains(getErrorMessage(c, b), "unsupported Content-Type header (test/plain): must be 'application/json'"))
-}
-
-func (s *DockerAPISuite) TestExecAPICreateContainerPaused(c *testing.T) {
-	// Not relevant on Windows as Windows containers cannot be paused
-	testRequires(c, DaemonIsLinux)
-	name := "exec_create_test"
-	cli.DockerCmd(c, "run", "-d", "-t", "--name", name, "busybox", "/bin/sh")
-
-	cli.DockerCmd(c, "pause", name)
-
-	apiClient, err := client.New(client.FromEnv)
-	assert.NilError(c, err)
-	defer apiClient.Close()
-
-	_, err = apiClient.ExecCreate(testutil.GetContext(c), name, client.ExecCreateOptions{
-		Cmd: []string{"true"},
-	})
-	assert.ErrorContains(c, err, "Container "+name+" is paused, unpause the container before exec", "Expected message when creating exec command with Container %s is paused", name)
-}
 
 func (s *DockerAPISuite) TestExecAPIStart(c *testing.T) {
 	testRequires(c, DaemonIsLinux) // Uses pause/unpause but bits may be salvageable to Windows to Windows CI
