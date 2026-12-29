@@ -52,6 +52,9 @@ Keep each commit passing the tests and validation relevant to its changes.
 Use `make test-unit`, `make test-integration`, and `make validate` as appropriate.
 
 Include relevant API and reference documentation updates with the code change.
+When a change alters behavior that the [behavior specifications](docs/spec/README.md) state, update them in the same pull request; see [Contributing to the specs](docs/spec/contributing.md).
+The specs name daemon flags, Go string literals and reference rulesets from the code, and `make -C docs/spec validate` checks those names against it, so a change to the daemon's code alone can break that check.
+Run `make -C docs/spec validate` before you push a change to the code; CI runs it on every pull request, and the root `make validate` does not.
 User guides live in [docker/docs](https://github.com/docker/docs); follow its [style guide](https://github.com/docker/docs/blob/main/STYLE.md) and [contribution instructions](https://github.com/docker/docs/blob/main/CONTRIBUTING.md).
 Check documentation for clarity, correctness, and broken links, and run the relevant validation.
 The `AUTHORS` file is generated from Git history; leave it unchanged.

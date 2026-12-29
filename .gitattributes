@@ -11,3 +11,7 @@ Dockerfile* linguist-language=Dockerfile
 
 /extpoints/**/*.proto linguist-generated=true
 /extpoints/**/protogen/** linguist-generated=true
+# Every Markdown file under docs/spec is generated from docs/spec/src.
+/docs/spec/**/*.md linguist-generated=true
+# the golden files of the tests are for review
+/docs/spec/tests/golden/**/*.md -linguist-generated
