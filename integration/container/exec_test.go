@@ -102,8 +102,7 @@ func TestExecCreateErrors(t *testing.T) {
 	})
 
 	t.Run("paused container", func(t *testing.T) {
-		// Windows containers cannot be paused.
-		skip.If(t, testEnv.DaemonInfo.OSType == "windows", "cannot pause Windows containers")
+		skip.If(t, !testEnv.IsPausable(), "daemon does not support pausing containers")
 
 		cID := container.Run(ctx, t, apiClient)
 		_, err := apiClient.ContainerPause(ctx, cID, client.ContainerPauseOptions{})
