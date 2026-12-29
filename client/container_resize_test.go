@@ -32,8 +32,16 @@ func TestExecResizeError(t *testing.T) {
 	assert.Check(t, is.ErrorType(err, cerrdefs.IsInternal))
 }
 
+func largeResizeValues() (height, width uint, expectedHeight, expectedWidth string) {
+	if math.MaxInt == math.MaxInt64 {
+		return uint(math.MaxInt) + 1, uint(math.MaxInt) + 2, "9223372036854775808", "9223372036854775809"
+	}
+	return uint(math.MaxInt) + 1, uint(math.MaxInt) + 2, "2147483648", "2147483649"
+}
+
 func TestContainerResize(t *testing.T) {
 	const expectedURL = "/containers/container_id/resize"
+	largeHeight, largeWidth, expectedLargeHeight, expectedLargeWidth := largeResizeValues()
 
 	tests := []struct {
 		doc                           string
@@ -56,13 +64,13 @@ func TestContainerResize(t *testing.T) {
 			expectedWidth:  "600",
 		},
 		{
-			doc: "larger than maxint64",
+			doc: "larger than maxint",
 			opts: ContainerResizeOptions{
-				Height: math.MaxInt64 + 1,
-				Width:  math.MaxInt64 + 2,
+				Height: largeHeight,
+				Width:  largeWidth,
 			},
-			expectedHeight: "9223372036854775808",
-			expectedWidth:  "9223372036854775809",
+			expectedHeight: expectedLargeHeight,
+			expectedWidth:  expectedLargeWidth,
 		},
 	}
 	for _, tc := range tests {
@@ -77,6 +85,8 @@ func TestContainerResize(t *testing.T) {
 
 func TestExecResize(t *testing.T) {
 	const expectedURL = "/exec/exec_id/resize"
+	largeHeight, largeWidth, expectedLargeHeight, expectedLargeWidth := largeResizeValues()
+
 	tests := []struct {
 		doc                           string
 		opts                          ExecResizeOptions
@@ -98,13 +108,13 @@ func TestExecResize(t *testing.T) {
 			expectedWidth:  "600",
 		},
 		{
-			doc: "larger than maxint64",
+			doc: "larger than maxint",
 			opts: ExecResizeOptions{
-				Height: math.MaxInt64 + 1,
-				Width:  math.MaxInt64 + 2,
+				Height: largeHeight,
+				Width:  largeWidth,
 			},
-			expectedHeight: "9223372036854775808",
-			expectedWidth:  "9223372036854775809",
+			expectedHeight: expectedLargeHeight,
+			expectedWidth:  expectedLargeWidth,
 		},
 	}
 	for _, tc := range tests {
