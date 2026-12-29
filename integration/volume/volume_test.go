@@ -63,6 +63,36 @@ func TestVolumesCreateAndList(t *testing.T) {
 	assert.Check(t, is.DeepEqual(volumes[0], expected, cmpopts.EquateEmpty()))
 }
 
+func TestVolumesCreateWithLabels(t *testing.T) {
+	ctx := setupTest(t)
+	apiClient := testEnv.APIClient()
+
+	for _, tc := range []struct {
+		name   string
+		labels map[string]string
+	}{
+		{name: "single", labels: map[string]string{"foo": "bar"}},
+		{name: "multiple", labels: map[string]string{"foo": "bar", "baz": "foo"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			name := strings.ReplaceAll(t.Name(), "/", "_")
+			if testEnv.DaemonInfo.OSType == "windows" {
+				name = strings.ToLower(name)
+			}
+			created, err := apiClient.VolumeCreate(ctx, client.VolumeCreateOptions{
+				Name:   name,
+				Labels: tc.labels,
+			})
+			assert.NilError(t, err)
+			assert.Check(t, is.DeepEqual(created.Volume.Labels, tc.labels))
+
+			inspected, err := apiClient.VolumeInspect(ctx, name, client.VolumeInspectOptions{})
+			assert.NilError(t, err)
+			assert.Check(t, is.DeepEqual(inspected.Volume.Labels, tc.labels))
+		})
+	}
+}
+
 func TestVolumesRemove(t *testing.T) {
 	ctx := setupTest(t)
 	apiClient := testEnv.APIClient()
