@@ -8,7 +8,6 @@ import (
 	"maps"
 	"net"
 	"net/netip"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -1086,12 +1085,17 @@ func (n *Network) delete(force bool, rmLBEndpoint bool) error {
 	// Cleanup the service discovery for this network
 	c.cleanupServiceDiscovery(n.ID())
 
-	// Cleanup the load balancer. On Windows this call is required
-	// to remove remote loadbalancers in VFP, and must be performed before
-	// dataplane network deletion.
-	if runtime.GOOS == "windows" {
-		c.cleanupServiceBindings(n.ID())
-	}
+	// Cleanup the load balancers together with the service discovery
+	// records. A load balancer that outlived the network would keep its
+	// remote backends until the removals queued by leaveCluster are handled.
+	// If the network is created again before that, as Swarm does when a task
+	// starts while a stale one shuts down, a local backend joins that load
+	// balancer instead of a new one, and the VIP records of the service,
+	// which are only written when a load balancer is created, are never
+	// written again. On Windows this call is also required to remove remote
+	// loadbalancers in VFP, and must be performed before dataplane network
+	// deletion.
+	c.cleanupServiceBindings(n.ID())
 
 	// Delete the network from the dataplane
 	if err = n.deleteNetwork(); err != nil {
