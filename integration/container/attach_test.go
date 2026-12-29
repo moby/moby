@@ -1,6 +1,11 @@
 package container
 
 import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"io"
+	"strings"
 	"testing"
 	"time"
 
@@ -109,6 +114,72 @@ func TestAttachPausedContainer(t *testing.T) {
 	})
 	assert.Check(t, is.ErrorType(err, cerrdefs.IsConflict))
 	assert.Check(t, is.ErrorContains(err, "is paused, unpause the container before attach"))
+}
+
+// TestAttachDisconnect verifies that data written to an attached container's
+// stdin reaches the process, and that closing the attach stream's write side
+// leaves the container running.
+//
+// The container sets OpenStdin but not StdinOnce, so the daemon must not
+// propagate the EOF to the container's stdin when the client goes away.
+func TestAttachDisconnect(t *testing.T) {
+	skip.If(t, testEnv.DaemonInfo.OSType == "windows", "the legacy integration-cli test was restricted to Linux daemons")
+
+	ctx := setupTest(t)
+	apiClient := testEnv.APIClient()
+
+	cID := testContainer.Run(ctx, t, apiClient,
+		testContainer.WithCmd("/bin/cat"),
+		func(c *testContainer.TestContainerConfig) {
+			c.Config.OpenStdin = true
+		},
+	)
+
+	attach, err := apiClient.ContainerAttach(ctx, cID, client.ContainerAttachOptions{
+		Stream: true,
+		Stdin:  true,
+		Stdout: true,
+	})
+	assert.NilError(t, err)
+	defer attach.Close()
+
+	_, err = attach.Conn.Write([]byte("hello\n"))
+	assert.NilError(t, err)
+
+	// cat echoes stdin back on stdout. The container has no TTY, so the stream is
+	// multiplexed: an 8-byte header (stream id, 3 reserved bytes, then a 4-byte
+	// big-endian payload length) followed by the payload.
+	assert.NilError(t, attach.Conn.SetReadDeadline(time.Now().Add(30*time.Second)))
+	var echoed strings.Builder
+	for !strings.Contains(echoed.String(), "hello") {
+		var hdr [8]byte
+		_, err = io.ReadFull(attach.Reader, hdr[:])
+		assert.NilError(t, err)
+		payload := make([]byte, binary.BigEndian.Uint32(hdr[4:]))
+		_, err = io.ReadFull(attach.Reader, payload)
+		assert.NilError(t, err)
+		echoed.Write(payload)
+	}
+
+	assert.NilError(t, attach.CloseWrite())
+
+	// Closing the attach stream must not stop the container. Wait for a short
+	// while and fail if it exits, rather than inspecting straight away: an
+	// immediate inspect passes even when the daemon does go on to stop the
+	// container, because it has not reacted yet.
+	waitCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	wait := apiClient.ContainerWait(waitCtx, cID, client.ContainerWaitOptions{Condition: container.WaitConditionNotRunning})
+	select {
+	case res := <-wait.Result:
+		t.Fatalf("container exited with code %d after the attach stdin was closed", res.StatusCode)
+	case err := <-wait.Error:
+		assert.Check(t, errors.Is(err, context.DeadlineExceeded), "expected the container to keep running, got: %v", err)
+	}
+
+	inspect, err := apiClient.ContainerInspect(ctx, cID, client.ContainerInspectOptions{})
+	assert.NilError(t, err)
+	assert.Check(t, inspect.Container.State.Running, "container should still be running after the attach stdin is closed")
 }
 
 // Regression test for #37182
