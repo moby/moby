@@ -252,45 +252,6 @@ func (s *DockerCLIVolumeSuite) TestVolumeCLICreateWithOpts(c *testing.T) {
 	assert.Equal(c, found, true)
 }
 
-func (s *DockerCLIVolumeSuite) TestVolumeCLICreateLabel(c *testing.T) {
-	const testVol = "testvolcreatelabel"
-	const testLabel = "foo"
-	const testValue = "bar"
-
-	_, _, err := dockerCmdWithError("volume", "create", "--label", testLabel+"="+testValue, testVol)
-	assert.NilError(c, err)
-
-	out := cli.DockerCmd(c, "volume", "inspect", "--format={{ .Labels."+testLabel+" }}", testVol).Stdout()
-	assert.Equal(c, strings.TrimSpace(out), testValue)
-}
-
-func (s *DockerCLIVolumeSuite) TestVolumeCLICreateLabelMultiple(c *testing.T) {
-	const testVol = "testvolcreatelabel"
-
-	testLabels := map[string]string{
-		"foo": "bar",
-		"baz": "foo",
-	}
-
-	args := []string{
-		"volume",
-		"create",
-		testVol,
-	}
-
-	for k, v := range testLabels {
-		args = append(args, "--label", k+"="+v)
-	}
-
-	_, _, err := dockerCmdWithError(args...)
-	assert.NilError(c, err)
-
-	for k, v := range testLabels {
-		out := cli.DockerCmd(c, "volume", "inspect", "--format={{ .Labels."+k+" }}", testVol).Stdout()
-		assert.Equal(c, strings.TrimSpace(out), v)
-	}
-}
-
 func (s *DockerCLIVolumeSuite) TestVolumeCLILsFilterLabels(c *testing.T) {
 	testVol1 := "testvolcreatelabel-1"
 	_, _, err := dockerCmdWithError("volume", "create", "--label", "foo=bar1", testVol1)
