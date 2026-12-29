@@ -69,15 +69,16 @@
       "schedule": ["every month"],
     },
     {
-      // Do not update "api" and "client" module dependencies. We keep dependency
-      // versions low for these to stick with "MVS" (Minimum Version Selection);
+      // Do not update "api", "client", and "extpoints" module dependencies.
+      //
+      // We keep dependency versions low for these to stick with "MVS" (Minimum Version Selection);
       // https://research.swtch.com/vgo-mvs
       //
       // The order of rules matters, because later rules may override configuration
       // options from earlier ones, if they both specify the same option.
       // https://docs.renovatebot.com/configuration-options/#packagerules
       "matchManagers": ["gomod"],
-      "matchFileNames": ["api/go.mod", "client/go.mod"],
+      "matchFileNames": ["api/go.mod", "client/go.mod", "extpoints/go.mod"],
       "enabled": false
     }
   ],
