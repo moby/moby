@@ -107,16 +107,6 @@ func (s *DockerAPISuite) TestExecAPIStartEnsureHeaders(c *testing.T) {
 	assert.Assert(c, resp.Header.Get("Server") != "")
 }
 
-// #19362
-func (s *DockerAPISuite) TestExecAPIStartMultipleTimesError(c *testing.T) {
-	runSleepingContainer(c, "-d", "--name", "test")
-	execID := createExec(c, "test")
-	startExec(c, execID, http.StatusOK)
-	waitForExec(testutil.GetContext(c), c, execID)
-
-	startExec(c, execID, http.StatusConflict)
-}
-
 // #20638
 func (s *DockerAPISuite) TestExecAPIStartWithDetach(c *testing.T) {
 	name := "foo"

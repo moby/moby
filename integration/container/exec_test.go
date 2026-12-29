@@ -19,6 +19,7 @@ import (
 	req "github.com/moby/moby/v2/internal/testutil/request"
 	"gotest.tools/v3/assert"
 	is "gotest.tools/v3/assert/cmp"
+	"gotest.tools/v3/poll"
 	"gotest.tools/v3/skip"
 )
 
@@ -80,6 +81,39 @@ func TestExecWithCloseStdin(t *testing.T) {
 		// like size, stream type.
 		assert.Assert(t, is.Contains(got.content, expected))
 	}
+}
+
+// TestExecStartMultipleTimes verifies that starting an exec that has already
+// run returns a conflict error. Regression test for https://github.com/moby/moby/issues/19362.
+func TestExecStartMultipleTimes(t *testing.T) {
+	ctx := setupTest(t)
+	apiClient := testEnv.APIClient()
+
+	cID := container.Run(ctx, t, apiClient)
+
+	res, err := apiClient.ExecCreate(ctx, cID, client.ExecCreateOptions{
+		Cmd: []string{"true"},
+	})
+	assert.NilError(t, err)
+	execID := res.ID
+
+	_, err = apiClient.ExecStart(ctx, execID, client.ExecStartOptions{Detach: true})
+	assert.NilError(t, err)
+
+	poll.WaitOn(t, func(_ poll.LogT) poll.Result {
+		inspect, err := apiClient.ExecInspect(ctx, execID, client.ExecInspectOptions{})
+		if err != nil {
+			return poll.Error(err)
+		}
+		if inspect.Running {
+			return poll.Continue("waiting for exec %s to finish", execID)
+		}
+		return poll.Success()
+	}, poll.WithTimeout(time.Minute))
+
+	_, err = apiClient.ExecStart(ctx, execID, client.ExecStartOptions{Detach: true})
+	assert.Check(t, is.ErrorType(err, cerrdefs.IsConflict))
+	assert.Check(t, is.ErrorContains(err, "has already run"))
 }
 
 func TestExec(t *testing.T) {
