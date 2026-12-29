@@ -71,6 +71,15 @@ func (daemon *Daemon) mergeLegacyConfig(host string, hosts []docker.RegistryHost
 		if !ok {
 			continue
 		}
+
+		// ConfigureHosts gives every host it returns the same client, and
+		// mirrorsToRegistryHosts passes that client on to each mirror, so give
+		// this host a copy of its own before configuring TLS for it below.
+		t = t.Clone()
+		client := *hosts[i].Client
+		client.Transport = t
+		hosts[i].Client = &client
+
 		if t.TLSClientConfig == nil {
 			certsDir, err := hostDir(host)
 			if err != nil && !cerrdefs.IsNotFound(err) {

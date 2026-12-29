@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/containerd/containerd/v2/core/remotes/docker"
+	"github.com/moby/moby/v2/daemon/config"
+	"github.com/moby/moby/v2/daemon/pkg/registry"
 	"gotest.tools/v3/assert"
 	is "gotest.tools/v3/assert/cmp"
 )
@@ -170,5 +172,63 @@ func testRegistryHost(scheme, host, path string, caps docker.HostCapabilities) d
 		Scheme:       scheme,
 		Path:         path,
 		Capabilities: caps,
+	}
+}
+
+// TestRegistryHostsInsecureMirror checks that configuring a mirror as an
+// insecure registry does not stop the registry it mirrors from verifying
+// certificates.
+func TestRegistryHostsInsecureMirror(t *testing.T) {
+	t.Parallel()
+
+	// The test server presents a certificate that is not signed by a known CA.
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+
+	opts := registry.ServiceOptions{
+		Mirrors:            []string{"https://mirror.example:5000"},
+		InsecureRegistries: []string{"mirror.example:5000"},
+	}
+	svc, err := registry.NewService(opts)
+	assert.NilError(t, err)
+
+	d := &Daemon{registryService: svc}
+	d.configStore.Store(&configStore{
+		Config: config.Config{CommonConfig: config.CommonConfig{ServiceOptions: opts}},
+	})
+
+	hosts, err := d.RegistryHosts("docker.io")
+	assert.NilError(t, err)
+	assert.Assert(t, is.Len(hosts, 2))
+	assert.Check(t, is.Equal(hosts[0].Host, "mirror.example:5000"))
+	assert.Check(t, is.Equal(hosts[1].Host, registry.DefaultRegistryHost))
+
+	tests := []struct {
+		host             docker.RegistryHost
+		wantVerifiedCert bool
+	}{
+		{host: hosts[0]},
+		{host: hosts[1], wantVerifiedCert: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.host.Host, func(t *testing.T) {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL, http.NoBody)
+			assert.NilError(t, err)
+
+			resp, err := tc.host.Client.Do(req)
+			if resp != nil {
+				defer func() { _ = resp.Body.Close() }()
+			}
+
+			if tc.wantVerifiedCert {
+				assert.Assert(t, err != nil)
+			} else {
+				assert.NilError(t, err)
+				assert.Check(t, is.Equal(resp.StatusCode, http.StatusOK))
+			}
+		})
 	}
 }
