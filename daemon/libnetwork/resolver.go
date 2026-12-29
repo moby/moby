@@ -584,9 +584,13 @@ func (r *Resolver) forwardExtDNS(ctx context.Context, proto string, remoteAddr n
 	return nil
 }
 
+// edns0KeyTag is the code of the edns-key-tag option (RFC 8145, section 4.1),
+// which package dns has no constant for.
+const edns0KeyTag = 14
+
 // filterEDNSOptions rebuilds the list of EDNS options in msg, keeping only
-// options that are known to be safe to relay between the client and an external
-// DNS server.
+// options that are known to be safe to relay: from the client to an external
+// DNS server if msg is a query, or the other way if it is a response.
 //
 // EDNS is hop-by-hop (RFC 6891, section 6), so an option must not be relayed
 // unless its specification allows it. For example, relaying an external
@@ -605,6 +609,12 @@ func filterEDNSOptions(msg *dns.Msg) {
 		case dns.EDNS0DAU, dns.EDNS0DHU, dns.EDNS0N3U:
 			// Non-validating resolvers must copy these (RFC 6975, section 4.2.2).
 			options = append(options, o)
+		case edns0KeyTag:
+			// Non-validating resolvers should copy all instances in a query (RFC
+			// 8145, section 4.2.2.2). Not allowed in responses (section 4.3).
+			if !msg.Response {
+				options = append(options, o)
+			}
 		case dns.EDNS0SUBNET:
 			// May be relayed by resolvers that don't cache answers (RFC 7871).
 			options = append(options, o)

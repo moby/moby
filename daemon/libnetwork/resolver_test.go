@@ -333,7 +333,11 @@ func TestProxyNXDOMAIN(t *testing.T) {
 
 // Regression test for https://github.com/moby/moby/issues/54460
 func TestProxyFiltersEDNSOptions(t *testing.T) {
-	const unassignedOption = 0xfd00
+	const (
+		keyTagOption     = 14 // RFC 8145, section 4.1
+		unassignedOption = 0xfd00
+	)
+	keyTags := [][]byte{{0x4a, 0x5c, 0x30, 0x39}, {0x4a, 0x5c, 0x87, 0x07}}
 	ednsOptions := func() []dns.EDNS0 {
 		return []dns.EDNS0{
 			// Hop-by-hop, or unknown to the resolver.
@@ -348,17 +352,10 @@ func TestProxyFiltersEDNSOptions(t *testing.T) {
 			&dns.EDNS0_N3U{Code: dns.EDNS0N3U, AlgCode: []uint8{dns.SHA1}},
 			&dns.EDNS0_SUBNET{Code: dns.EDNS0SUBNET, Family: 1, SourceNetmask: 24, Address: net.IPv4(192, 0, 2, 0).To4()},
 			&dns.EDNS0_EDE{InfoCode: dns.ExtendedErrorCodeStaleAnswer, ExtraText: "stale"},
+			// Safe to relay in queries only. May have more than one instance.
+			&dns.EDNS0_LOCAL{Code: keyTagOption, Data: keyTags[0]},
+			&dns.EDNS0_LOCAL{Code: keyTagOption, Data: keyTags[1]},
 		}
-	}
-	wantOptions := []uint16{dns.EDNS0DAU, dns.EDNS0DHU, dns.EDNS0N3U, dns.EDNS0SUBNET, dns.EDNS0EDE}
-	optionCodes := func(msg *dns.Msg) []uint16 {
-		var optCodes []uint16
-		if opt := msg.IsEdns0(); opt != nil {
-			for _, o := range opt.Option {
-				optCodes = append(optCodes, o.Option())
-			}
-		}
-		return optCodes
 	}
 
 	upstreamQuery := make(chan *dns.Msg, 1)
@@ -416,12 +413,39 @@ func TestProxyFiltersEDNSOptions(t *testing.T) {
 	checkDNSResponseCode(t, resp, dns.RcodeSuccess)
 	assert.Assert(t, is.Len(resp.Answer, 1))
 
-	for name, msg := range map[string]*dns.Msg{"query": <-upstreamQuery, "response": resp} {
-		opt := msg.IsEdns0()
-		assert.Assert(t, opt != nil, "OPT record was removed from the %s", name)
-		assert.Check(t, is.Equal(opt.UDPSize(), uint16(dns.DefaultMsgSize)), name)
-		assert.Check(t, opt.Do(), "DO bit was cleared in the %s", name)
-		assert.Check(t, is.DeepEqual(optionCodes(msg), wantOptions), name)
+	for _, tc := range []struct {
+		name        string
+		msg         *dns.Msg
+		wantOptions []uint16
+		wantKeyTags [][]byte
+	}{
+		{
+			name:        "query",
+			msg:         <-upstreamQuery,
+			wantOptions: []uint16{dns.EDNS0DAU, dns.EDNS0DHU, dns.EDNS0N3U, dns.EDNS0SUBNET, dns.EDNS0EDE, keyTagOption, keyTagOption},
+			wantKeyTags: keyTags,
+		},
+		{
+			name:        "response",
+			msg:         resp,
+			wantOptions: []uint16{dns.EDNS0DAU, dns.EDNS0DHU, dns.EDNS0N3U, dns.EDNS0SUBNET, dns.EDNS0EDE},
+		},
+	} {
+		opt := tc.msg.IsEdns0()
+		assert.Assert(t, opt != nil, "OPT record was removed from the %s", tc.name)
+		assert.Check(t, is.Equal(opt.UDPSize(), uint16(dns.DefaultMsgSize)), tc.name)
+		assert.Check(t, opt.Do(), "DO bit was cleared in the %s", tc.name)
+
+		var gotOptions []uint16
+		var gotKeyTags [][]byte
+		for _, o := range opt.Option {
+			gotOptions = append(gotOptions, o.Option())
+			if o.Option() == keyTagOption {
+				gotKeyTags = append(gotKeyTags, o.(*dns.EDNS0_LOCAL).Data)
+			}
+		}
+		assert.Check(t, is.DeepEqual(gotOptions, tc.wantOptions), tc.name)
+		assert.Check(t, is.DeepEqual(gotKeyTags, tc.wantKeyTags), tc.name)
 	}
 }
 
