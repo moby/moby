@@ -65,12 +65,13 @@ func (m *refCountMounter) Mount(mounts []mount.Mount, containerID string) (targe
 		return "", err
 	}
 
+	// Serialize reference changes with mount setup and cleanup for this target.
+	m.locker.Lock(target)
+	defer m.locker.Unlock(target)
+
 	if count := m.rc.Increment(target); count > 1 {
 		return target, nil
 	}
-
-	m.locker.Lock(target)
-	defer m.locker.Unlock(target)
 
 	defer func() {
 		if retErr != nil {
@@ -257,12 +258,12 @@ func (m *refCountMounter) activationKey(target string) string {
 }
 
 func (m *refCountMounter) Unmount(target string) error {
+	m.locker.Lock(target)
+	defer m.locker.Unlock(target)
+
 	if count := m.rc.Decrement(target); count > 0 {
 		return nil
 	}
-
-	m.locker.Lock(target)
-	defer m.locker.Unlock(target)
 
 	if err := unmount(target); err != nil {
 		log.G(context.TODO()).Debugf("Failed to unmount %s: %v", target, err)
@@ -280,12 +281,14 @@ func (m *refCountMounter) Unmount(target string) error {
 }
 
 func (m *refCountMounter) Mounted(containerID string) (string, error) {
+	target := m.base.target(containerID)
+	m.locker.Lock(target)
+	defer m.locker.Unlock(target)
+
 	mounted, err := m.base.Mounted(containerID)
 	if err != nil || mounted == "" {
 		return mounted, err
 	}
-
-	target := m.base.target(containerID)
 
 	// Check if the refcount is non-zero.
 	m.rc.Increment(target)
