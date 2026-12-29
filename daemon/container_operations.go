@@ -36,8 +36,34 @@ import (
 )
 
 const errSetupNetworking = "failed to set up container networking"
+const testResolvConfPathEnv = "DOCKER_TEST_RESOLV_CONF_PATH"
 
-func buildSandboxOptions(cfg *config.Config, ctr *container.Container) ([]libnetwork.SandboxOption, error) {
+// swarmTaskUsesOverlayDNS covers managed Linux tasks whose actual overlay
+// attachment is stored separately from their default bridge network mode.
+func swarmTaskUsesOverlayDNS(ctr *container.Container, userOverlay func(string) bool) bool {
+	if !ctr.Managed || ctr.Config.NetworkDisabled || !ctr.HostConfig.NetworkMode.IsBridge() || ctr.NetworkSettings == nil {
+		return false
+	}
+	for _, ep := range ctr.NetworkSettings.Networks {
+		if ep != nil && ep.EndpointSettings != nil && ep.NetworkID != "" && userOverlay(ep.NetworkID) {
+			return true
+		}
+	}
+	return false
+}
+
+// swarmUserOverlayLookup adapts the controller lookup for sandbox option construction.
+func swarmUserOverlayLookup(controller *libnetwork.Controller) func(string) bool {
+	if controller == nil {
+		return nil
+	}
+	return func(id string) bool {
+		n, err := controller.NetworkByID(id)
+		return err == nil && n.Driver() == "overlay" && n.Scope() == scope.Swarm && !n.Ingress()
+	}
+}
+
+func buildSandboxOptions(cfg *config.Config, ctr *container.Container, userOverlay func(string) bool) ([]libnetwork.SandboxOption, error) {
 	var sboxOptions []libnetwork.SandboxOption
 	sboxOptions = append(sboxOptions, libnetwork.OptionHostname(ctr.Config.Hostname), libnetwork.OptionDomainname(ctr.Config.Domainname))
 
@@ -56,6 +82,10 @@ func buildSandboxOptions(cfg *config.Config, ctr *container.Container) ([]libnet
 		return nil, err
 	}
 	sboxOptions = append(sboxOptions, platformOpts...)
+	if runtime.GOOS == "linux" && userOverlay != nil && os.Getenv(testResolvConfPathEnv) == "" &&
+		swarmTaskUsesOverlayDNS(ctr, userOverlay) {
+		sboxOptions = append(sboxOptions, libnetwork.OptionOriginResolvConfPath("/etc/resolv.conf"))
+	}
 
 	if len(ctr.HostConfig.DNS) > 0 {
 		sboxOptions = append(sboxOptions, libnetwork.OptionDNS(ctr.HostConfig.DNS))
@@ -252,7 +282,7 @@ func (daemon *Daemon) updateNetwork(cfg *config.Config, ctr *container.Container
 		return nil
 	}
 
-	sbOptions, err := buildSandboxOptions(cfg, ctr)
+	sbOptions, err := buildSandboxOptions(cfg, ctr, swarmUserOverlayLookup(daemon.netController))
 	if err != nil {
 		return fmt.Errorf("Update network failed: %v", err)
 	}
@@ -486,7 +516,7 @@ func (daemon *Daemon) initializeNetworking(ctx context.Context, cfg *config.Conf
 
 	daemon.updateContainerNetworkSettings(ctr, nil)
 
-	sbOptions, err := buildSandboxOptions(cfg, ctr)
+	sbOptions, err := buildSandboxOptions(cfg, ctr, swarmUserOverlayLookup(daemon.netController))
 	if err != nil {
 		return nil, err
 	}

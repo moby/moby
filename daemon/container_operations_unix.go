@@ -569,7 +569,7 @@ func buildSandboxPlatformOptions(ctr *container.Container, cfg *config.Config) (
 	// Allow tests to point at their own resolv.conf file. Note that
 	// this only overrides the resolvConf path, not "/etc/hosts", which
 	// for containers using the "host" network namespace is set above.
-	if envPath := os.Getenv("DOCKER_TEST_RESOLV_CONF_PATH"); envPath != "" {
+	if envPath := os.Getenv(testResolvConfPathEnv); envPath != "" {
 		log.G(context.TODO()).Infof("Using OriginResolvConfPath from env: %s", envPath)
 		originResolvConfPath = envPath
 	}
