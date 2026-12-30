@@ -105,13 +105,32 @@ func (daemon *Daemon) openContainerFS(ctr *container.Container) (_ *containerFSV
 		}
 	}
 
+	// The worker switches back to this mount namespace when it is done, to free
+	// its copy of the rootfs mount before the rootfs is unmounted.
+	hostMntNS, err := os.Open("/proc/self/ns/mnt")
+	if err != nil {
+		return nil, err
+	}
+	leaveMntNS := func() {
+		if err := unix.Setns(int(hostMntNS.Fd()), unix.CLONE_NEWNS); err != nil {
+			log.G(ctx).WithError(err).Warn("Failed to leave the container FS mount namespace")
+		}
+		_ = hostMntNS.Close()
+	}
+
 	// Setup in initial mount namespace complete. We're ready to unshare the
 	// mount namespace and bind the volume mounts into that private view of
 	// the container FS.
 	todo := make(chan future)
 	done := make(chan error)
 	err = unshare.Go(unix.CLONE_NEWNS,
-		func() error {
+		func() (retErr error) {
+			defer func() {
+				if retErr != nil {
+					leaveMntNS()
+				}
+			}()
+
 			if err := mount.MakeRSlave("/"); err != nil {
 				return err
 			}
@@ -195,11 +214,15 @@ func (daemon *Daemon) openContainerFS(ctr *container.Container) (_ *containerFSV
 				}
 			}
 
-			// The thread will terminate when this goroutine returns, taking the
-			// mount namespace and all the volume bind-mounts with it.
+			// The thread terminates only some time after this goroutine returns.
+			// Leave the mount namespace now, so that it is freed with the rootfs
+			// and all the volume bind-mounts before done is closed. Otherwise the
+			// next mount of the rootfs can overlap with this one.
+			leaveMntNS()
 		},
 	)
 	if err != nil {
+		_ = hostMntNS.Close()
 		return nil, err
 	}
 	vw := &containerFSView{
