@@ -32,13 +32,19 @@ func HijackConnection(w http.ResponseWriter) (io.ReadCloser, io.Writer, error) {
 }
 
 // CloseStreams ensures that a list for http streams are properly closed.
+// Streams that support half-closing are first signaled with EOF, then fully
+// closed so their underlying transport resources are released.
 func CloseStreams(streams ...any) {
 	for _, stream := range streams {
 		if tcpc, ok := stream.(interface {
 			CloseWrite() error
 		}); ok {
 			_ = tcpc.CloseWrite()
-		} else if closer, ok := stream.(io.Closer); ok {
+		}
+	}
+
+	for _, stream := range streams {
+		if closer, ok := stream.(io.Closer); ok {
 			_ = closer.Close()
 		}
 	}
