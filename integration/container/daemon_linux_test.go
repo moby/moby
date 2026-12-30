@@ -19,6 +19,7 @@ import (
 	"gotest.tools/v3/assert"
 	is "gotest.tools/v3/assert/cmp"
 	"gotest.tools/v3/assert/opt"
+	"gotest.tools/v3/poll"
 	"gotest.tools/v3/skip"
 )
 
@@ -82,6 +83,54 @@ func getContainerdShimPid(t *testing.T, c containertypes.InspectResponse) int {
 
 	assert.Check(t, ppid != 1, "got unexpected ppid")
 	return ppid
+}
+
+// A reload must not keep an unless-stopped container down after a daemon restart.
+// Regression test for https://github.com/moby/moby/issues/41302.
+func TestDaemonRestartAfterReloadSignal(t *testing.T) {
+	skip.If(t, testEnv.IsRemoteDaemon, "cannot start daemon on remote test run")
+	t.Parallel()
+
+	ctx := testutil.StartSpan(baseContext, t)
+	d := daemon.New(t)
+	defer d.Cleanup(t)
+	args := []string{"--iptables=false", "--ip6tables=false"}
+	d.StartWithBusybox(ctx, t, args...)
+	defer d.Stop(t)
+	c := d.NewClientT(t)
+
+	run := func() string {
+		t.Helper()
+		id := container.Run(ctx, t, c,
+			container.WithRestartPolicy(containertypes.RestartPolicyUnlessStopped),
+			container.WithCmd("sh", "-c", `
+				trap 'echo reloaded' HUP
+				trap 'exit 0' TERM USR1
+				echo ready
+				while :; do sleep 0.1; done
+			`),
+		)
+		poll.WaitOn(t, logsContains(ctx, c, id, "ready"))
+		return id
+	}
+
+	reloaded := run()
+	started := container.Inspect(ctx, t, c, reloaded).State.StartedAt
+	_, err := c.ContainerKill(ctx, reloaded, client.ContainerKillOptions{Signal: "HUP"})
+	assert.NilError(t, err)
+	poll.WaitOn(t, logsContains(ctx, c, reloaded, "reloaded"))
+
+	// A stop request is still a manual stop even with a signal override.
+	stopped := run()
+	_, err = c.ContainerStop(ctx, stopped, client.ContainerStopOptions{Signal: "USR1"})
+	assert.NilError(t, err)
+	assert.Equal(t, container.Inspect(ctx, t, c, stopped).State.ExitCode, 0)
+
+	d.Restart(t, args...)
+	state := container.Inspect(ctx, t, c, reloaded).State
+	assert.Equal(t, state.Status, containertypes.StateRunning)
+	assert.Assert(t, state.StartedAt != started)
+	assert.Equal(t, container.Inspect(ctx, t, c, stopped).State.Status, containertypes.StateExited)
 }
 
 // TestDaemonRestartIpcMode makes sure a container keeps its ipc mode

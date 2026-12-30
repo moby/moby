@@ -55,20 +55,18 @@ func (daemon *Daemon) ContainerKill(ctx context.Context, name, stopSignal string
 		// perform regular Kill (SIGKILL + wait())
 		return daemon.kill(ctx, container)
 	}
-	return daemon.killWithSignal(ctx, container, sig)
+	return daemon.killWithSignal(ctx, container, sig, false)
 }
 
-// killWithSignal sends the container the given signal. This wrapper for the
-// host specific kill command prepares the container before attempting
-// to send the signal. An error is returned if the container is paused
-// or not running, or if there is a problem returned from the
-// underlying kill command.
-func (daemon *Daemon) killWithSignal(ctx context.Context, container *containerpkg.Container, stopSignal syscall.Signal) error {
+// killWithSignal sends sig to the container. An explicit stop can override
+// the container's stop signal, so the signal alone doesn't tell us whether
+// to disable restarts.
+func (daemon *Daemon) killWithSignal(ctx context.Context, container *containerpkg.Container, sig syscall.Signal, explicitStop bool) error {
 	ctx = context.WithoutCancel(ctx)
 	log.G(ctx).WithFields(log.Fields{
-		"signal":    int(stopSignal),
+		"signal":    int(sig),
 		"container": container.ID,
-	}).Debugf("sending signal %[1]d (%[1]s) to container", stopSignal)
+	}).Debugf("sending signal %[1]d (%[1]s) to container", sig)
 	container.Lock()
 	defer container.Unlock()
 
@@ -77,39 +75,37 @@ func (daemon *Daemon) killWithSignal(ctx context.Context, container *containerpk
 		return err
 	}
 
-	var unpause bool
-	if container.Config.StopSignal != "" && stopSignal != syscall.SIGKILL {
-		containerStopSignal, err := signal.ParseSignal(container.Config.StopSignal)
+	stopSignal := syscall.SIGTERM
+	if container.Config.StopSignal != "" && sig != syscall.SIGKILL {
+		stopSignal, err = signal.ParseSignal(container.Config.StopSignal)
 		if err != nil {
 			return err
 		}
-		if containerStopSignal == stopSignal {
-			container.ExitOnNext()
-			unpause = container.State.Paused
-		}
-	} else {
+	}
+
+	var unpause bool
+	if explicitStop || sig == syscall.SIGKILL || sig == stopSignal {
 		container.ExitOnNext()
 		unpause = container.State.Paused
-	}
 
-	if !daemon.IsShuttingDown() {
-		container.HasBeenManuallyStopped = true
-		if err := container.CheckpointTo(ctx, daemon.containersReplica); err != nil {
-			log.G(ctx).WithFields(log.Fields{
-				"error":     err,
-				"container": container.ID,
-			}).Warn("error checkpointing container state")
+		if !daemon.IsShuttingDown() {
+			container.HasBeenManuallyStopped = true
+			if err := container.CheckpointTo(ctx, daemon.containersReplica); err != nil {
+				log.G(ctx).WithFields(log.Fields{
+					"error":     err,
+					"container": container.ID,
+				}).Warn("error checkpointing container state")
+			}
 		}
 	}
 
-	// if the container is currently restarting we do not need to send the signal
-	// to the process. Telling the monitor that it should exit on its next event
-	// loop is enough
+	// During restart there is no process to signal. For a stop, canceling
+	// the pending restart above is sufficient.
 	if container.State.Restarting {
 		return nil
 	}
 
-	if err := task.Kill(ctx, stopSignal); err != nil {
+	if err := task.Kill(ctx, sig); err != nil {
 		if cerrdefs.IsNotFound(err) {
 			unpause = false
 			log.G(ctx).WithFields(log.Fields{
@@ -164,7 +160,7 @@ func (daemon *Daemon) killWithSignal(ctx context.Context, container *containerpk
 	}
 
 	daemon.LogContainerEventWithAttributes(container, events.ActionKill, map[string]string{
-		"signal": strconv.Itoa(int(stopSignal)),
+		"signal": strconv.Itoa(int(sig)),
 	})
 	return nil
 }
@@ -215,10 +211,11 @@ func (daemon *Daemon) kill(ctx context.Context, container *containerpkg.Containe
 	return nil
 }
 
-// killPossiblyDeadProcess is a wrapper around killSig() suppressing "no such process" error.
+// killPossiblyDeadProcess sends a signal to stop the container, which may
+// already have exited.
 func (daemon *Daemon) killPossiblyDeadProcess(ctx context.Context, container *containerpkg.Container, sig syscall.Signal) error {
 	ctx = context.WithoutCancel(ctx)
-	err := daemon.killWithSignal(ctx, container, sig)
+	err := daemon.killWithSignal(ctx, container, sig, true)
 	if cerrdefs.IsNotFound(err) {
 		err = errNoSuchProcess{container.State.GetPID(), sig}
 		log.G(ctx).Debug(err)
