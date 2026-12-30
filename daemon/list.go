@@ -232,6 +232,7 @@ func (daemon *Daemon) filterByNameIDMatches(view *container.View, filter *listCo
 	// search space to the matches map only; errors represent "not found"
 	// and can be ignored
 	if len(names) > 0 {
+		matchName := filter.filters.Matcher("name")
 		for id, idNames := range filter.names {
 			// if ID filters were used and no matches on that ID were
 			// found, continue to next ID in the list
@@ -240,7 +241,7 @@ func (daemon *Daemon) filterByNameIDMatches(view *container.View, filter *listCo
 			}
 			for _, eachName := range idNames {
 				// match both on container name with, and without slash-prefix
-				if filter.filters.Match("name", eachName) || filter.filters.Match("name", strings.TrimPrefix(eachName, "/")) {
+				if matchName(eachName) || matchName(strings.TrimPrefix(eachName, "/")) {
 					matches[id] = true
 				}
 			}

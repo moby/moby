@@ -255,6 +255,26 @@ func TestArgsMatch(t *testing.T) {
 	}
 }
 
+func TestMatcher(t *testing.T) {
+	args := NewArgs(Arg("name", "foo"), Arg("name", "z+"), Arg("name", "["))
+	match := args.Matcher("name")
+
+	for source, expected := range map[string]bool{
+		"foo":    true,
+		"foobar": true,
+		"zzz":    true,
+		"[":      true,
+		"abc":    false,
+		"":       false,
+	} {
+		assert.Check(t, is.Equal(match(source), expected), "source %q", source)
+		assert.Check(t, is.Equal(match(source), args.Match("name", source)), "source %q", source)
+	}
+
+	assert.Check(t, args.Matcher("id")("anything"), "Expected to match when the field has no filters")
+	assert.Check(t, NewArgs().Matcher("name")("anything"), "Expected to match when there are no filters")
+}
+
 func TestAddZeroValue(t *testing.T) {
 	var args Args
 	args.Add("status", "running")

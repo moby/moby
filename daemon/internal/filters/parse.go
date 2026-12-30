@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // Args stores a mapping of keys to a set of multiple values.
@@ -169,6 +170,41 @@ func (args Args) Match(field, source string) bool {
 		}
 	}
 	return false
+}
+
+// Matcher returns a function that reports whether a source matches the
+// given filter field. Regular expressions are compiled lazily on the first
+// non-exact match and reused for subsequent matches. Invalid regular
+// expressions are ignored.
+//
+// The filter arguments must not be modified while the matcher is in use.
+func (args Args) Matcher(field string) func(string) bool {
+	values := args.fields[field]
+	if len(values) == 0 {
+		return func(string) bool { return true }
+	}
+
+	compile := sync.OnceValue(func() []*regexp.Regexp {
+		patterns := make([]*regexp.Regexp, 0, len(values))
+		for value := range values {
+			if re, err := regexp.Compile(value); err == nil {
+				patterns = append(patterns, re)
+			}
+		}
+		return patterns
+	})
+
+	return func(source string) bool {
+		if values[source] {
+			return true
+		}
+		for _, re := range compile() {
+			if re.MatchString(source) {
+				return true
+			}
+		}
+		return false
+	}
 }
 
 // GetBoolOrDefault returns a boolean value of the key if the key is present
