@@ -65,19 +65,53 @@ func TestNoOverlayfsWarningsAboutUndefinedBehaviors(t *testing.T) {
 
 			after := dmesgLines(2048)
 
-			diff := diffDmesg(prev, after)
-			for _, line := range diff {
-				overlayfs := strings.Contains(line, "overlayfs: ")
-				lowerDirInUse := strings.Contains(line, "lowerdir is in-use as ")
-				upperDirInUse := strings.Contains(line, "upperdir is in-use as ")
-				workDirInuse := strings.Contains(line, "workdir is in-use as ")
-				undefinedBehavior := strings.Contains(line, "will result in undefined behavior")
-
-				if overlayfs && (lowerDirInUse || upperDirInUse || workDirInuse) && undefinedBehavior {
-					t.Errorf("%s caused overlayfs kernel warning: %s", tc.name, line)
-				}
-			}
+			assertNoOverlayfsWarnings(t, tc.name, prev, after)
 		})
+	}
+}
+
+// TestNoOverlayfsWarningsOnRepeatedCopy checks that docker cp releases the
+// rootfs mount of a stopped container before it returns. Nothing else keeps
+// that rootfs mounted, so every copy mounts it again, and a mount left over
+// from the previous copy makes the kernel warn about an upperdir in use.
+func TestNoOverlayfsWarningsOnRepeatedCopy(t *testing.T) {
+	skip.If(t, testEnv.DaemonInfo.OSType != "linux", "overlayfs is only available on linux")
+	skip.If(t, testEnv.IsRemoteDaemon(), "local daemon is needed for kernel log access")
+	skip.If(t, testEnv.IsRootless(), "root is needed for reading kernel log")
+
+	ctx := setupTest(t)
+	apiClient := testEnv.APIClient()
+
+	cID := container.Create(ctx, t, apiClient)
+
+	prev := dmesgLines(256)
+
+	// The overlap depends on timing, so repeat the copy to make it likely.
+	for range 1000 {
+		res, err := apiClient.CopyFromContainer(ctx, cID, client.CopyFromContainerOptions{SourcePath: "/etc/passwd"})
+		assert.NilError(t, err)
+		_, err = io.Copy(io.Discard, res.Content)
+		_ = res.Content.Close()
+		assert.NilError(t, err)
+	}
+
+	assertNoOverlayfsWarnings(t, "repeated cp", prev, dmesgLines(64*1024))
+}
+
+// assertNoOverlayfsWarnings fails the test if the kernel log has got a warning
+// about overlapping overlayfs mounts between prev and after.
+func assertNoOverlayfsWarnings(t *testing.T, name string, prev, after []string) {
+	t.Helper()
+	for _, line := range diffDmesg(prev, after) {
+		overlayfs := strings.Contains(line, "overlayfs: ")
+		lowerDirInUse := strings.Contains(line, "lowerdir is in-use as ")
+		upperDirInUse := strings.Contains(line, "upperdir is in-use as ")
+		workDirInuse := strings.Contains(line, "workdir is in-use as ")
+		undefinedBehavior := strings.Contains(line, "will result in undefined behavior")
+
+		if overlayfs && (lowerDirInUse || upperDirInUse || workDirInuse) && undefinedBehavior {
+			t.Errorf("%s caused overlayfs kernel warning: %s", name, line)
+		}
 	}
 }
 
