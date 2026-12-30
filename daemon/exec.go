@@ -188,8 +188,17 @@ func (daemon *Daemon) ContainerExecStart(ctx context.Context, name string, optio
 		"execID": ec.ID,
 	})
 
+	// processCreated is set once the exec process has been created in
+	// containerd. From that point on, daemon.ProcessEvent owns the cleanup:
+	// it removes the exec from c.ExecCommands and deletes the process from
+	// containerd when the exit event arrives. Removing the exec from
+	// c.ExecCommands here would prevent that, leaking the process in the
+	// shim (pid file, FIFOs, file descriptors) until the container exits;
+	// for example when a health-check exceeds its timeout and the exec is
+	// killed because ctx was cancelled.
+	var processCreated bool
 	defer func() {
-		if retErr != nil {
+		if retErr != nil && !processCreated {
 			ec.Lock()
 			ec.Container.ExecCommands.Delete(ec.ID)
 			ec.Running = false
@@ -313,6 +322,7 @@ func (daemon *Daemon) ContainerExecStart(ctx context.Context, name string, optio
 		defer ec.Unlock()
 		return setExitCodeFromError(ec.SetExitCode, err)
 	}
+	processCreated = true
 	ec.Unlock()
 
 	select {

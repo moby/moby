@@ -6,7 +6,10 @@ import (
 	"testing"
 	"time"
 
+	containerd "github.com/containerd/containerd/v2/client"
+	cerrdefs "github.com/containerd/errdefs"
 	containertypes "github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/events"
 	"github.com/moby/moby/client"
 	"github.com/moby/moby/client/pkg/versions"
 	"github.com/moby/moby/v2/integration/internal/container"
@@ -263,5 +266,79 @@ func TestHealthCheckUmask(t *testing.T) {
 				poll.WaitOn(t, pollForHealthCheckLog(ctx, apiClient, cID, tc.expected+"\n"), poll.WithTimeout(3*time.Second))
 			})
 		}
+	}
+}
+
+// TestHealthCheckTimeoutExecCleanup verifies that health-check execs that are
+// killed because they exceeded the health-check timeout are deleted from
+// containerd, and do not leak in the shim (pid file, FIFOs, file descriptors)
+// until the container exits.
+//
+// Regression test for https://github.com/moby/moby/issues/48908
+func TestHealthCheckTimeoutExecCleanup(t *testing.T) {
+	skip.If(t, testEnv.DaemonInfo.OSType == "windows", "uses containerd exec processes")
+	skip.If(t, testEnv.IsRemoteDaemon, "needs access to the daemon's containerd socket")
+	skip.If(t, testEnv.DaemonInfo.Containerd == nil, "requires containerd")
+
+	ctx := setupTest(t)
+	apiClient := testEnv.APIClient()
+
+	c8dInfo := testEnv.DaemonInfo.Containerd
+	c8dClient, err := containerd.New(c8dInfo.Address, containerd.WithDefaultNamespace(c8dInfo.Namespaces.Containers))
+	assert.NilError(t, err)
+	defer c8dClient.Close()
+
+	// Start listening for exec_die events before the container (and its
+	// health-checks) start.
+	eventsCtx, cancelEvents := context.WithCancel(ctx)
+	defer cancelEvents()
+	result := apiClient.Events(eventsCtx, client.EventsListOptions{
+		Filters: make(client.Filters).Add("type", string(events.ContainerEventType)).Add("event", string(events.ActionExecDie)),
+	})
+
+	cID := container.Run(ctx, t, apiClient, container.WithCmd("sleep", "600"), func(c *container.TestContainerConfig) {
+		c.Config.Healthcheck = &containertypes.HealthConfig{
+			Test:     []string{"CMD", "sleep", "60"},
+			Interval: 100 * time.Millisecond,
+			Timeout:  100 * time.Millisecond,
+			Retries:  1000,
+		}
+	})
+
+	// Collect the IDs of a few health-check execs that timed out and were killed.
+	const numExecs = 3
+	var execIDs []string
+	for len(execIDs) < numExecs {
+		select {
+		case m := <-result.Messages:
+			if m.Actor.ID == cID {
+				execIDs = append(execIDs, m.Actor.Attributes["execID"])
+			}
+		case err := <-result.Err:
+			t.Fatalf("error reading events: %v", err)
+		case <-time.After(30 * time.Second):
+			t.Fatalf("timed out waiting for health-check exec_die events; got %d of %d", len(execIDs), numExecs)
+		}
+	}
+
+	ctr, err := c8dClient.LoadContainer(ctx, cID)
+	assert.NilError(t, err)
+	c8dTask, err := ctr.Task(ctx, nil)
+	assert.NilError(t, err)
+
+	// The daemon deletes exited execs from containerd asynchronously after
+	// processing the exit event, so poll until they are gone.
+	for _, execID := range execIDs {
+		poll.WaitOn(t, func(poll.LogT) poll.Result {
+			_, err := c8dTask.LoadProcess(ctx, execID, nil)
+			switch {
+			case cerrdefs.IsNotFound(err):
+				return poll.Success()
+			case err != nil:
+				return poll.Error(err)
+			default:
+				return poll.Continue("exec %s of container %s was not deleted from containerd", execID, cID)
+			}
+		}, poll.WithTimeout(10*time.Second), poll.WithDelay(100*time.Millisecond))
 	}
 }
