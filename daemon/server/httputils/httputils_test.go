@@ -128,3 +128,29 @@ func TestReadJSON(t *testing.T) {
 		}
 	})
 }
+
+type closeWriteAndCloseStream struct {
+	closeWriteCalls int
+	closeCalls      int
+}
+
+func (s *closeWriteAndCloseStream) CloseWrite() error {
+	s.closeWriteCalls++
+	return nil
+}
+
+func (s *closeWriteAndCloseStream) Close() error {
+	s.closeCalls++
+	return nil
+}
+
+func TestCloseStreams(t *testing.T) {
+	stream := &closeWriteAndCloseStream{}
+	CloseStreams(stream)
+	if stream.closeWriteCalls != 1 {
+		t.Errorf("expected CloseWrite to be called once, got %d", stream.closeWriteCalls)
+	}
+	if stream.closeCalls != 1 {
+		t.Errorf("expected Close to be called once, got %d", stream.closeCalls)
+	}
+}

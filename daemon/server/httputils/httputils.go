@@ -38,7 +38,8 @@ func CloseStreams(streams ...any) {
 			CloseWrite() error
 		}); ok {
 			_ = tcpc.CloseWrite()
-		} else if closer, ok := stream.(io.Closer); ok {
+		}
+		if closer, ok := stream.(io.Closer); ok {
 			_ = closer.Close()
 		}
 	}
