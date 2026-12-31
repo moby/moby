@@ -12,6 +12,7 @@ import (
 	"github.com/moby/go-archive/compression"
 	containertypes "github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/events"
+	mounttypes "github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/v2/daemon/container"
 	volumemounts "github.com/moby/moby/v2/daemon/volume/mounts"
 	"github.com/moby/moby/v2/errdefs"
@@ -167,20 +168,47 @@ func (daemon *Daemon) containerExtractToDir(container *container.Container, path
 }
 
 // checkWritablePath checks if the path is in a writable location inside the
-// container. If the path is within a location mounted from a volume, it checks
-// if the volume is mounted read-only. If it is not in a volume, it checks whether
-// the container's rootfs is mounted read-only.
+// container. If the path is within a mount, the deepest matching mount is
+// checked: tmpfs mounts cannot be copied into, and read-only volumes return an
+// error. If the path is not in a mount, it checks whether the container's
+// rootfs is mounted read-only.
 func checkWritablePath(ctr *container.Container, absPath string) error {
 	parser := volumemounts.NewParser()
-	for _, mnt := range ctr.MountPoints {
-		if isVolumePath := parser.HasResource(mnt, absPath); isVolumePath {
-			if mnt.RW {
-				return nil
-			}
-			return errdefs.InvalidParameter(errors.New("mounted volume is marked read-only"))
+	var (
+		matched     *volumemounts.MountPoint
+		matchedDest string
+	)
+	consider := func(mnt *volumemounts.MountPoint) {
+		dest := filepath.Clean(mnt.Destination)
+		if !parser.HasResource(mnt, absPath) {
+			return
+		}
+		if matched == nil || len(dest) > len(matchedDest) || (len(dest) == len(matchedDest) && mnt.Type == mounttypes.TypeTmpfs) {
+			matched = mnt
+			matchedDest = dest
 		}
 	}
-	if ctr.HostConfig.ReadonlyRootfs {
+	for _, mnt := range ctr.MountPoints {
+		consider(mnt)
+	}
+	if ctr.HostConfig != nil {
+		for dest := range ctr.HostConfig.Tmpfs {
+			consider(&volumemounts.MountPoint{
+				Type:        mounttypes.TypeTmpfs,
+				Destination: dest,
+			})
+		}
+	}
+	if matched != nil {
+		if matched.Type == mounttypes.TypeTmpfs {
+			return errdefs.InvalidParameter(errors.New("cannot copy to a tmpfs mount"))
+		}
+		if matched.RW {
+			return nil
+		}
+		return errdefs.InvalidParameter(errors.New("mounted volume is marked read-only"))
+	}
+	if ctr.HostConfig != nil && ctr.HostConfig.ReadonlyRootfs {
 		return errdefs.InvalidParameter(errors.New("container rootfs is marked read-only"))
 	}
 	return nil
