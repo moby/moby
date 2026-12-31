@@ -82,6 +82,48 @@ func TestExecWithCloseStdin(t *testing.T) {
 	}
 }
 
+// TestExecStartDetach verifies starting an exec instance in detached mode.
+func TestExecStartDetach(t *testing.T) {
+	skip.If(t, testEnv.DaemonInfo.OSType != "linux", "uses the Linux 'true' command")
+	ctx := setupTest(t)
+	apiClient := testEnv.APIClient()
+
+	cID := container.Run(ctx, t, apiClient, container.WithTty(true))
+
+	// Regression test for moby#20638: starting a detached exec that has
+	// stderr attached must not crash the daemon.
+	//
+	// The only goal is to verify the daemon survives; the exec's own outcome
+	// is not checked, as detached execs don't return any output.
+	t.Run("daemon stays alive", func(t *testing.T) {
+		res, err := apiClient.ExecCreate(ctx, cID, client.ExecCreateOptions{
+			Cmd:          []string{"true"},
+			AttachStderr: true,
+		})
+		assert.NilError(t, err)
+
+		_, err = apiClient.ExecStart(ctx, res.ID, client.ExecStartOptions{Detach: true})
+		assert.NilError(t, err)
+
+		_, err = apiClient.Ping(ctx, client.PingOptions{})
+		assert.NilError(t, err, "daemon should still be alive")
+	})
+
+	// The typed client doesn't expose response headers, so use a raw request.
+	t.Run("response has Server header", func(t *testing.T) {
+		res, err := apiClient.ExecCreate(ctx, cID, client.ExecCreateOptions{
+			Cmd: []string{"true"},
+		})
+		assert.NilError(t, err)
+
+		resp, body, err := req.Post(ctx, "/exec/"+res.ID+"/start", req.JSONBody(map[string]any{"Detach": true}))
+		assert.NilError(t, err)
+		defer body.Close()
+		assert.Check(t, is.Equal(resp.StatusCode, http.StatusOK))
+		assert.Check(t, resp.Header.Get("Server") != "")
+	})
+}
+
 func TestExec(t *testing.T) {
 	ctx := setupTest(t)
 	apiClient := testEnv.APIClient()

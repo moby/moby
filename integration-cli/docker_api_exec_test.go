@@ -97,16 +97,6 @@ func (s *DockerAPISuite) TestExecAPIStart(c *testing.T) {
 	startExec(c, id, http.StatusOK)
 }
 
-func (s *DockerAPISuite) TestExecAPIStartEnsureHeaders(c *testing.T) {
-	testRequires(c, DaemonIsLinux)
-	cli.DockerCmd(c, "run", "-d", "--name", "test", "busybox", "top")
-
-	id := createExec(c, "test")
-	resp, _, err := request.Post(testutil.GetContext(c), fmt.Sprintf("/exec/%s/start", id), request.RawString(`{"Detach": true}`), request.JSON)
-	assert.NilError(c, err)
-	assert.Assert(c, resp.Header.Get("Server") != "")
-}
-
 // #19362
 func (s *DockerAPISuite) TestExecAPIStartMultipleTimesError(c *testing.T) {
 	runSleepingContainer(c, "-d", "--name", "test")
@@ -115,37 +105,6 @@ func (s *DockerAPISuite) TestExecAPIStartMultipleTimesError(c *testing.T) {
 	waitForExec(testutil.GetContext(c), c, execID)
 
 	startExec(c, execID, http.StatusConflict)
-}
-
-// #20638
-func (s *DockerAPISuite) TestExecAPIStartWithDetach(c *testing.T) {
-	name := "foo"
-	runSleepingContainer(c, "-d", "-t", "--name", name)
-
-	ctx := testutil.GetContext(c)
-
-	apiClient, err := client.New(client.FromEnv)
-	assert.NilError(c, err)
-	defer apiClient.Close()
-
-	res, err := apiClient.ExecCreate(ctx, name, client.ExecCreateOptions{
-		Cmd:          []string{"true"},
-		AttachStderr: true,
-	})
-	assert.NilError(c, err)
-
-	_, body, err := request.Post(ctx, fmt.Sprintf("/exec/%s/start", res.ID), request.RawString(`{"Detach": true}`), request.JSON)
-	assert.NilError(c, err)
-
-	b, err := request.ReadBody(body)
-	comment := fmt.Sprintf("response body: %s", b)
-	assert.NilError(c, err, comment)
-
-	resp, _, err := request.Get(ctx, "/_ping")
-	assert.NilError(c, err)
-	if resp.StatusCode != http.StatusOK {
-		c.Fatal("daemon is down, it should alive")
-	}
 }
 
 // #30311
