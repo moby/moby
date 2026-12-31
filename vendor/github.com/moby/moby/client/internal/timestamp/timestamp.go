@@ -76,7 +76,7 @@ func GetTimestamp(value string, reference time.Time) (string, error) {
 	var err error
 
 	if parseInLocation {
-		t, err = time.ParseInLocation(format, value, time.FixedZone(reference.Zone()))
+		t, err = time.ParseInLocation(format, value, reference.Location())
 	} else {
 		t, err = time.Parse(format, value)
 	}

@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"gotest.tools/v3/assert"
 )
 
 func TestGetTimestamp(t *testing.T) {
@@ -92,4 +94,15 @@ func TestParseTimestamps(t *testing.T) {
 			t.Fail()
 		}
 	}
+}
+
+func TestGetTimestampLocalDate(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	assert.NilError(t, err)
+	// The reference is in daylight saving time, but the input is not.
+	ref := time.Date(2025, 7, 1, 12, 0, 0, 0, loc)
+	got, err := GetTimestamp("2025-01-01", ref)
+	assert.NilError(t, err)
+	want := time.Date(2025, 1, 1, 5, 0, 0, 0, time.UTC)
+	assert.Equal(t, got, strconv.FormatInt(want.Unix(), 10)+".000000000")
 }
