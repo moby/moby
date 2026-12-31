@@ -141,3 +141,13 @@ func TestParseUnixTimestamp(t *testing.T) {
 		})
 	}
 }
+
+func TestParseLocalDate(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	assert.NilError(t, err)
+	// The reference is in daylight saving time, but the input is not.
+	ref := time.Date(2025, 7, 1, 12, 0, 0, 0, loc)
+	got, err := timestamp.Parse("2025-01-01", ref)
+	assert.NilError(t, err)
+	assert.Equal(t, got, time.Date(2025, 1, 1, 5, 0, 0, 0, time.UTC))
+}
