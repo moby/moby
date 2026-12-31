@@ -872,6 +872,17 @@ func parseExecOptions(execOptions []string) (map[string]string, error) {
 // MaskCredentials masks credentials that are in an URL.
 func MaskCredentials(rawURL string) string {
 	parsedURL, err := url.Parse(rawURL)
+	if err != nil || parsedURL.Scheme == "" || parsedURL.Host == "" {
+		// A proxy address may omit the scheme, and [net/http.ProxyFromEnvironment]
+		// then parses it with an "http://" prefix and uses the credentials it
+		// carries. url.Parse splits such a value on ":", taking the username
+		// for the scheme and leaving User unset, so look for the credentials
+		// the same way net/http does before giving up.
+		if prefixed, prefixErr := url.Parse("http://" + rawURL); prefixErr == nil && prefixed.User != nil {
+			prefixed.User = url.UserPassword("xxxxx", "xxxxx")
+			return strings.TrimPrefix(prefixed.String(), "http://")
+		}
+	}
 	if err != nil || parsedURL.User == nil {
 		return rawURL
 	}
