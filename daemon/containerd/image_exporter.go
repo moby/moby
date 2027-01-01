@@ -188,11 +188,13 @@ func (i *ImageService) ExportImage(ctx context.Context, names []string, platform
 		if resolveErr != nil {
 			return resolveErr
 		}
-		if refErr != nil {
-			return refErr
+		if refErr != nil && !specificDigestResolved {
+			return errdefs.InvalidParameter(refErr)
 		}
 
 		// If user exports a specific digest, it shouldn't have a tag.
+		// ParseNormalizedNamed rejects 64-character hex IDs as repository
+		// names, but resolveImage already resolved them as a digest.
 		if specificDigestResolved {
 			ref = nil
 		}

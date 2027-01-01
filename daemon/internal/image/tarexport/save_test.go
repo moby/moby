@@ -1,13 +1,17 @@
 package tarexport
 
 import (
+	"path/filepath"
 	"testing"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/docker/distribution"
 	"github.com/moby/moby/v2/daemon/internal/image"
 	"github.com/moby/moby/v2/daemon/internal/layer"
+	refstore "github.com/moby/moby/v2/daemon/internal/refstore"
 	"github.com/opencontainers/go-digest"
 	"gotest.tools/v3/assert"
+	is "gotest.tools/v3/assert/cmp"
 )
 
 type fakeLayer struct {
@@ -33,6 +37,25 @@ func (s *countingStore) Get(layer.ChainID) (layer.Layer, error) {
 func (s *countingStore) Release(layer.Layer) ([]layer.Metadata, error) {
 	s.releases++
 	return nil, nil
+}
+
+func TestParseNamesErrors(t *testing.T) {
+	rs, err := refstore.NewReferenceStore(filepath.Join(t.TempDir(), "repositories.json"))
+	assert.NilError(t, err)
+	fs, err := image.NewFSStoreBackend(filepath.Join(t.TempDir(), "images"))
+	assert.NilError(t, err)
+	imgStore, err := image.NewImageStore(fs, nil)
+	assert.NilError(t, err)
+	l := &tarexporter{is: imgStore, rs: rs}
+
+	_, err = l.parseNames(t.Context(), []string{"A"})
+	assert.Check(t, is.ErrorType(err, cerrdefs.IsInvalidArgument))
+
+	_, err = l.parseNames(t.Context(), []string{"no-such-image:latest"})
+	assert.Check(t, is.ErrorType(err, cerrdefs.IsNotFound))
+
+	_, err = l.parseNames(t.Context(), []string{"no-such-image"})
+	assert.Check(t, is.ErrorType(err, cerrdefs.IsNotFound))
 }
 
 // An image may list the same diff ID more than once. The second time, the

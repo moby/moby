@@ -13,6 +13,7 @@ import (
 	"time"
 
 	c8dimages "github.com/containerd/containerd/v2/core/images"
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/cpuguy83/tar2go"
 	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/moby/go-archive/compression"
@@ -52,6 +53,17 @@ func tarIndexFS(t *testing.T, rdr io.Reader) fs.FS {
 	assert.NilError(t, err)
 
 	return tar2go.NewIndex(f).FS()
+}
+
+func TestSaveInvalidReference(t *testing.T) {
+	ctx := setupTest(t)
+	apiClient := testEnv.APIClient()
+
+	_, err := apiClient.ImageSave(ctx, []string{"A"})
+	assert.Check(t, is.ErrorType(err, cerrdefs.IsInvalidArgument))
+
+	_, err = apiClient.ImageSave(ctx, []string{"no-such-image:latest"})
+	assert.Check(t, is.ErrorType(err, cerrdefs.IsNotFound))
 }
 
 func TestSaveCheckTimes(t *testing.T) {
