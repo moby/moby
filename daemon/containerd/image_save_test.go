@@ -14,6 +14,31 @@ import (
 	is "gotest.tools/v3/assert/cmp"
 )
 
+func TestImageSaveInvalidReference(t *testing.T) {
+	ctx := namespaces.WithNamespace(t.Context(), "testing-"+t.Name())
+	imgSvc := fakeImageService(t, ctx, &blobsDirContentStore{blobs: filepath.Join(t.TempDir(), "blobs/sha256")})
+
+	err := imgSvc.ExportImage(ctx, []string{"A"}, nil, io.Discard)
+	assert.Check(t, is.ErrorType(err, cerrdefs.IsInvalidArgument))
+
+	err = imgSvc.ExportImage(ctx, []string{"no-such-image:latest"}, nil, io.Discard)
+	assert.Check(t, is.ErrorType(err, cerrdefs.IsNotFound))
+}
+
+func TestImageSaveByFullID(t *testing.T) {
+	ctx := namespaces.WithNamespace(t.Context(), "testing-"+t.Name())
+	contentDir := t.TempDir()
+	imgSvc := fakeImageService(t, ctx, &blobsDirContentStore{blobs: filepath.Join(contentDir, "blobs/sha256")})
+
+	idx, err := specialimage.MultiLayer(contentDir)
+	assert.NilError(t, err)
+	img, err := imgSvc.images.Create(ctx, imagesFromIndex(idx)[0])
+	assert.NilError(t, err)
+
+	err = imgSvc.ExportImage(ctx, []string{img.Target.Digest.Encoded()}, nil, io.Discard)
+	assert.NilError(t, err)
+}
+
 func TestImageMultiplatformSaveShallowWithNative(t *testing.T) {
 	ctx := namespaces.WithNamespace(t.Context(), "testing-"+t.Name())
 
