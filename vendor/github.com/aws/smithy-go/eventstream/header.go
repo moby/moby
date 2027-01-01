@@ -85,6 +85,117 @@ func decodeHeaders(r io.Reader) (Headers, error) {
 	return hs, nil
 }
 
+// parseHeaders decodes a whole header block. It reports false if the block is
+// not well formed, leaving decodeHeaders to produce the result.
+func parseHeaders(b []byte) (Headers, bool) {
+	// enough for the headers of a typical event without growing
+	hs := make(Headers, 0, 4)
+
+	for len(b) > 0 {
+		nameLen := int(b[0])
+		if len(b) < 1+nameLen+1 {
+			return nil, false
+		}
+		name := internHeaderName(b[1 : 1+nameLen])
+		typ := valueType(b[1+nameLen])
+		b = b[1+nameLen+1:]
+
+		var size int
+		switch typ {
+		case trueValueType, falseValueType:
+		case int8ValueType:
+			size = 1
+		case int16ValueType:
+			size = 2
+		case int32ValueType:
+			size = 4
+		case int64ValueType, timestampValueType:
+			size = 8
+		case uuidValueType:
+			size = 16
+		case bytesValueType, stringValueType:
+			if len(b) < 2 {
+				return nil, false
+			}
+			size = int(binary.BigEndian.Uint16(b))
+			b = b[2:]
+		default:
+			return nil, false
+		}
+		if len(b) < size {
+			return nil, false
+		}
+		data := b[:size]
+		b = b[size:]
+
+		var v Value
+		switch typ {
+		case trueValueType:
+			v = BoolValue(true)
+		case falseValueType:
+			v = BoolValue(false)
+		case int8ValueType:
+			v = Int8Value(data[0])
+		case int16ValueType:
+			v = Int16Value(binary.BigEndian.Uint16(data))
+		case int32ValueType:
+			v = Int32Value(binary.BigEndian.Uint32(data))
+		case int64ValueType:
+			v = Int64Value(binary.BigEndian.Uint64(data))
+		case timestampValueType:
+			v = TimestampValue(timeFromEpochMilli(int64(binary.BigEndian.Uint64(data))))
+		case uuidValueType:
+			v = UUIDValue(data)
+		case bytesValueType:
+			v = BytesValue(append(make([]byte, 0, len(data)), data...))
+		case stringValueType:
+			v = internStringValue(data)
+		}
+
+		hs.Set(name, v)
+	}
+
+	return hs, true
+}
+
+// internHeaderName returns the header name, without allocating for the names
+// that event stream messages commonly carry.
+func internHeaderName(b []byte) string {
+	switch string(b) {
+	case EventTypeHeader:
+		return EventTypeHeader
+	case MessageTypeHeader:
+		return MessageTypeHeader
+	case ContentTypeHeader:
+		return ContentTypeHeader
+	case ExceptionTypeHeader:
+		return ExceptionTypeHeader
+	}
+	return string(b)
+}
+
+// Values that most messages carry, converted to Value once.
+var (
+	eventMessageValue Value = StringValue(EventMessageType)
+	jsonContentValue  Value = StringValue("application/json")
+	cborContentValue  Value = StringValue("application/cbor")
+	octetContentValue Value = StringValue("application/octet-stream")
+)
+
+func internStringValue(b []byte) Value {
+	switch string(b) {
+	case EventMessageType:
+		return eventMessageValue
+	case "application/json":
+		return jsonContentValue
+	case "application/cbor":
+		return cborContentValue
+	case "application/octet-stream":
+		return octetContentValue
+	}
+	return StringValue(b)
+}
+
 func decodeHeaderName(r io.Reader) (string, error) {
 	var n headerName
 

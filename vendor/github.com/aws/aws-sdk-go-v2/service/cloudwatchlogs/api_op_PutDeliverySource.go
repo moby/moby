@@ -98,12 +98,16 @@ type PutDeliverySourceInput struct {
 	//   - For Amazon Bedrock Knowledge Bases, the valid values are APPLICATION_LOGS
 	//   and TRACES .
 	//
+	//   - For Claude Managed Agents for Amazon Bedrock, the valid value is TRACES .
+	//
 	//   - For CloudFront, the valid value is ACCESS_LOGS .
 	//
 	//   - For query execution logs from CloudWatch Logs Insights, the valid value is
 	//   INSIGHTS_QUERY_LOGS .
 	//
 	//   - For Amazon CodeWhisperer, the valid value is EVENT_LOGS .
+	//
+	//   - For Config, the valid value is AWS_CONFIG_CONFIGURATION_ITEM_LOGS .
 	//
 	//   - For DevOps Agent, the valid value is APPLICATION_LOGS .
 	//
@@ -134,6 +138,8 @@ type PutDeliverySourceInput struct {
 	//   - For Amazon EventBridge Event Bus (Custom), the valid values are INFO_LOGS
 	//   and ERROR_LOGS .
 	//
+	//   - For Amazon GameLift Servers, the valid value is QUEUE_PLACEMENT_LOGS .
+	//
 	//   - For IAM Identity Center, the valid value is ERROR_LOGS .
 	//
 	//   - For Network Firewall Proxy, the valid values are ALERT_LOGS , ALLOW_LOGS ,
@@ -149,7 +155,7 @@ type PutDeliverySourceInput struct {
 	//   - For Amazon Q in Connect AI agents, the valid value is EVENT_LOGS .
 	//
 	//   - For Quick, the valid values are AGENT_HOURS_LOGS , AGENT_METADATA_LOGS ,
-	//   CHAT_LOGS , DLP_LOGS , FEEDBACK_LOGS , INDEX_USAGE_LOGS , and
+	//   APPS_LOGS , CHAT_LOGS , DLP_LOGS , FEEDBACK_LOGS , INDEX_USAGE_LOGS , and
 	//   KB_FILE_SYNC_LOGS .
 	//
 	//   - For Route 53 Global Resolver, the valid value is GLOBAL_RESOLVER_LOGS .
@@ -174,6 +180,8 @@ type PutDeliverySourceInput struct {
 	//   - For Amazon WorkMail, the valid values are ACCESS_CONTROL_LOGS ,
 	//   AUTHENTICATION_LOGS , WORKMAIL_AVAILABILITY_PROVIDER_LOGS ,
 	//   WORKMAIL_MAILBOX_ACCESS_LOGS , and WORKMAIL_PERSONAL_ACCESS_TOKEN_LOGS .
+	//
+	//   - For Amazon WorkSpaces, the valid value is AGENTIC_WS_USAGE_LOGS .
 	//
 	// This member is required.
 	LogType *string

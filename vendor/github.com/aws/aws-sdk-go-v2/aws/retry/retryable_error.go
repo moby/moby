@@ -208,6 +208,24 @@ func isUnmodeledTooManyRequests(err error) bool {
 	return !isModeledAPIError(err)
 }
 
+// retryableInvalidCredentials retries an error saying the signing credentials
+// expired. An operation can model the same code for an unrelated failure, such
+// as an expired token in the request input, so modeled errors are skipped.
+type retryableInvalidCredentials struct{}
+
+func (retryableInvalidCredentials) IsErrorRetryable(err error) aws.Ternary {
+	var apiErr smithy.APIError
+	if !errors.As(err, &apiErr) || isModeledAPIError(err) {
+		return aws.UnknownTernary
+	}
+
+	switch apiErr.ErrorCode() {
+	case "ExpiredToken", "ExpiredTokenException":
+		return aws.TrueTernary
+	}
+	return aws.UnknownTernary
+}
+
 // RetryableErrorCode determines if an attempt should be retried based on the
 // API error code.
 type RetryableErrorCode struct {

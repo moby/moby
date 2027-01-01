@@ -105,7 +105,7 @@ func (v *AccountPolicy) Deserialize(d smithy.ShapeDeserializer) error {
 
 // This object defines one key that will be added with the [addKeys] processor.
 //
-// [addKeys]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-addKey
+// [addKeys]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-JSONMutate.html#CloudWatch-Logs-Transformation-addKeys
 type AddKeyEntry struct {
 
 	// The key of the new entry to be added to the log event
@@ -163,7 +163,7 @@ func (v *AddKeyEntry) Deserialize(d smithy.ShapeDeserializer) error {
 // For more information about this processor including examples, see [addKeys] in the
 // CloudWatch Logs User Guide.
 //
-// [addKeys]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-addKeys
+// [addKeys]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-JSONMutate.html#CloudWatch-Logs-Transformation-addKeys
 type AddKeys struct {
 
 	// An array of objects, where each object contains the information about one key
@@ -607,6 +607,86 @@ func (v *AnomalyDetector) Deserialize(d smithy.ShapeDeserializer) error {
 	})
 }
 
+// Sends the secret value in the header named by headerName , for example
+// x-api-key: secret-value .
+type ApiKeyAuthentication struct {
+
+	// The name of the HTTP header that carries the API key. The name can't start with
+	// x-amz- or proxy- .
+	//
+	// This member is required.
+	HeaderName *string
+
+	// The ARN of the Secrets Manager secret whose value is the API key, exactly as
+	// the endpoint expects it.
+	//
+	// This member is required.
+	SecretArn *string
+
+	noSmithyDocumentSerde
+}
+
+func (v *ApiKeyAuthentication) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.ApiKeyAuthentication)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *ApiKeyAuthentication) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.HeaderName != nil {
+		s.WriteString(schemas.ApiKeyAuthentication_headerName, *v.HeaderName)
+	}
+	if v.SecretArn != nil {
+		s.WriteString(schemas.ApiKeyAuthentication_secretArn, *v.SecretArn)
+	}
+}
+func (v *ApiKeyAuthentication) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.ApiKeyAuthentication, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.ApiKeyAuthentication_headerName:
+			v.HeaderName = new(string)
+			return d.ReadString(schemas.ApiKeyAuthentication_headerName, v.HeaderName)
+		case schemas.ApiKeyAuthentication_secretArn:
+			v.SecretArn = new(string)
+			return d.ReadString(schemas.ApiKeyAuthentication_secretArn, v.SecretArn)
+		}
+		return nil
+	})
+}
+
+// Sends Authorization: Bearer secret-value .
+type BearerTokenAuthentication struct {
+
+	// The ARN of the Secrets Manager secret whose value is the bearer token.
+	//
+	// This member is required.
+	SecretArn *string
+
+	noSmithyDocumentSerde
+}
+
+func (v *BearerTokenAuthentication) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.BearerTokenAuthentication)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *BearerTokenAuthentication) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.SecretArn != nil {
+		s.WriteString(schemas.BearerTokenAuthentication_secretArn, *v.SecretArn)
+	}
+}
+func (v *BearerTokenAuthentication) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.BearerTokenAuthentication, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.BearerTokenAuthentication_secretArn:
+			v.SecretArn = new(string)
+			return d.ReadString(schemas.BearerTokenAuthentication_secretArn, v.SecretArn)
+		}
+		return nil
+	})
+}
+
 // A structure containing information about the deafult settings and available
 // settings that you can use to configure a [delivery]or a [delivery destination].
 //
@@ -837,7 +917,7 @@ func (v *ConfigurationTemplateDeliveryConfigValues) Deserialize(d smithy.ShapeDe
 // For more information about this processor including examples, see [copyValue] in the
 // CloudWatch Logs User Guide.
 //
-// [copyValue]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-copyValue
+// [copyValue]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-JSONMutate.html#CloudWatch-Logs-Transformation-copyValue
 type CopyValue struct {
 
 	// An array of CopyValueEntry objects, where each object contains the information
@@ -872,7 +952,7 @@ func (v *CopyValue) Deserialize(d smithy.ShapeDeserializer) error {
 
 // This object defines one value to be copied with the [copyValue] processor.
 //
-// [copyValue]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-copoyValue
+// [copyValue]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-JSONMutate.html#CloudWatch-Logs-Transformation-copyValue
 type CopyValueEntry struct {
 
 	// The key to copy.
@@ -931,7 +1011,7 @@ func (v *CopyValueEntry) Deserialize(d smithy.ShapeDeserializer) error {
 // For more information about this processor including examples, see [csv] in the
 // CloudWatch Logs User Guide.
 //
-// [csv]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-csv
+// [csv]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-Configurable.html#CloudWatch-Logs-Transformation-csv
 type CSV struct {
 
 	// An array of names to use for the columns in the transformed log event.
@@ -1095,7 +1175,7 @@ func (v *DataSourceFilter) Deserialize(d smithy.ShapeDeserializer) error {
 // For more information about this processor including examples, see [datetimeConverter] in the
 // CloudWatch Logs User Guide.
 //
-// [datetimeConverter]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-datetimeConverter
+// [datetimeConverter]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-Datatype.html#CloudWatch-Logs-Transformation-datetimeConverter
 type DateTimeConverter struct {
 
 	// A list of patterns to match against the source field.
@@ -1196,7 +1276,7 @@ func (v *DateTimeConverter) Deserialize(d smithy.ShapeDeserializer) error {
 // For more information about this processor including examples, see [deleteKeys] in the
 // CloudWatch Logs User Guide.
 //
-// [deleteKeys]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-deleteKeys
+// [deleteKeys]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-JSONMutate.html#CloudWatch-Logs-Transformation-deleteKeys
 type DeleteKeys struct {
 
 	// The list of keys to delete.
@@ -2470,7 +2550,7 @@ type Grok struct {
 	// The grok pattern to match against the log event. For a list of supported grok
 	// patterns, see [Supported grok patterns].
 	//
-	// [Supported grok patterns]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-Configurable.html#CloudWatch-Logs-Transformation-Grok
+	// [Supported grok patterns]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-Configurable.html#Grok-Patterns
 	//
 	// This member is required.
 	Match *string
@@ -2549,6 +2629,128 @@ func (v *GroupingIdentifier) Deserialize(d smithy.ShapeDeserializer) error {
 		case schemas.GroupingIdentifier_value:
 			v.Value = new(string)
 			return d.ReadString(schemas.GroupingIdentifier_value, v.Value)
+		}
+		return nil
+	})
+}
+
+// The credential that CloudWatch Logs sends to an OTLP endpoint. Specify exactly
+// one of apiKey , bearerToken , and httpBasic .
+//
+// Each method references a secret in Secrets Manager in the same account and
+// Region as the subscription filter. The entire secret string is sent as the
+// credential, so store it as plain text, not as a JSON key-value pair.
+//
+// You must have secretsmanager:GetSecretValue permission on the secret and
+// kms:Decrypt permission on its key. The secret's resource policy must allow the
+// logs.amazonaws.com service principal to call secretsmanager:GetSecretValue . The
+// key policy of the customer managed KMS key that encrypts the secret must allow
+// the same principal to call kms:Decrypt . You can't use the Amazon Web Services
+// managed key aws/secretsmanager . When you update the secret value, CloudWatch
+// Logs uses the new value without any change to the subscription filter.
+//
+// The following types satisfy this interface:
+//
+//	HttpAuthenticationMemberApiKey
+//	HttpAuthenticationMemberBearerToken
+//	HttpAuthenticationMemberHttpBasic
+type HttpAuthentication interface {
+	isHttpAuthentication()
+}
+
+// Sends the secret value in a header that you name.
+type HttpAuthenticationMemberApiKey struct {
+	Value ApiKeyAuthentication
+
+	noSmithyDocumentSerde
+}
+
+func (*HttpAuthenticationMemberApiKey) isHttpAuthentication() {}
+func (v *HttpAuthenticationMemberApiKey) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.HttpAuthentication_apiKey)
+	v.Value.SerializeMembers(s)
+	s.CloseStruct()
+}
+func (v *HttpAuthenticationMemberApiKey) Deserialize(d smithy.ShapeDeserializer) error {
+	return v.Value.Deserialize(d)
+}
+
+// Sends the secret value as a bearer token in the Authorization header.
+type HttpAuthenticationMemberBearerToken struct {
+	Value BearerTokenAuthentication
+
+	noSmithyDocumentSerde
+}
+
+func (*HttpAuthenticationMemberBearerToken) isHttpAuthentication() {}
+func (v *HttpAuthenticationMemberBearerToken) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.HttpAuthentication_bearerToken)
+	v.Value.SerializeMembers(s)
+	s.CloseStruct()
+}
+func (v *HttpAuthenticationMemberBearerToken) Deserialize(d smithy.ShapeDeserializer) error {
+	return v.Value.Deserialize(d)
+}
+
+// Sends HTTP Basic authentication, with a user name that you specify and the
+// secret value as the password.
+type HttpAuthenticationMemberHttpBasic struct {
+	Value HttpBasicAuthentication
+
+	noSmithyDocumentSerde
+}
+
+func (*HttpAuthenticationMemberHttpBasic) isHttpAuthentication() {}
+func (v *HttpAuthenticationMemberHttpBasic) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.HttpAuthentication_httpBasic)
+	v.Value.SerializeMembers(s)
+	s.CloseStruct()
+}
+func (v *HttpAuthenticationMemberHttpBasic) Deserialize(d smithy.ShapeDeserializer) error {
+	return v.Value.Deserialize(d)
+}
+
+// Sends Authorization: Basic followed by the Base64 encoding of
+// username:secret-value .
+type HttpBasicAuthentication struct {
+
+	// The ARN of the Secrets Manager secret whose value is the password.
+	//
+	// This member is required.
+	SecretArn *string
+
+	// The user name for HTTP basic authentication. The user name can't contain a
+	// colon ( : ).
+	//
+	// This member is required.
+	Username *string
+
+	noSmithyDocumentSerde
+}
+
+func (v *HttpBasicAuthentication) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.HttpBasicAuthentication)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *HttpBasicAuthentication) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.SecretArn != nil {
+		s.WriteString(schemas.HttpBasicAuthentication_secretArn, *v.SecretArn)
+	}
+	if v.Username != nil {
+		s.WriteString(schemas.HttpBasicAuthentication_username, *v.Username)
+	}
+}
+func (v *HttpBasicAuthentication) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.HttpBasicAuthentication, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.HttpBasicAuthentication_secretArn:
+			v.SecretArn = new(string)
+			return d.ReadString(schemas.HttpBasicAuthentication_secretArn, v.SecretArn)
+		case schemas.HttpBasicAuthentication_username:
+			v.Username = new(string)
+			return d.ReadString(schemas.HttpBasicAuthentication_username, v.Username)
 		}
 		return nil
 	})
@@ -3021,7 +3223,7 @@ func (v *IntegrationSummary) Deserialize(d smithy.ShapeDeserializer) error {
 // For more information about this processor including examples, see [listToMap] in the
 // CloudWatch Logs User Guide.
 //
-// [listToMap]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-Processors.html#CloudWatch-Logs-Transformation-listToMap
+// [listToMap]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-JSONMutate.html#CloudWatch-Logs-Transformation-listToMap
 type ListToMap struct {
 
 	// The key of the field to be extracted as keys in the generated map
@@ -4149,7 +4351,7 @@ func (v *LookupTableConfiguration) Deserialize(d smithy.ShapeDeserializer) error
 // For more information about this processor including examples, see [lowerCaseString] in the
 // CloudWatch Logs User Guide.
 //
-// [lowerCaseString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-lowerCaseString
+// [lowerCaseString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-StringMutate.html#CloudWatch-Logs-Transformation-lowerCaseString
 type LowerCaseString struct {
 
 	// The array caontaining the keys of the fields to convert to lowercase.
@@ -4444,7 +4646,7 @@ func (v *MetricTransformation) Deserialize(d smithy.ShapeDeserializer) error {
 
 // This object defines one key that will be moved with the [moveKey] processor.
 //
-// [moveKey]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-moveKey
+// [moveKey]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-JSONMutate.html#CloudWatch-Logs-Transformation-moveKeys
 type MoveKeyEntry struct {
 
 	// The key to move.
@@ -4503,7 +4705,7 @@ func (v *MoveKeyEntry) Deserialize(d smithy.ShapeDeserializer) error {
 // For more information about this processor including examples, see [moveKeys] in the
 // CloudWatch Logs User Guide.
 //
-// [moveKeys]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-moveKeys
+// [moveKeys]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-JSONMutate.html#CloudWatch-Logs-Transformation-moveKeys
 type MoveKeys struct {
 
 	// An array of objects, where each object contains the information about one key
@@ -5245,6 +5447,108 @@ func (v *OpenSearchWorkspace) Deserialize(d smithy.ShapeDeserializer) error {
 	})
 }
 
+// The configuration for delivering log events to an HTTPS endpoint that accepts
+// OpenTelemetry Protocol (OTLP) data over HTTP. CloudWatch Logs sends
+// gzip-compressed protobuf payloads.
+//
+// Each signal that the subscription filter delivers needs a URL. Spans, which are
+// log events whose @data_format is AWS-OTEL-TRACE-V1 , go to tracesEndpoint , or
+// to endpoint with /v1/traces appended. All other log events go to logsEndpoint ,
+// or to endpoint with /v1/logs appended. Unless fieldSelectionCriteria limits
+// @data_format , the filter delivers both signals, so specify endpoint or both
+// logsEndpoint and tracesEndpoint .
+//
+// Each URL must use HTTPS on port 443 or 4318, and must name a DNS host that
+// resolves only to public IP addresses. A URL can't be an IP address, and can't
+// contain user information, a query string, or a fragment. URLs can't point to
+// CloudWatch Logs or X-Ray endpoints. CloudWatch Logs doesn't follow HTTP
+// redirects.
+type OtlpDestinationConfiguration struct {
+
+	// How CloudWatch Logs authenticates to the endpoint. The credential is stored in
+	// Secrets Manager, and the subscription filter stores only the ARN of the secret.
+	//
+	// This member is required.
+	Authentication HttpAuthentication
+
+	// The base HTTPS URL of the OTLP endpoint. CloudWatch Logs appends /v1/logs for
+	// logs and /v1/traces for traces. If you also specify logsEndpoint or
+	// tracesEndpoint , that URL is used for its signal instead.
+	Endpoint *string
+
+	// Up to 20 additional HTTP headers to send with every request, for example
+	// vendor-specific settings. Header names can't be standard HTTP header names,
+	// can't start with x-amz- or proxy- , and can't be the header that authentication
+	// sets. Don't use headers for credentials. Use authentication instead.
+	Headers map[string]string
+
+	// The full HTTPS URL to send logs to. CloudWatch Logs uses this URL exactly as
+	// given. If you specify both endpoint and logsEndpoint , logs are sent to
+	// logsEndpoint .
+	LogsEndpoint *string
+
+	// The maximum uncompressed size, in bytes, of the body of one request to the
+	// endpoint. Valid values are from 65,536 to 4,194,304. The default is 1,048,576.
+	MaxPayloadSizeInBytes *int32
+
+	// The full HTTPS URL to send traces to. CloudWatch Logs uses this URL exactly as
+	// given. If you specify both endpoint and tracesEndpoint , traces are sent to
+	// tracesEndpoint .
+	TracesEndpoint *string
+
+	noSmithyDocumentSerde
+}
+
+func (v *OtlpDestinationConfiguration) Serialize(s smithy.ShapeSerializer) {
+	s.WriteStruct(schemas.OtlpDestinationConfiguration)
+	v.SerializeMembers(s)
+	s.CloseStruct()
+}
+
+func (v *OtlpDestinationConfiguration) SerializeMembers(s smithy.ShapeSerializer) {
+	if v.Authentication != nil {
+		serializeHttpAuthentication(s, schemas.OtlpDestinationConfiguration_authentication, v.Authentication)
+	}
+	if v.Endpoint != nil {
+		s.WriteString(schemas.OtlpDestinationConfiguration_endpoint, *v.Endpoint)
+	}
+	if v.Headers != nil {
+		serializeHttpHeaders(s, schemas.OtlpDestinationConfiguration_headers, v.Headers)
+	}
+	if v.LogsEndpoint != nil {
+		s.WriteString(schemas.OtlpDestinationConfiguration_logsEndpoint, *v.LogsEndpoint)
+	}
+	if v.MaxPayloadSizeInBytes != nil {
+		s.WriteInt32(schemas.OtlpDestinationConfiguration_maxPayloadSizeInBytes, *v.MaxPayloadSizeInBytes)
+	}
+	if v.TracesEndpoint != nil {
+		s.WriteString(schemas.OtlpDestinationConfiguration_tracesEndpoint, *v.TracesEndpoint)
+	}
+}
+func (v *OtlpDestinationConfiguration) Deserialize(d smithy.ShapeDeserializer) error {
+	return smithy.ReadStruct(d, schemas.OtlpDestinationConfiguration, func(s *smithy.Schema) error {
+		switch s {
+		case schemas.OtlpDestinationConfiguration_authentication:
+			return deserializeHttpAuthentication(d, schemas.OtlpDestinationConfiguration_authentication, &v.Authentication)
+		case schemas.OtlpDestinationConfiguration_endpoint:
+			v.Endpoint = new(string)
+			return d.ReadString(schemas.OtlpDestinationConfiguration_endpoint, v.Endpoint)
+		case schemas.OtlpDestinationConfiguration_headers:
+			return deserializeHttpHeaders(d, schemas.OtlpDestinationConfiguration_headers, &v.Headers)
+		case schemas.OtlpDestinationConfiguration_logsEndpoint:
+			v.LogsEndpoint = new(string)
+			return d.ReadString(schemas.OtlpDestinationConfiguration_logsEndpoint, v.LogsEndpoint)
+		case schemas.OtlpDestinationConfiguration_maxPayloadSizeInBytes:
+			v.MaxPayloadSizeInBytes = new(int32)
+			return d.ReadInt32(schemas.OtlpDestinationConfiguration_maxPayloadSizeInBytes, v.MaxPayloadSizeInBytes)
+		case schemas.OtlpDestinationConfiguration_tracesEndpoint:
+			v.TracesEndpoint = new(string)
+			return d.ReadString(schemas.OtlpDestinationConfiguration_tracesEndpoint, v.TracesEndpoint)
+		}
+		return nil
+	})
+}
+
 // Represents a log event.
 type OutputLogEvent struct {
 
@@ -5305,7 +5609,7 @@ func (v *OutputLogEvent) Deserialize(d smithy.ShapeDeserializer) error {
 //
 // If you use this processor, it must be the first processor in your transformer.
 //
-// [parseCloudfront]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-parseCloudfront
+// [parseCloudfront]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-BuiltIn.html#CloudWatch-Logs-Transformation-parseCloudFront
 // [Configure and use standard logs (access logs)]: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/AccessLogs.html
 type ParseCloudfront struct {
 
@@ -5349,7 +5653,7 @@ func (v *ParseCloudfront) Deserialize(d smithy.ShapeDeserializer) error {
 // For more information about this processor including examples, see [parseJSON] in the
 // CloudWatch Logs User Guide.
 //
-// [parseJSON]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-parseJSON
+// [parseJSON]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-Configurable.html#CloudWatch-Logs-Transformation-parseJSON
 type ParseJSON struct {
 
 	// The location to put the parsed key value pair into. If you omit this parameter,
@@ -5397,7 +5701,7 @@ func (v *ParseJSON) Deserialize(d smithy.ShapeDeserializer) error {
 // For more information about this processor including examples, see [parseKeyValue] in the
 // CloudWatch Logs User Guide.
 //
-// [parseKeyValue]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-parseKeyValue
+// [parseKeyValue]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-Configurable.html#CloudWatch-Logs-Transformation-parseKeyValue
 type ParseKeyValue struct {
 
 	// The destination field to put the extracted key-value pairs into
@@ -5498,7 +5802,7 @@ func (v *ParseKeyValue) Deserialize(d smithy.ShapeDeserializer) error {
 // If you use this processor, it must be the first processor in your transformer.
 //
 // [RDS for PostgreSQL database log filesTCP flag sequence]: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_LogAccess.Concepts.PostgreSQL.html#USER_LogAccess.Concepts.PostgreSQL.Log_Format.log-line-prefix
-// [parsePostGres]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-parsePostGres
+// [parsePostGres]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-BuiltIn.html#CloudWatch-Logs-Transformation-parsePostGres
 type ParsePostgres struct {
 
 	// Omit this parameter and the whole log message will be processed by this
@@ -5537,7 +5841,7 @@ func (v *ParsePostgres) Deserialize(d smithy.ShapeDeserializer) error {
 //
 // If you use this processor, it must be the first processor in your transformer.
 //
-// [parseRoute53]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-parseRoute53
+// [parseRoute53]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-BuiltIn.html#CloudWatch-Logs-Transformation-parseRoute53
 type ParseRoute53 struct {
 
 	// Omit this parameter and the whole log message will be processed by this
@@ -5574,7 +5878,7 @@ func (v *ParseRoute53) Deserialize(d smithy.ShapeDeserializer) error {
 // For more information about this processor including examples, see [parseToOCSF] in the
 // CloudWatch Logs User Guide.
 //
-// [parseToOCSF]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-parseToOCSF
+// [parseToOCSF]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-parseToOCSF.html
 // [Open Cybersecurity Schema Framework (OCSF)]: https://ocsf.io
 type ParseToOCSF struct {
 
@@ -5657,7 +5961,7 @@ func (v *ParseToOCSF) Deserialize(d smithy.ShapeDeserializer) error {
 //
 // If you use this processor, it must be the first processor in your transformer.
 //
-// [parseVPC]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-parseVPC
+// [parseVPC]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-BuiltIn.html#CloudWatch-Logs-Transformation-parseVPC
 type ParseVPC struct {
 
 	// Omit this parameter and the whole log message will be processed by this
@@ -5698,7 +6002,7 @@ func (v *ParseVPC) Deserialize(d smithy.ShapeDeserializer) error {
 // If you use this processor, it must be the first processor in your transformer.
 //
 // [Log examples for web ACL traffic]: https://docs.aws.amazon.com/waf/latest/developerguide/logging-examples.html
-// [parseWAF]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-parsePostGres
+// [parseWAF]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-BuiltIn.html#CloudWatch-Logs-Transformation-parseWAF
 type ParseWAF struct {
 
 	// Omit this parameter and the whole log message will be processed by this
@@ -5850,78 +6154,78 @@ type Processor struct {
 
 	// Use this parameter to include the [addKeys] processor in your transformer.
 	//
-	// [addKeys]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-addKeys
+	// [addKeys]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-JSONMutate.html#CloudWatch-Logs-Transformation-addKeys
 	AddKeys *AddKeys
 
 	// Use this parameter to include the [copyValue] processor in your transformer.
 	//
-	// [copyValue]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-copyValue
+	// [copyValue]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-JSONMutate.html#CloudWatch-Logs-Transformation-copyValue
 	CopyValue *CopyValue
 
 	// Use this parameter to include the [CSV] processor in your transformer.
 	//
-	// [CSV]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-CSV
+	// [CSV]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-Configurable.html#CloudWatch-Logs-Transformation-csv
 	Csv *CSV
 
 	// Use this parameter to include the [datetimeConverter] processor in your transformer.
 	//
-	// [datetimeConverter]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-datetimeConverter
+	// [datetimeConverter]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-Datatype.html#CloudWatch-Logs-Transformation-datetimeConverter
 	DateTimeConverter *DateTimeConverter
 
 	// Use this parameter to include the [deleteKeys] processor in your transformer.
 	//
-	// [deleteKeys]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-deleteKeys
+	// [deleteKeys]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-JSONMutate.html#CloudWatch-Logs-Transformation-deleteKeys
 	DeleteKeys *DeleteKeys
 
 	// Use this parameter to include the [grok] processor in your transformer.
 	//
-	// [grok]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-grok
+	// [grok]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-Configurable.html#CloudWatch-Logs-Transformation-Grok
 	Grok *Grok
 
 	// Use this parameter to include the [listToMap] processor in your transformer.
 	//
-	// [listToMap]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-listToMap
+	// [listToMap]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-JSONMutate.html#CloudWatch-Logs-Transformation-listToMap
 	ListToMap *ListToMap
 
 	// Use this parameter to include the [lowerCaseString] processor in your transformer.
 	//
-	// [lowerCaseString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-lowerCaseString
+	// [lowerCaseString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-StringMutate.html#CloudWatch-Logs-Transformation-lowerCaseString
 	LowerCaseString *LowerCaseString
 
 	// Use this parameter to include the [moveKeys] processor in your transformer.
 	//
-	// [moveKeys]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-moveKeys
+	// [moveKeys]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-JSONMutate.html#CloudWatch-Logs-Transformation-moveKeys
 	MoveKeys *MoveKeys
 
 	// Use this parameter to include the [parseCloudfront] processor in your transformer.
 	//
 	// If you use this processor, it must be the first processor in your transformer.
 	//
-	// [parseCloudfront]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-parseCloudfront
+	// [parseCloudfront]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-BuiltIn.html#CloudWatch-Logs-Transformation-parseCloudFront
 	ParseCloudfront *ParseCloudfront
 
 	// Use this parameter to include the [parseJSON] processor in your transformer.
 	//
-	// [parseJSON]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-parseJSON
+	// [parseJSON]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-Configurable.html#CloudWatch-Logs-Transformation-parseJSON
 	ParseJSON *ParseJSON
 
 	// Use this parameter to include the [parseKeyValue] processor in your transformer.
 	//
-	// [parseKeyValue]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-parseKeyValue
+	// [parseKeyValue]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-Configurable.html#CloudWatch-Logs-Transformation-parseKeyValue
 	ParseKeyValue *ParseKeyValue
 
 	// Use this parameter to include the [parsePostGres] processor in your transformer.
 	//
 	// If you use this processor, it must be the first processor in your transformer.
 	//
-	// [parsePostGres]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-parsePostGres
+	// [parsePostGres]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-BuiltIn.html#CloudWatch-Logs-Transformation-parsePostGres
 	ParsePostgres *ParsePostgres
 
 	// Use this parameter to include the [parseRoute53] processor in your transformer.
 	//
 	// If you use this processor, it must be the first processor in your transformer.
 	//
-	// [parseRoute53]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-parseRoute53
+	// [parseRoute53]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-BuiltIn.html#CloudWatch-Logs-Transformation-parseRoute53
 	ParseRoute53 *ParseRoute53
 
 	// Use this parameter to convert logs into Open Cybersecurity Schema (OCSF) format.
@@ -5931,44 +6235,44 @@ type Processor struct {
 	//
 	// If you use this processor, it must be the first processor in your transformer.
 	//
-	// [parseVPC]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-parseVPC
+	// [parseVPC]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-BuiltIn.html#CloudWatch-Logs-Transformation-parseVPC
 	ParseVPC *ParseVPC
 
 	// Use this parameter to include the [parseWAF] processor in your transformer.
 	//
 	// If you use this processor, it must be the first processor in your transformer.
 	//
-	// [parseWAF]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-parseWAF
+	// [parseWAF]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-BuiltIn.html#CloudWatch-Logs-Transformation-parseWAF
 	ParseWAF *ParseWAF
 
 	// Use this parameter to include the [renameKeys] processor in your transformer.
 	//
-	// [renameKeys]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-renameKeys
+	// [renameKeys]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-JSONMutate.html#CloudWatch-Logs-Transformation-renameKeys
 	RenameKeys *RenameKeys
 
 	// Use this parameter to include the [splitString] processor in your transformer.
 	//
-	// [splitString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-splitString
+	// [splitString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-StringMutate.html#CloudWatch-Logs-Transformation-splitString
 	SplitString *SplitString
 
 	// Use this parameter to include the [substituteString] processor in your transformer.
 	//
-	// [substituteString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-substituteString
+	// [substituteString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-StringMutate.html#CloudWatch-Logs-Transformation-substituteString
 	SubstituteString *SubstituteString
 
 	// Use this parameter to include the [trimString] processor in your transformer.
 	//
-	// [trimString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-trimString
+	// [trimString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-StringMutate.html#CloudWatch-Logs-Transformation-trimString
 	TrimString *TrimString
 
 	// Use this parameter to include the [typeConverter] processor in your transformer.
 	//
-	// [typeConverter]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-typeConverter
+	// [typeConverter]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-Datatype.html#CloudWatch-Logs-Transformation-typeConverter
 	TypeConverter *TypeConverter
 
 	// Use this parameter to include the [upperCaseString] processor in your transformer.
 	//
-	// [upperCaseString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-upperCaseString
+	// [upperCaseString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-StringMutate.html#CloudWatch-Logs-Transformation-upperCaseString
 	UpperCaseString *UpperCaseString
 
 	noSmithyDocumentSerde
@@ -6765,7 +7069,7 @@ func (v *RejectedLogEventsInfo) Deserialize(d smithy.ShapeDeserializer) error {
 
 // This object defines one key that will be renamed with the [renameKey] processor.
 //
-// [renameKey]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-renameKey
+// [renameKey]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-JSONMutate.html#CloudWatch-Logs-Transformation-renameKeys
 type RenameKeyEntry struct {
 
 	// The key to rename
@@ -6823,7 +7127,7 @@ func (v *RenameKeyEntry) Deserialize(d smithy.ShapeDeserializer) error {
 // For more information about this processor including examples, see [renameKeys] in the
 // CloudWatch Logs User Guide.
 //
-// [renameKeys]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-renameKeys
+// [renameKeys]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-JSONMutate.html#CloudWatch-Logs-Transformation-renameKeys
 type RenameKeys struct {
 
 	// An array of RenameKeyEntry objects, where each object contains the information
@@ -7513,7 +7817,7 @@ func (v *SearchedLogStream) Deserialize(d smithy.ShapeDeserializer) error {
 // For more information about this processor including examples, see [splitString] in the
 // CloudWatch Logs User Guide.
 //
-// [splitString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-splitString
+// [splitString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-StringMutate.html#CloudWatch-Logs-Transformation-splitString
 type SplitString struct {
 
 	// An array of SplitStringEntry objects, where each object contains the
@@ -7548,7 +7852,7 @@ func (v *SplitString) Deserialize(d smithy.ShapeDeserializer) error {
 
 // This object defines one log field that will be split with the [splitString] processor.
 //
-// [splitString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-splitString
+// [splitString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-StringMutate.html#CloudWatch-Logs-Transformation-splitString
 type SplitStringEntry struct {
 
 	// The separator characters to split the string entry on.
@@ -7655,7 +7959,9 @@ type SubscriptionFilter struct {
 	// milliseconds after Jan 1, 1970 00:00:00 UTC .
 	CreationTime *int64
 
-	// The Amazon Resource Name (ARN) of the destination.
+	// The Amazon Resource Name (ARN) of the destination. This is absent for
+	// subscription filters that deliver to an OTLP endpoint. For those, see
+	// otlpDestination .
 	DestinationArn *string
 
 	// The method used to distribute log data to the destination, which can be either
@@ -7683,6 +7989,12 @@ type SubscriptionFilter struct {
 
 	// The name of the log group.
 	LogGroupName *string
+
+	// The configuration of the OTLP endpoint that this subscription filter delivers
+	// log events to. This is present only for subscription filters created with
+	// otlpDestination . For these filters, destinationArn , roleArn , and distribution
+	// are absent. Secret values are never returned, only the ARNs of the secrets.
+	OtlpDestination *OtlpDestinationConfiguration
 
 	//
 	RoleArn *string
@@ -7724,6 +8036,11 @@ func (v *SubscriptionFilter) SerializeMembers(s smithy.ShapeSerializer) {
 	if v.LogGroupName != nil {
 		s.WriteString(schemas.SubscriptionFilter_logGroupName, *v.LogGroupName)
 	}
+	if v.OtlpDestination != nil {
+		s.WriteStruct(schemas.SubscriptionFilter_otlpDestination)
+		v.OtlpDestination.SerializeMembers(s)
+		s.CloseStruct()
+	}
 	if v.RoleArn != nil {
 		s.WriteString(schemas.SubscriptionFilter_roleArn, *v.RoleArn)
 	}
@@ -7760,6 +8077,9 @@ func (v *SubscriptionFilter) Deserialize(d smithy.ShapeDeserializer) error {
 		case schemas.SubscriptionFilter_logGroupName:
 			v.LogGroupName = new(string)
 			return d.ReadString(schemas.SubscriptionFilter_logGroupName, v.LogGroupName)
+		case schemas.SubscriptionFilter_otlpDestination:
+			v.OtlpDestination = &OtlpDestinationConfiguration{}
+			return v.OtlpDestination.Deserialize(d)
 		case schemas.SubscriptionFilter_roleArn:
 			v.RoleArn = new(string)
 			return d.ReadString(schemas.SubscriptionFilter_roleArn, v.RoleArn)
@@ -7774,7 +8094,7 @@ func (v *SubscriptionFilter) Deserialize(d smithy.ShapeDeserializer) error {
 // For more information about this processor including examples, see [substituteString] in the
 // CloudWatch Logs User Guide.
 //
-// [substituteString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-substituteString
+// [substituteString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-StringMutate.html#CloudWatch-Logs-Transformation-substituteString
 type SubstituteString struct {
 
 	// An array of objects, where each object contains the information about one key
@@ -7810,7 +8130,7 @@ func (v *SubstituteString) Deserialize(d smithy.ShapeDeserializer) error {
 // This object defines one log field key that will be replaced using the [substituteString]
 // processor.
 //
-// [substituteString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-substituteString
+// [substituteString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-StringMutate.html#CloudWatch-Logs-Transformation-substituteString
 type SubstituteStringEntry struct {
 
 	// The regular expression string to be replaced. Special regex characters such as
@@ -8159,7 +8479,7 @@ func (v *TriggerHistoryRecord) Deserialize(d smithy.ShapeDeserializer) error {
 // For more information about this processor including examples, see [trimString] in the
 // CloudWatch Logs User Guide.
 //
-// [trimString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-trimString
+// [trimString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-StringMutate.html#CloudWatch-Logs-Transformation-trimString
 type TrimString struct {
 
 	// The array containing the keys of the fields to trim.
@@ -8196,10 +8516,10 @@ func (v *TrimString) Deserialize(d smithy.ShapeDeserializer) error {
 // specified fields. Values can be converted into one of the following datatypes:
 // integer , double , string and boolean .
 //
-// For more information about this processor including examples, see [trimString] in the
+// For more information about this processor including examples, see [typeConverter] in the
 // CloudWatch Logs User Guide.
 //
-// [trimString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-trimString
+// [typeConverter]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-Datatype.html#CloudWatch-Logs-Transformation-typeConverter
 type TypeConverter struct {
 
 	// An array of TypeConverterEntry objects, where each object contains the
@@ -8234,7 +8554,7 @@ func (v *TypeConverter) Deserialize(d smithy.ShapeDeserializer) error {
 
 // This object defines one value type that will be converted using the [typeConverter] processor.
 //
-// [typeConverter]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-typeConverter
+// [typeConverter]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-Datatype.html#CloudWatch-Logs-Transformation-typeConverter
 type TypeConverterEntry struct {
 
 	// The key with the value that is to be converted to a different type.
@@ -8288,7 +8608,7 @@ func (v *TypeConverterEntry) Deserialize(d smithy.ShapeDeserializer) error {
 // For more information about this processor including examples, see [upperCaseString] in the
 // CloudWatch Logs User Guide.
 //
-// [upperCaseString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation.html#CloudWatch-Logs-Transformation-upperCaseString
+// [upperCaseString]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch-Logs-Transformation-StringMutate.html#CloudWatch-Logs-Transformation-upperCaseString
 type UpperCaseString struct {
 
 	// The array of containing the keys of the field to convert to uppercase.
@@ -8332,6 +8652,7 @@ type UnknownUnionMember struct {
 }
 
 func (*UnknownUnionMember) isGetLogObjectResponseStream()  {}
+func (*UnknownUnionMember) isHttpAuthentication()          {}
 func (*UnknownUnionMember) isIntegrationDetails()          {}
 func (*UnknownUnionMember) isResourceConfig()              {}
 func (*UnknownUnionMember) isStartLiveTailResponseStream() {}

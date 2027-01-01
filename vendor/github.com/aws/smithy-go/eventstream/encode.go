@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/aws/smithy-go/logging"
-	"hash"
 	"hash/crc32"
 	"io"
 )
@@ -48,10 +47,9 @@ func (e *Encoder) Encode(w io.Writer, msg Message) (err error) {
 	e.headersBuf.Reset()
 	e.messageBuf.Reset()
 
-	var writer io.Writer = e.messageBuf
+	var encodeMsgBuf *bytes.Buffer
 	if e.options.Logger != nil && e.options.LogMessages {
-		encodeMsgBuf := bytes.NewBuffer(nil)
-		writer = io.MultiWriter(writer, encodeMsgBuf)
+		encodeMsgBuf = bytes.NewBuffer(nil)
 		defer func() {
 			logMessageEncode(e.options.Logger, encodeMsgBuf, msg, err)
 		}()
@@ -65,34 +63,29 @@ func (e *Encoder) Encode(w io.Writer, msg Message) (err error) {
 		return err
 	}
 
-	crc := crc32.New(crc32IEEETable)
-	hashWriter := io.MultiWriter(writer, crc)
-
-	headersLen := uint32(e.headersBuf.Len())
-	payloadLen := uint32(len(msg.Payload))
-
-	if err = encodePrelude(hashWriter, crc, headersLen, payloadLen); err != nil {
+	p := messagePrelude{
+		Length:     minMsgLen + uint32(e.headersBuf.Len()) + uint32(len(msg.Payload)),
+		HeadersLen: uint32(e.headersBuf.Len()),
+	}
+	if err = p.ValidateLens(); err != nil {
 		return err
 	}
 
-	if headersLen > 0 {
-		if _, err = io.Copy(hashWriter, e.headersBuf); err != nil {
-			return err
-		}
+	e.messageBuf.Grow(int(p.Length))
+	b := e.messageBuf.AvailableBuffer()
+	b = binary.BigEndian.AppendUint32(b, p.Length)
+	b = binary.BigEndian.AppendUint32(b, p.HeadersLen)
+	b = binary.BigEndian.AppendUint32(b, crc32.Checksum(b, crc32IEEETable))
+	b = append(b, e.headersBuf.Bytes()...)
+	b = append(b, msg.Payload...)
+	b = binary.BigEndian.AppendUint32(b, crc32.Checksum(b, crc32IEEETable))
+	e.messageBuf.Write(b)
+
+	if encodeMsgBuf != nil {
+		encodeMsgBuf.Write(b)
 	}
 
-	if payloadLen > 0 {
-		if _, err = hashWriter.Write(msg.Payload); err != nil {
-			return err
-		}
-	}
-
-	msgCRC := crc.Sum32()
-	if err := binary.Write(writer, binary.BigEndian, msgCRC); err != nil {
-		return err
-	}
-
-	_, err = io.Copy(w, e.messageBuf)
+	_, err = e.messageBuf.WriteTo(w)
 
 	return err
 }
@@ -132,35 +125,10 @@ func validateMessageLen(headersLen, payloadLen uint64) error {
 	return nil
 }
 
-func encodePrelude(w io.Writer, crc hash.Hash32, headersLen, payloadLen uint32) error {
-	p := messagePrelude{
-		Length:     minMsgLen + headersLen + payloadLen,
-		HeadersLen: headersLen,
-	}
-	if err := p.ValidateLens(); err != nil {
-		return err
-	}
-
-	err := binaryWriteFields(w, binary.BigEndian,
-		p.Length,
-		p.HeadersLen,
-	)
-	if err != nil {
-		return err
-	}
-
-	p.PreludeCRC = crc.Sum32()
-	err = binary.Write(w, binary.BigEndian, p.PreludeCRC)
-	if err != nil {
-		return err
-	}
-
-	return nil
-}
-
 // EncodeHeaders writes the header values to the writer encoded in the event
 // stream format. Returns an error if a header fails to encode.
 func EncodeHeaders(w io.Writer, headers Headers) error {
+	buf, _ := w.(*bytes.Buffer)
 	for _, h := range headers {
 		if len(h.Name) > maxHeaderNameLen {
 			return LengthError{
@@ -169,6 +137,19 @@ func EncodeHeaders(w io.Writer, headers Headers) error {
 				Value: h.Name,
 			}
 		}
+		if buf != nil {
+			// append straight into the buffer, avoiding an allocation for each
+			// field written through binary.Write
+			b, ok, err := appendHeader(buf.AvailableBuffer(), h)
+			if err != nil {
+				return err
+			}
+			if ok {
+				buf.Write(b)
+				continue
+			}
+		}
+
 		hn := headerName{
 			Len: uint8(len(h.Name)),
 		}
@@ -183,6 +164,54 @@ func EncodeHeaders(w io.Writer, headers Headers) error {
 	}
 
 	return nil
+}
+
+// appendHeader appends the encoding of a header whose name length has already
+// been checked. It reports false for a value type that it does not know.
+func appendHeader(dst []byte, h Header) ([]byte, bool, error) {
+	dst = append(dst, uint8(len(h.Name)))
+	dst = append(dst, h.Name...)
+
+	switch v := h.Value.(type) {
+	case BoolValue:
+		dst = append(dst, byte(v.valueType()))
+	case Int8Value:
+		dst = append(dst, byte(int8ValueType), byte(v))
+	case Int16Value:
+		dst = binary.BigEndian.AppendUint16(append(dst, byte(int16ValueType)), uint16(v))
+	case Int32Value:
+		dst = binary.BigEndian.AppendUint32(append(dst, byte(int32ValueType)), uint32(v))
+	case Int64Value:
+		dst = binary.BigEndian.AppendUint64(append(dst, byte(int64ValueType)), uint64(v))
+	case TimestampValue:
+		dst = binary.BigEndian.AppendUint64(append(dst, byte(timestampValueType)), uint64(v.epochMilli()))
+	case UUIDValue:
+		dst = append(append(dst, byte(uuidValueType)), v[:]...)
+	case StringValue:
+		if len(v) > maxHeaderValueLen {
+			return nil, false, LengthError{
+				Part: "header value",
+				Want: maxHeaderValueLen, Have: len(v),
+				Value: string(v),
+			}
+		}
+		dst = binary.BigEndian.AppendUint16(append(dst, byte(stringValueType)), uint16(len(v)))
+		dst = append(dst, v...)
+	case BytesValue:
+		if len(v) > maxHeaderValueLen {
+			return nil, false, LengthError{
+				Part: "header value",
+				Want: maxHeaderValueLen, Have: len(v),
+				Value: []byte(v),
+			}
+		}
+		dst = binary.BigEndian.AppendUint16(append(dst, byte(bytesValueType)), uint16(len(v)))
+		dst = append(dst, v...)
+	default:
+		return nil, false, nil
+	}
+
+	return dst, true, nil
 }
 
 func binaryWriteFields(w io.Writer, order binary.ByteOrder, vs ...any) error {

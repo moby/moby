@@ -309,7 +309,7 @@ func (p *AssumeRoleProvider) Retrieve(ctx context.Context) (aws.Credentials, err
 
 	resp, err := p.options.Client.AssumeRole(ctx, input)
 	if err != nil {
-		return aws.Credentials{Source: ProviderName}, err
+		return aws.Credentials{Source: ProviderName}, classifyError(err)
 	}
 	if err := validateCredentials(resp.Credentials); err != nil {
 		return aws.Credentials{Source: ProviderName}, fmt.Errorf("validate credentials, %w", err)
@@ -331,6 +331,9 @@ func (p *AssumeRoleProvider) Retrieve(ctx context.Context) (aws.Credentials, err
 		AccountID: accountID,
 	}, nil
 }
+
+// UsesRefreshLifecycle reports that this provider uses the credential refresh lifecycle.
+func (p *AssumeRoleProvider) UsesRefreshLifecycle() bool { return true }
 
 // ProviderSources returns the credential chain that was used to construct this provider
 func (p *AssumeRoleProvider) ProviderSources() []aws.CredentialSource {

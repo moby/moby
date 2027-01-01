@@ -18,8 +18,6 @@ func computeMD5Checksum(r io.Reader) ([]byte, error) {
 	}
 
 	// encode the md5 checksum in base64.
-	sum := h.Sum(nil)
-	sum64 := make([]byte, base64.StdEncoding.EncodedLen(len(sum)))
-	base64.StdEncoding.Encode(sum64, sum)
-	return sum64, nil
+	var sum [md5.Size]byte
+	return base64.StdEncoding.AppendEncode(nil, h.Sum(sum[:0])), nil
 }

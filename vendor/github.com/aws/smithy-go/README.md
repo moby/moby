@@ -100,9 +100,9 @@ traits applied to the modeled service.
 
 Each protocol is implemented as its own package under
 [`transport/http/protocol`](transport/http/protocol). Serialization for these
-protocols is handled by internal codecs under `protocol/internal` (e.g.
-`protocol/internal/json`, `protocol/internal/cbor`,
-`protocol/internal/xml`); these largely supersede the top-level
+protocols is handled by internal codecs (e.g. `protocol/internal/json`,
+`protocol/internal/xml`, and the top-level `internal/cbor`); these largely
+supersede the top-level
 [`encoding/`](encoding) packages of the same name; see
 [Encoding](#encoding) below.
 

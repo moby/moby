@@ -189,11 +189,11 @@ func ReadList(d ShapeDeserializer, schema *Schema, memberFn func() error) error 
 
 	for {
 		ok, err := d.ReadListItem(memberSchema)
-		if !ok {
-			return nil
-		}
 		if err != nil {
 			return err
+		}
+		if !ok {
+			return nil
 		}
 
 		if err := memberFn(); err != nil {
@@ -215,11 +215,11 @@ func ReadMap(d ShapeDeserializer, schema *Schema, memberFn func(string) error) e
 
 	for {
 		k, ok, err := d.ReadMapKey(keySchema)
-		if !ok {
-			return nil
-		}
 		if err != nil {
 			return err
+		}
+		if !ok {
+			return nil
 		}
 
 		if err := memberFn(k); err != nil {

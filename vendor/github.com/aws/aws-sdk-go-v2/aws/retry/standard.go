@@ -104,6 +104,7 @@ var DefaultRetryables = []IsErrorRetryable{
 		Codes: DefaultRetryableHTTPStatusCodes,
 	},
 	retryableUnmodeledTooManyRequests{},
+	retryableInvalidCredentials{},
 	RetryableErrorCode{
 		Codes: DefaultRetryableErrorCodes,
 	},

@@ -11,6 +11,8 @@ import (
 	"os"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	internalcontext "github.com/aws/aws-sdk-go-v2/internal/context"
+	"github.com/aws/aws-sdk-go-v2/internal/credentials/nonrecoverable"
 	"github.com/aws/aws-sdk-go-v2/internal/sdk"
 	"github.com/aws/aws-sdk-go-v2/service/signin"
 	"github.com/aws/aws-sdk-go-v2/service/signin/types"
@@ -78,12 +80,15 @@ func (p *Provider) Retrieve(ctx context.Context) (aws.Credentials, error) {
 		return aws.Credentials{}, fmt.Errorf("load login token: %w", err)
 	}
 	if err := token.Validate(); err != nil {
-		return aws.Credentials{}, fmt.Errorf("validate login token: %w", err)
+		return aws.Credentials{}, &nonrecoverable.Failure{
+			Err:               err,
+			ActionableMessage: "validate login token",
+		}
 	}
 
 	// the token may have been refreshed elsewhere or the login session might
 	// have just been created
-	if sdk.NowTime().Before(token.AccessToken.ExpiresAt) {
+	if sdk.NowTime().Before(token.AccessToken.ExpiresAt) && token.AccessToken.AccessKeyID != internalcontext.GetStaleAccessKeyID(ctx) {
 		return token.Credentials(), nil
 	}
 
@@ -105,9 +110,18 @@ func (p *Provider) Retrieve(ctx context.Context) (aws.Credentials, error) {
 		},
 	}, opts...)
 	if err != nil {
-		var terr *types.AccessDeniedException
-		if errors.As(err, &terr) {
-			err = toAccessDeniedError(terr)
+		var adErr *types.AccessDeniedException
+		var veErr *types.ValidationException
+		switch {
+		case errors.As(err, &adErr):
+			err = toAccessDeniedError(adErr)
+		case errors.As(err, &veErr):
+			// A ValidationException from CreateOAuth2Token rejects the refresh grant; refreshing
+			// can't resolve it, so surface it as non-recoverable rather than backing off.
+			err = &nonrecoverable.Failure{
+				Err:               veErr,
+				ActionableMessage: "login session is invalid, please reauthenticate",
+			}
 		}
 		return aws.Credentials{}, fmt.Errorf("create oauth2 token: %w", err)
 	}
@@ -122,6 +136,9 @@ func (p *Provider) Retrieve(ctx context.Context) (aws.Credentials, error) {
 	return token.Credentials(), nil
 }
 
+// UsesRefreshLifecycle reports that this provider uses the credential refresh lifecycle.
+func (p *Provider) UsesRefreshLifecycle() bool { return true }
+
 // ProviderSources returns the credential chain that was used to construct this
 // provider.
 func (p *Provider) ProviderSources() []aws.CredentialSource {
@@ -134,7 +151,9 @@ func (p *Provider) ProviderSources() []aws.CredentialSource {
 func (p *Provider) loadToken() (*loginToken, error) {
 	f, err := openFile(p.options.CachedTokenFilepath)
 	if err != nil && os.IsNotExist(err) {
-		return nil, fmt.Errorf("token file not found, please reauthenticate")
+		return nil, &nonrecoverable.Failure{
+			ActionableMessage: "token file not found, please reauthenticate",
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -148,7 +167,11 @@ func (p *Provider) loadToken() (*loginToken, error) {
 
 	var t *loginToken
 	if err := json.Unmarshal(j, &t); err != nil {
-		return nil, err
+		// A cached token that isn't valid JSON can't be refreshed, so it is non-recoverable.
+		return nil, &nonrecoverable.Failure{
+			Err:               err,
+			ActionableMessage: "cached login token is malformed, please reauthenticate",
+		}
 	}
 
 	return t, nil
@@ -184,11 +207,17 @@ func (p *Provider) saveToken(token *loginToken) error {
 func toAccessDeniedError(err *types.AccessDeniedException) error {
 	switch err.Error_ {
 	case types.OAuth2ErrorCodeTokenExpired:
-		return fmt.Errorf("login session has expired, please reauthenticate")
+		return &nonrecoverable.Failure{
+			ActionableMessage: "login session has expired, please reauthenticate",
+		}
 	case types.OAuth2ErrorCodeUserCredentialsChanged:
-		return fmt.Errorf("login session password has changed, please reauthenticate")
+		return &nonrecoverable.Failure{
+			ActionableMessage: "login session password has changed, please reauthenticate",
+		}
 	case types.OAuth2ErrorCodeInsufficientPermissions:
-		return fmt.Errorf("insufficient permissions, you may be missing permissions for the CreateOAuth2Token action")
+		return &nonrecoverable.Failure{
+			ActionableMessage: "insufficient permissions, you may be missing permissions for the CreateOAuth2Token action",
+		}
 	default:
 		return err
 	}
