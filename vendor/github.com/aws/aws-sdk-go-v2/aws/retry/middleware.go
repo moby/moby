@@ -424,7 +424,7 @@ func (r MetricsHeader) HandleFinalize(ctx context.Context, in smithymiddle.Final
 	if !ttl.IsZero() && retryMetadata.AttemptClockSkew > 0 {
 		const unixTimeFormat = "20060102T150405Z"
 		ttl = ttl.Add(retryMetadata.AttemptClockSkew)
-		parts = append(parts, "ttl="+ttl.Format(unixTimeFormat))
+		parts = append(parts, "ttl="+ttl.UTC().Format(unixTimeFormat))
 	}
 
 	switch req := in.Request.(type) {
@@ -459,7 +459,7 @@ func setRetryMetricsHeader(ctx context.Context, req *http.Request) {
 	if !ttl.IsZero() && retryMetadata.AttemptClockSkew > 0 {
 		const unixTimeFormat = "20060102T150405Z"
 		ttl = ttl.Add(retryMetadata.AttemptClockSkew)
-		parts = append(parts, "ttl="+ttl.Format(unixTimeFormat))
+		parts = append(parts, "ttl="+ttl.UTC().Format(unixTimeFormat))
 	}
 
 	req.Header[retryMetricHeader] = append(req.Header[retryMetricHeader][:0], strings.Join(parts, "; "))

@@ -7,15 +7,23 @@ import (
 	"unicode"
 )
 
-func splitHeaderListValues(vs []string, splitFn func(string) ([]string, error)) ([]string, error) {
-	values := make([]string, 0, len(vs))
+// splitHeaderListValues appends the values of each element of vs to one result,
+// sized up front from the number of commas when there is a single element.
+// Each resulting value accounts for 1<<shift commas.
+func splitHeaderListValues(vs []string, shift uint, splitFn func([]string, string) ([]string, error)) ([]string, error) {
+	n := len(vs)
+	if n == 1 {
+		// one combined header line, the case that would otherwise regrow
+		n += strings.Count(vs[0], ",") >> shift
+	}
+	values := make([]string, 0, n)
 
-	for i := 0; i < len(vs); i++ {
-		parts, err := splitFn(vs[i])
+	for _, v := range vs {
+		var err error
+		values, err = splitFn(values, v)
 		if err != nil {
 			return nil, err
 		}
-		values = append(values, parts...)
 	}
 
 	return values, nil
@@ -25,10 +33,10 @@ func splitHeaderListValues(vs []string, splitFn func(string) ([]string, error)) 
 // and return a list of all values separated. Returns error if unable to
 // separate the values.
 func SplitHeaderListValues(vs []string) ([]string, error) {
-	return splitHeaderListValues(vs, quotedCommaSplit)
+	return splitHeaderListValues(vs, 0, quotedCommaSplit)
 }
 
-func quotedCommaSplit(v string) (parts []string, err error) {
+func quotedCommaSplit(parts []string, v string) ([]string, error) {
 	v = strings.TrimSpace(v)
 
 	expectMore := true
@@ -83,6 +91,7 @@ func quotedCommaSplit(v string) (parts []string, err error) {
 				}
 			}
 			value = remaining[:valueLen]
+			var err error
 			value, err = strconv.Unquote(value)
 			if err != nil {
 				return nil, fmt.Errorf("failed to unquote value %v, %w", value, err)
@@ -124,18 +133,17 @@ func quotedCommaSplit(v string) (parts []string, err error) {
 // comma within the timestamp value. Returns an error if unable to split the
 // timestamp values.
 func SplitHTTPDateTimestampHeaderListValues(vs []string) ([]string, error) {
-	return splitHeaderListValues(vs, splitHTTPDateHeaderValue)
+	return splitHeaderListValues(vs, 1, splitHTTPDateHeaderValue)
 }
 
-func splitHTTPDateHeaderValue(v string) ([]string, error) {
+func splitHTTPDateHeaderValue(parts []string, v string) ([]string, error) {
 	if n := strings.Count(v, ","); n <= 1 {
 		// Nothing to do if only contains a no, or single HTTPDate value
-		return []string{v}, nil
+		return append(parts, v), nil
 	} else if n%2 == 0 {
 		return nil, fmt.Errorf("invalid timestamp HTTPDate header comma separations, %q", v)
 	}
 
-	var parts []string
 	var i, j int
 
 	var doSplit bool

@@ -1,65 +1,57 @@
 package xml
 
 import (
-	"bytes"
 	"unicode/utf8"
 
 	"github.com/aws/smithy-go/traits"
 )
 
 type writer struct {
-	buf *bytes.Buffer
-}
-
-func newWriter() *writer {
-	return &writer{
-		buf: bytes.NewBuffer(nil),
-	}
-}
-
-type attr struct {
-	name, value string
+	buf []byte
+	// scratch holds the encoding of an attribute while it is moved into place
+	scratch []byte
 }
 
 func (w *writer) writeChardata(s string) {
-	escapeString(w.buf, s)
+	w.buf = appendEscaped(w.buf, s)
 }
 
-func (w *writer) writeStart(name string, ns *traits.XMLNamespace, attrs []attr) {
-	w.buf.WriteByte('<')
-	escapeString(w.buf, name)
+func (w *writer) writeStart(name string, ns *traits.XMLNamespace) {
+	w.buf = append(w.buf, '<')
+	w.buf = appendEscaped(w.buf, name)
 	if ns != nil {
-		w.buf.WriteString(" xmlns")
+		w.buf = append(w.buf, " xmlns"...)
 		if ns.Prefix != "" {
-			w.buf.WriteByte(':')
-			escapeString(w.buf, ns.Prefix)
+			w.buf = append(w.buf, ':')
+			w.buf = appendEscaped(w.buf, ns.Prefix)
 		}
-		w.buf.WriteString(`="`)
-		escapeString(w.buf, ns.URI)
-		w.buf.WriteByte('"')
+		w.buf = append(w.buf, `="`...)
+		w.buf = appendEscaped(w.buf, ns.URI)
+		w.buf = append(w.buf, '"')
 	}
-	for _, a := range attrs {
-		w.buf.WriteByte(' ')
-		escapeString(w.buf, a.name)
-		w.buf.WriteString(`="`)
-		escapeString(w.buf, a.value)
-		w.buf.WriteByte('"')
-	}
-	w.buf.WriteByte('>')
+	w.buf = append(w.buf, '>')
+}
+
+// insertAttr adds an attribute to a start tag that has already been written,
+// whose closing '>' is at offset at. It returns the new offset of the '>'.
+func (w *writer) insertAttr(at int, name, value string) int {
+	w.scratch = append(w.scratch[:0], ' ')
+	w.scratch = appendEscaped(w.scratch, name)
+	w.scratch = append(w.scratch, `="`...)
+	w.scratch = appendEscaped(w.scratch, value)
+	w.scratch = append(w.scratch, '"')
+
+	n := len(w.scratch)
+	w.buf = append(w.buf, w.scratch...)
+	copy(w.buf[at+n:], w.buf[at:])
+	copy(w.buf[at:], w.scratch)
+	return at + n
 }
 
 func (w *writer) writeEnd(name string) {
-	w.buf.WriteString("</")
-	escapeString(w.buf, name)
-	w.buf.WriteByte('>')
-}
-
-func (w *writer) writeInner(inner *writer) {
-	w.buf.Write(inner.buf.Bytes())
-}
-
-func (w *writer) Bytes() []byte {
-	return w.buf.Bytes()
+	w.buf = append(w.buf, '<', '/')
+	w.buf = appendEscaped(w.buf, name)
+	w.buf = append(w.buf, '>')
 }
 
 // copied from smithy-go/encoding/xml/escape.go
@@ -87,10 +79,32 @@ func isInCharacterRange(r rune) bool {
 		r >= 0x10000 && r <= 0x10FFFF
 }
 
-func escapeString(w *bytes.Buffer, s string) {
+// plainASCII marks the bytes that are written as they are.
+var plainASCII = func() (t [256]bool) {
+	for c := 0x20; c < utf8.RuneSelf; c++ {
+		t[c] = true
+	}
+	for _, c := range []byte{'"', '\'', '&', '<', '>'} {
+		t[c] = false
+	}
+	return t
+}()
+
+func appendEscaped(dst []byte, s string) []byte {
+	// most names and values need no escaping at all
+	i := 0
+	for i < len(s) && plainASCII[s[i]] {
+		i++
+	}
+
 	var esc []byte
 	last := 0
-	for i := 0; i < len(s); {
+	for i < len(s) {
+		if plainASCII[s[i]] {
+			i++
+			continue
+		}
+
 		r, width := utf8.DecodeRuneInString(s[i:])
 		i += width
 		switch r {
@@ -121,9 +135,9 @@ func escapeString(w *bytes.Buffer, s string) {
 			}
 			continue
 		}
-		w.WriteString(s[last : i-width])
-		w.Write(esc)
+		dst = append(dst, s[last:i-width]...)
+		dst = append(dst, esc...)
 		last = i
 	}
-	w.WriteString(s[last:])
+	return append(dst, s[last:]...)
 }

@@ -36,7 +36,14 @@ func OpenFile(path string) (sections Sections, err error) {
 		}
 	}()
 
-	return Parse(f, path)
+	// A path that opens but cannot be read, such as a directory, is treated
+	// the same as one that cannot be opened.
+	contents, rerr := io.ReadAll(f)
+	if rerr != nil {
+		return Sections{}, &UnableToReadFile{Err: rerr}
+	}
+
+	return parseContents(contents, path)
 }
 
 // Parse parses shared config from the given reader.
@@ -46,6 +53,10 @@ func Parse(r io.Reader, path string) (Sections, error) {
 		return Sections{}, fmt.Errorf("read all: %v", err)
 	}
 
+	return parseContents(contents, path)
+}
+
+func parseContents(contents []byte, path string) (Sections, error) {
 	lines := strings.Split(string(contents), "\n")
 	tokens, err := tokenize(lines)
 	if err != nil {

@@ -1,7 +1,6 @@
 package smithy
 
 import (
-	"fmt"
 	"strings"
 	"sync/atomic"
 )
@@ -46,9 +45,9 @@ type ShapeID struct {
 // String returns the IDL microformat for the shape ID.
 func (s ShapeID) String() string {
 	if s.Member == "" {
-		return fmt.Sprintf("%s#%s", s.Namespace, s.Name)
+		return s.Namespace + "#" + s.Name
 	}
-	return fmt.Sprintf("%s#%s$%s", s.Namespace, s.Name, s.Member)
+	return s.Namespace + "#" + s.Name + "$" + s.Member
 }
 
 func stoid(s string) ShapeID {

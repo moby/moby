@@ -76,7 +76,16 @@ func (jv Value) Boolean(v bool) {
 
 // Base64EncodeBytes writes v as a base64 value in JSON string
 func (jv Value) Base64EncodeBytes(v []byte) {
-	encodeByteSlice(jv.w, (*jv.scratch)[:0], v)
+	if v == nil {
+		jv.Null()
+		return
+	}
+
+	jv.w.Grow(base64.StdEncoding.EncodedLen(len(v)) + 2)
+	dst := append(jv.w.AvailableBuffer(), quote)
+	dst = base64.StdEncoding.AppendEncode(dst, v)
+	dst = append(dst, quote)
+	jv.w.Write(dst)
 }
 
 // Write writes v directly to the JSON document
@@ -101,6 +110,10 @@ func (jv Value) Null() {
 
 // BigInteger encodes v as JSON value
 func (jv Value) BigInteger(v *big.Int) {
+	if v != nil && v.IsInt64() {
+		jv.Long(v.Int64())
+		return
+	}
 	jv.w.Write([]byte(v.Text(10)))
 }
 
@@ -117,38 +130,4 @@ func (jv Value) BigDecimal(v *big.Float) {
 	}
 	// TODO: Should this try to match ES6 ToString similar to stdlib JSON?
 	jv.w.Write([]byte(v.Text('e', -1)))
-}
-
-// Based on encoding/json encodeByteSlice from the Go Standard Library
-// https://golang.org/src/encoding/json/encode.go
-func encodeByteSlice(w *bytes.Buffer, scratch []byte, v []byte) {
-	if v == nil {
-		w.WriteString(null)
-		return
-	}
-
-	w.WriteRune(quote)
-
-	encodedLen := base64.StdEncoding.EncodedLen(len(v))
-	if encodedLen <= len(scratch) {
-		// If the encoded bytes fit in e.scratch, avoid an extra
-		// allocation and use the cheaper Encoding.Encode.
-		dst := scratch[:encodedLen]
-		base64.StdEncoding.Encode(dst, v)
-		w.Write(dst)
-	} else if encodedLen <= 1024 {
-		// The encoded bytes are short enough to allocate for, and
-		// Encoding.Encode is still cheaper.
-		dst := make([]byte, encodedLen)
-		base64.StdEncoding.Encode(dst, v)
-		w.Write(dst)
-	} else {
-		// The encoded bytes are too long to cheaply allocate, and
-		// Encoding.Encode is no longer noticeably cheaper.
-		enc := base64.NewEncoder(base64.StdEncoding, w)
-		enc.Write(v)
-		enc.Close()
-	}
-
-	w.WriteRune(quote)
 }

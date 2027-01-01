@@ -138,7 +138,7 @@ func (p *WebIdentityRoleProvider) Retrieve(ctx context.Context) (aws.Credentials
 		options.Retryer = retry.AddWithErrorCodes(options.Retryer, invalidIdentityTokenExceptionCode)
 	})
 	if err != nil {
-		return aws.Credentials{}, fmt.Errorf("failed to retrieve credentials, %w", err)
+		return aws.Credentials{}, classifyError(fmt.Errorf("failed to retrieve credentials, %w", err))
 	}
 	if err := validateCredentials(resp.Credentials); err != nil {
 		return aws.Credentials{}, fmt.Errorf("validate credentials, %w", err)
@@ -183,6 +183,9 @@ func getAccountID(u *types.AssumedRoleUser) string {
 	}
 	return parts[4]
 }
+
+// UsesRefreshLifecycle reports that this provider uses the credential refresh lifecycle.
+func (p *WebIdentityRoleProvider) UsesRefreshLifecycle() bool { return true }
 
 // ProviderSources returns the credential chain that was used to construct this provider
 func (p *WebIdentityRoleProvider) ProviderSources() []aws.CredentialSource {

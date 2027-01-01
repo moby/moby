@@ -3,9 +3,12 @@ package time
 import (
 	"context"
 	"fmt"
+	"math"
 	"math/big"
 	"strings"
 	"time"
+
+	"github.com/aws/smithy-go/internal/serde"
 )
 
 const (
@@ -22,19 +25,25 @@ const (
 	httpDateFormatSingleDigitDayTwoDigitYear = "Mon, _2 Jan 06 15:04:05 GMT"
 )
 
-var millisecondFloat = big.NewFloat(1e3)
-
 // FormatDateTime formats value as a date-time, (RFC3339 section 5.6)
 //
 // Example: 1985-04-12T23:20:50.52Z
 func FormatDateTime(value time.Time) string {
-	return value.UTC().Format(dateTimeFormatOutput)
+	var buf [32]byte
+	return string(serde.AppendDateTime(buf[:0], value))
 }
 
 // ParseDateTime parses a string as a date-time, (RFC3339 section 5.6)
 //
 // Example: 1985-04-12T23:20:50.52Z
 func ParseDateTime(value string) (time.Time, error) {
+	// RFC3339Nano covers the common forms, with either a Z or a numeric offset.
+	// Trying it first avoids building an error for every layout that does not
+	// match an offset.
+	if t, err := time.Parse(time.RFC3339Nano, value); err == nil {
+		return t, nil
+	}
+
 	return tryParse(value,
 		dateTimeFormatInput,
 		dateTimeFormatInputNoZ,
@@ -47,7 +56,8 @@ func ParseDateTime(value string) (time.Time, error) {
 //
 // Example: Tue, 29 Apr 2014 18:30:38 GMT
 func FormatHTTPDate(value time.Time) string {
-	return value.UTC().Format(httpDateFormat)
+	var buf [32]byte
+	return string(serde.AppendHTTPDate(buf[:0], value))
 }
 
 // ParseHTTPDate parses a string as a http-date, (RFC 7231#section-7.1.1.1 IMF-fixdate)
@@ -75,9 +85,20 @@ func FormatEpochSeconds(value time.Time) float64 {
 //
 // Example: 1515531081.123
 func ParseEpochSeconds(value float64) time.Time {
-	f := big.NewFloat(value)
-	f = f.Mul(f, millisecondFloat)
-	i, _ := f.Int64()
+	// This matches multiplying as a 53-bit big.Float and converting with
+	// Float.Int64, which truncates toward zero and saturates, without
+	// allocating.
+	var i int64
+	switch ms := value * 1e3; {
+	case ms != ms:
+		big.NewFloat(value) // NaN has no time value; panics with big.ErrNaN
+	case ms >= math.MaxInt64:
+		i = math.MaxInt64
+	case ms <= math.MinInt64:
+		i = math.MinInt64
+	default:
+		i = int64(ms)
+	}
 	// Offset to `UTC` because time.Unix returns the time value based on system
 	// local setting.
 	return time.Unix(0, i*1e6).UTC()

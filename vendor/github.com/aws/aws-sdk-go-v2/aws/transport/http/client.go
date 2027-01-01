@@ -361,13 +361,13 @@ func limitedRedirect(r *http.Request, via []*http.Request) error {
 	case 307, 308:
 		// Only allow 307 and 308 redirects as they preserve the method.
 
-		// If redirecting to a different host, remove X-Amz-Security-Token header
-		// to prevent credentials from being sent to a different host, similar to
-		// how Authorization header is handled by the HTTP client.
-		if len(via) > 0 {
-			lastRequest := via[len(via)-1]
-			if lastRequest.URL.Host != r.URL.Host {
-				r.Header.Del("X-Amz-Security-Token")
+		// If the redirect chain has left the original host, remove headers
+		// carrying credentials or key material so they are not sent to a
+		// different host, similar to how the HTTP client handles the
+		// Authorization header.
+		if redirectLeftOriginalHost(r, via) {
+			for _, h := range sensitiveRedirectHeaders {
+				r.Header.Del(h)
 			}
 		}
 
@@ -375,6 +375,49 @@ func limitedRedirect(r *http.Request, via []*http.Request) error {
 	}
 
 	return http.ErrUseLastResponse
+}
+
+// sensitiveRedirectHeaders are request headers that carry credentials or
+// encryption key material, and are removed when a redirect leaves the
+// original host. The HTTP client removes Authorization itself.
+var sensitiveRedirectHeaders = []string{
+	// SigV4 session token
+	"X-Amz-Security-Token",
+	// S3 Express session token
+	"X-Amz-S3session-Token",
+	// S3 SSE-C customer key
+	"X-Amz-Server-Side-Encryption-Customer-Algorithm",
+	"X-Amz-Server-Side-Encryption-Customer-Key",
+	"X-Amz-Server-Side-Encryption-Customer-Key-Md5",
+	// S3 SSE-C customer key of the copy source
+	"X-Amz-Copy-Source-Server-Side-Encryption-Customer-Algorithm",
+	"X-Amz-Copy-Source-Server-Side-Encryption-Customer-Key",
+	"X-Amz-Copy-Source-Server-Side-Encryption-Customer-Key-Md5",
+	// SSO access token
+	"X-Amz-Sso_bearer_token",
+}
+
+// redirectLeftOriginalHost reports whether any request in the redirect chain,
+// including r, is for a host other than the original request's.
+//
+// The HTTP client copies headers from the original request on every hop, so
+// headers removed on a cross-host hop would be restored on a later same-host
+// hop unless every hop after leaving the original host removes them again.
+func redirectLeftOriginalHost(r *http.Request, via []*http.Request) bool {
+	if len(via) == 0 {
+		return false
+	}
+
+	host := via[0].URL.Host
+	if r.URL.Host != host {
+		return true
+	}
+	for _, req := range via[1:] {
+		if req.URL.Host != host {
+			return true
+		}
+	}
+	return false
 }
 
 // suppressBadHTTPRedirectTransport provides an http.RoundTripper
