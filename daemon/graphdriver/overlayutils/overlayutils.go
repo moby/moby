@@ -37,7 +37,10 @@ func ErrDTypeNotSupported(driver, backingFs string) error {
 //
 // checkMultipleLowers parameter enables check for multiple lowerdirs,
 // which is required for the overlay2 driver.
-func SupportsOverlay(d string, checkMultipleLowers bool) error {
+//
+// The optional mountOpts are appended to the overlay mount options, for
+// example "userxattr" when running in a user namespace.
+func SupportsOverlay(d string, checkMultipleLowers bool, mountOpts ...string) error {
 	td, err := os.MkdirTemp(d, "check-overlayfs-support")
 	if err != nil {
 		return err
@@ -60,6 +63,11 @@ func SupportsOverlay(d string, checkMultipleLowers bool) error {
 		lowerDir += ":" + path.Join(td, "lower1")
 	}
 	opts := fmt.Sprintf("lowerdir=%s,upperdir=%s,workdir=%s", lowerDir, path.Join(td, "upper"), path.Join(td, "work"))
+	for _, o := range mountOpts {
+		if o != "" {
+			opts += "," + o
+		}
+	}
 	if err := unix.Mount("overlay", mnt, "overlay", 0, opts); err != nil {
 		return errors.Wrap(err, "failed to mount overlay")
 	}
