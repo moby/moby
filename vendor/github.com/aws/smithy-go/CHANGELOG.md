@@ -1,3 +1,33 @@
+# Release (2026-12-28.2)
+
+## General Highlights
+* **Dependency Update**: Updated to the latest SDK module versions
+
+## Module Highlights
+* `github.com/aws/smithy-go`: v1.33.1
+  * **Bug Fix**: Fix `go install` failing on `transport/http/protocol`, which held only test files.
+
+# Release (2026-12-28)
+
+## General Highlights
+* **Dependency Update**: Updated to the latest SDK module versions
+
+## Module Highlights
+* `github.com/aws/smithy-go`: v1.33.0
+  * **Feature**: Add a custom XML parser for awsquery, ec2query and restxml deserialization, replacing encoding/xml. This vastly improves performance.
+  * **Feature**: Deprecate the `document/cbor` and `encoding/cbor` packages.
+  * **Feature**: Reduce allocations and CPU in the schema serde runtime, including, but not limited to:
+    * Pooling serializers, deserializers and response buffers.
+    * Formatting times and header names without intermediate allocations.
+    * Formatting bignums without intermediate allocations.
+    * Formatting event stream messages without intermediate allocations.
+  * **Bug Fix**: Fix XML protocol deserialization dropping errors found between the items of a list or map and mishandling map entries with extra or reordered children. Map entries missing a key or a value are now rejected.
+  * **Bug Fix**: Fix a performance bug where ec2query responses were double-parsed.
+  * **Bug Fix**: Fix the rpcv2Cbor deserializer accepting array and map lengths of 2^63 or more as empty or indefinite-length containers. They are now rejected.
+  * **Bug Fix**: Fix the rpcv2Cbor deserializer crashing with a stack overflow on a response that nests arrays or maps deeply inside a member the client does not model. Skipped members are now limited to 128 levels of nesting, and unterminated indefinite-length items, non-string map keys and unassigned simple values inside them are rejected.
+  * **Bug Fix**: Fix the rpcv2Cbor deserializer reading integers beyond 2^53 into floating point members with silent rounding. They are now rejected.
+  * **Bug Fix**: Reduce allocations when encoding base64 blobs in JSON.
+
 # Release (2026-12-23)
 
 ## General Highlights

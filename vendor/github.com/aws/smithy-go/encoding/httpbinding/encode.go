@@ -1,6 +1,7 @@
 package httpbinding
 
 import (
+	"bytes"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -59,7 +60,14 @@ func NewEncoderWithRawPath(path, rawPath, query string, headers http.Header) (*E
 //
 // Returns any error occurring during encoding.
 func (e *Encoder) Encode(req *http.Request) (*http.Request, error) {
-	req.URL.Path, req.URL.RawPath = string(e.path), string(e.rawPath)
+	req.URL.Path = string(e.path)
+	// the two are the same unless a label needed escaping, and can then share
+	// one string
+	if bytes.Equal(e.rawPath, e.path) {
+		req.URL.RawPath = req.URL.Path
+	} else {
+		req.URL.RawPath = string(e.rawPath)
+	}
 	req.URL.RawQuery = e.query.Encode()
 
 	// net/http ignores Content-Length header and requires it to be set on http.Request

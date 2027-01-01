@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/big"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/aws/smithy-go"
@@ -26,17 +27,17 @@ type serCtx struct {
 	itemName    string // per-item element name for list items and map _entries_
 	inMapEntry  bool
 
-	// we have to buffer inner xml for structs because they may have
-	// @xmlAttribute members written in any order
-	//
-	// @xmlNamespace is just resolved at flush time
-	w     *writer
-	attrs []attr
+	// @xmlAttribute members may be written in any order, so for structs we
+	// keep the offset of the '>' of the start tag and insert them there
+	attrAt int
 }
 
 // ShapeSerializer implements marshaling of Smithy shapes to XML.
 type ShapeSerializer struct {
-	w *writer
+	// num holds number text while it is formatted
+	num []byte
+
+	w writer
 
 	stack serde.Stack[serCtx]
 
@@ -55,57 +56,98 @@ type ShapeSerializerOptions struct {
 
 var _ smithy.ShapeSerializer = (*ShapeSerializer)(nil)
 
-// NewShapeSerializer creates a new ShapeSerializer.
-func NewShapeSerializer(opts ...func(*ShapeSerializerOptions)) *ShapeSerializer {
-	o := ShapeSerializerOptions{}
-	for _, fn := range opts {
-		fn(&o)
-	}
-	return &ShapeSerializer{
-		w:     newWriter(),
-		stack: serde.NewStack[serCtx](),
-		opts:  o,
-	}
+// maxCacheableBuf bounds what a pooled serializer retains. It matches the bound
+// on pooled response buffers.
+const maxCacheableBuf = 64 * 1024
+
+var serPool = sync.Pool{
+	New: func() any {
+		return &ShapeSerializer{
+			w:     writer{buf: make([]byte, 0, 1024)},
+			stack: serde.NewStack[serCtx](),
+		}
+	},
 }
 
-// Bytes returns the serialized XML bytes.
+// NewShapeSerializer creates a new ShapeSerializer.
+func NewShapeSerializer(opts ...func(*ShapeSerializerOptions)) *ShapeSerializer {
+	s := serPool.Get().(*ShapeSerializer)
+	s.w.buf = s.w.buf[:0]
+	s.stack.Reset()
+	s.err = nil
+	s.opts = ShapeSerializerOptions{}
+	for _, fn := range opts {
+		fn(&s.opts)
+	}
+	return s
+}
+
+// Close returns the serializer to the pool for reuse. The serializer must not be
+// used afterwards. Slices returned by Bytes remain valid.
+func (s *ShapeSerializer) Close() {
+	if cap(s.w.buf) > maxCacheableBuf {
+		return
+	}
+	s.stack.Reset()
+	s.err = nil
+	serPool.Put(s)
+}
+
+// Bytes returns a copy of the serialized XML bytes, safe to retain after Close.
 func (s *ShapeSerializer) Bytes() []byte {
-	return s.w.Bytes()
+	return append([]byte(nil), s.w.buf...)
 }
 
 // WriteInt8 implements [smithy.ShapeSerializer].
 func (s *ShapeSerializer) WriteInt8(schema *smithy.Schema, v int8) {
-	s.writeScalar(schema, strconv.FormatInt(int64(v), 10))
+	s.writeInt(schema, int64(v))
 }
 
 // WriteInt16 implements [smithy.ShapeSerializer].
 func (s *ShapeSerializer) WriteInt16(schema *smithy.Schema, v int16) {
-	s.writeScalar(schema, strconv.FormatInt(int64(v), 10))
+	s.writeInt(schema, int64(v))
 }
 
 // WriteInt32 implements [smithy.ShapeSerializer].
 func (s *ShapeSerializer) WriteInt32(schema *smithy.Schema, v int32) {
-	s.writeScalar(schema, strconv.FormatInt(int64(v), 10))
+	s.writeInt(schema, int64(v))
 }
 
 // WriteInt64 implements [smithy.ShapeSerializer].
 func (s *ShapeSerializer) WriteInt64(schema *smithy.Schema, v int64) {
-	s.writeScalar(schema, strconv.FormatInt(v, 10))
+	s.writeInt(schema, v)
+}
+
+func (s *ShapeSerializer) writeInt(schema *smithy.Schema, v int64) {
+	s.writePlain(schema, func(b []byte) []byte { return strconv.AppendInt(b, v, 10) })
+}
+
+// writePlain writes a value whose text never needs escaping as element content,
+// appending it straight to the output.
+func (s *ShapeSerializer) writePlain(schema *smithy.Schema, appendValue func([]byte) []byte) {
+	if isAttribute(schema) && s.bufferAttribute(schema, string(appendValue(nil))) {
+		return
+	}
+
+	name := s.ctxEname(schema)
+	s.w.writeStart(name, s.xmlns(schema))
+	s.w.buf = appendValue(s.w.buf)
+	s.w.writeEnd(name)
 }
 
 // WriteFloat32 implements [smithy.ShapeSerializer].
 func (s *ShapeSerializer) WriteFloat32(schema *smithy.Schema, v float32) {
-	s.writeScalar(schema, formatFloat(float64(v), 32))
+	s.writePlain(schema, func(b []byte) []byte { return appendFloat(b, float64(v), 32) })
 }
 
 // WriteFloat64 implements [smithy.ShapeSerializer].
 func (s *ShapeSerializer) WriteFloat64(schema *smithy.Schema, v float64) {
-	s.writeScalar(schema, formatFloat(v, 64))
+	s.writePlain(schema, func(b []byte) []byte { return appendFloat(b, v, 64) })
 }
 
 // WriteBool implements [smithy.ShapeSerializer].
 func (s *ShapeSerializer) WriteBool(schema *smithy.Schema, v bool) {
-	s.writeScalar(schema, strconv.FormatBool(v))
+	s.writePlain(schema, func(b []byte) []byte { return strconv.AppendBool(b, v) })
 }
 
 // WriteString implements [smithy.ShapeSerializer].
@@ -133,12 +175,14 @@ func (s *ShapeSerializer) WriteBigInt(schema *smithy.Schema, v *big.Int) {
 	if v == nil {
 		return
 	}
-	text, err := bignum.FormatInteger(v)
+	text, err := bignum.AppendInteger(s.num[:0], v)
 	if err != nil {
 		s.setErr(fmt.Errorf("serialize bigInteger: %w", err))
 		return
 	}
-	s.writeScalar(schema, string(text))
+	s.num = text
+	// the text is copied into the document before num is used again
+	s.writeScalar(schema, serde.UnsafeString(text))
 }
 
 // WriteBigDecimal implements [smithy.ShapeSerializer].
@@ -163,7 +207,7 @@ func (s *ShapeSerializer) WriteBlob(schema *smithy.Schema, v []byte) {
 	if v == nil {
 		return
 	}
-	s.writeScalar(schema, base64.StdEncoding.EncodeToString(v))
+	s.writePlain(schema, func(b []byte) []byte { return base64.StdEncoding.AppendEncode(b, v) })
 }
 
 // WriteTime implements [smithy.ShapeSerializer].
@@ -175,11 +219,13 @@ func (s *ShapeSerializer) WriteTime(schema *smithy.Schema, v time.Time) {
 
 	switch format {
 	case "http-date":
-		s.writeScalar(schema, smithytime.FormatHTTPDate(v))
+		s.writePlain(schema, func(b []byte) []byte { return serde.AppendHTTPDate(b, v) })
 	case "epoch-seconds":
-		s.writeScalar(schema, strconv.FormatFloat(smithytime.FormatEpochSeconds(v), 'f', -1, 64))
+		s.writePlain(schema, func(b []byte) []byte {
+			return strconv.AppendFloat(b, smithytime.FormatEpochSeconds(v), 'f', -1, 64)
+		})
 	default:
-		s.writeScalar(schema, smithytime.FormatDateTime(v))
+		s.writePlain(schema, func(b []byte) []byte { return serde.AppendDateTime(b, v) })
 	}
 }
 
@@ -193,25 +239,11 @@ func (s *ShapeSerializer) WriteStruct(schema *smithy.Schema) {
 	// element does not get it). The exception is @httpPayload, where the
 	// member and its target represent the same XML element.
 
-	ctx := serCtx{
-		kind:        ctxKindStruct,
-		wrapperName: name,
-		schema:      schema,
-		w:           s.w,
-	}
-	s.w = newWriter()
-	s.stack.Push(ctx)
-}
-
-// CloseStruct implements [smithy.ShapeSerializer].
-func (s *ShapeSerializer) CloseStruct() {
-	ctx := s.stack.Pop()
-
 	var ns *traits.XMLNamespace
-	if isPayload(ctx.schema) {
-		ns, _ = smithy.SchemaTrait[*traits.XMLNamespace](ctx.schema)
+	if isPayload(schema) {
+		ns, _ = smithy.SchemaTrait[*traits.XMLNamespace](schema)
 	} else {
-		ns, _ = smithy.SchemaDirectTrait[*traits.XMLNamespace](ctx.schema)
+		ns, _ = smithy.SchemaDirectTrait[*traits.XMLNamespace](schema)
 	}
 
 	// special case for the root struct where the service set a namespace
@@ -222,10 +254,18 @@ func (s *ShapeSerializer) CloseStruct() {
 		}
 	}
 
-	inner := s.w
-	s.w = ctx.w
-	s.w.writeStart(ctx.wrapperName, ns, ctx.attrs)
-	s.w.writeInner(inner)
+	s.w.writeStart(name, ns)
+	s.stack.Push(serCtx{
+		kind:        ctxKindStruct,
+		wrapperName: name,
+		schema:      schema,
+		attrAt:      len(s.w.buf) - 1,
+	})
+}
+
+// CloseStruct implements [smithy.ShapeSerializer].
+func (s *ShapeSerializer) CloseStruct() {
+	ctx := s.stack.Pop()
 	s.w.writeEnd(ctx.wrapperName)
 }
 
@@ -242,7 +282,7 @@ func (s *ShapeSerializer) WriteUnion(schema, variant *smithy.Schema) {
 			}
 		}
 	}
-	s.w.writeStart(name, ns, nil)
+	s.w.writeStart(name, ns)
 
 	// the variant must not resolve its element name from an enclosing list or
 	// map, which would name it as another item
@@ -271,7 +311,7 @@ func (s *ShapeSerializer) WriteList(schema *smithy.Schema) {
 	iname := ename
 	if !flat {
 		ns, _ := smithy.SchemaDirectTrait[*traits.XMLNamespace](schema)
-		s.w.writeStart(ename, ns, nil)
+		s.w.writeStart(ename, ns)
 		iname = s.ename(schema.ListMember())
 	} else {
 		ename = ""
@@ -305,7 +345,7 @@ func (s *ShapeSerializer) WriteMap(schema *smithy.Schema) {
 		wrapperName = ""
 	} else {
 		ns, _ := smithy.SchemaDirectTrait[*traits.XMLNamespace](schema)
-		s.w.writeStart(wrapperName, ns, nil)
+		s.w.writeStart(wrapperName, ns)
 	}
 
 	s.stack.Push(serCtx{
@@ -335,11 +375,11 @@ func (s *ShapeSerializer) WriteKey(schema *smithy.Schema, k string) {
 	if top.flat {
 		entryNS, _ = smithy.SchemaDirectTrait[*traits.XMLNamespace](top.schema)
 	}
-	s.w.writeStart(top.itemName, entryNS, nil)
+	s.w.writeStart(top.itemName, entryNS)
 
 	keyName := s.ename(schema)
 	ns, _ := smithy.SchemaDirectTrait[*traits.XMLNamespace](top.schema.MapKey())
-	s.w.writeStart(keyName, ns, nil)
+	s.w.writeStart(keyName, ns)
 	s.w.writeChardata(k)
 	s.w.writeEnd(keyName)
 
@@ -370,13 +410,13 @@ func (s *ShapeSerializer) writeScalar(schema *smithy.Schema, v string) {
 	}
 
 	name := s.ctxEname(schema)
-	s.w.writeStart(name, s.xmlns(schema), nil)
+	s.w.writeStart(name, s.xmlns(schema))
 	s.w.writeChardata(v)
 	s.w.writeEnd(name)
 }
 
 func (s *ShapeSerializer) bufferAttribute(schema *smithy.Schema, v string) bool {
-	if _, ok := smithy.SchemaTrait[*traits.XMLAttribute](schema); !ok {
+	if !isAttribute(schema) {
 		return false
 	}
 
@@ -385,23 +425,25 @@ func (s *ShapeSerializer) bufferAttribute(schema *smithy.Schema, v string) bool 
 		return false
 	}
 
-	top.attrs = append(top.attrs, attr{
-		name:  s.ename(schema),
-		value: v,
-	})
+	top.attrAt = s.w.insertAttr(top.attrAt, s.ename(schema), v)
 	return true
 }
 
-func formatFloat(v float64, bits int) string {
+func isAttribute(schema *smithy.Schema) bool {
+	_, ok := smithy.SchemaTrait[*traits.XMLAttribute](schema)
+	return ok
+}
+
+func appendFloat(dst []byte, v float64, bits int) []byte {
 	switch {
 	case math.IsNaN(v):
-		return "NaN"
+		return append(dst, "NaN"...)
 	case math.IsInf(v, 1):
-		return "Infinity"
+		return append(dst, "Infinity"...)
 	case math.IsInf(v, -1):
-		return "-Infinity"
+		return append(dst, "-Infinity"...)
 	}
-	return string(encoding.EncodeFloat(nil, v, bits))
+	return encoding.EncodeFloat(dst, v, bits)
 }
 
 func isPayload(schema *smithy.Schema) bool {

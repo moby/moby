@@ -32,10 +32,19 @@ func NewBufferPool() *BufferPool {
 	}
 }
 
+// maxPresize bounds how much is reserved on the strength of a Content-Length
+// alone.
+const maxPresize = 512 * 1024
+
 // Get consumes the given reader into a buffer from the pool, returning that
-// buffer.
-func (p *BufferPool) Get(r io.Reader) (*bytes.Buffer, error) {
+// buffer. contentLength is the expected length of the content, or negative if
+// it is not known.
+func (p *BufferPool) Get(r io.Reader, contentLength int64) (*bytes.Buffer, error) {
 	buf := p.pool.Get().(*bytes.Buffer)
+	if contentLength > 0 {
+		// + bytes.MinRead avoids growing again just to see EOF
+		buf.Grow(int(min(contentLength, maxPresize)) + bytes.MinRead)
+	}
 	if _, err := buf.ReadFrom(r); err != nil {
 		return nil, err
 	}

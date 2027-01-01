@@ -23,14 +23,14 @@ type Decoder struct {
 // If toValue is not a compatible type, or an error occurs while decoding DecodeJSONInterface will return an error.
 //
 // The supported input JSON types are:
-//   bool -> JSON boolean
-//   float64 -> JSON number
-//   json.Number -> JSON number
-//   string -> JSON string
-//   []interface{} -> JSON array
-//   map[string]interface{} -> JSON object
-//   nil -> JSON null
 //
+//	bool -> JSON boolean
+//	float64 -> JSON number
+//	json.Number -> JSON number
+//	string -> JSON string
+//	[]interface{} -> JSON array
+//	map[string]interface{} -> JSON object
+//	nil -> JSON null
 func (d *Decoder) DecodeJSONInterface(input interface{}, toValue interface{}) error {
 	if document.IsNoSerde(toValue) {
 		return fmt.Errorf("unsupported type: %T", toValue)
@@ -55,6 +55,15 @@ func (d *Decoder) decode(jv interface{}, rv reflect.Value, tag serde.Tag) error 
 
 	if err := d.unsupportedType(jv, rv); err != nil {
 		return err
+	}
+
+	// an empty interface takes these as they are, without boxing them again
+	if rv.Kind() == reflect.Interface {
+		switch jv.(type) {
+		case bool, float64, string:
+			rv.Set(reflect.ValueOf(jv))
+			return nil
+		}
 	}
 
 	switch tv := jv.(type) {
@@ -310,10 +319,12 @@ func (d *Decoder) decodeJSONObject(tv map[string]interface{}, rv reflect.Value) 
 	}
 
 	if rv.Kind() == reflect.Map {
+		// SetMapIndex copies, so one key and element serve every entry
+		key := reflect.New(rv.Type().Key()).Elem()
+		elem := reflect.New(rv.Type().Elem()).Elem()
 		for k, kv := range tv {
-			key := reflect.New(rv.Type().Key()).Elem()
 			key.SetString(k)
-			elem := reflect.New(rv.Type().Elem()).Elem()
+			elem.SetZero()
 			if err := d.decode(kv, elem, serde.Tag{}); err != nil {
 				return err
 			}

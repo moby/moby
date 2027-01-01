@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"io"
 	"math/big"
-	"net/http"
 	"strconv"
 	"strings"
 	"time"
+	"unsafe"
 
 	"github.com/aws/smithy-go"
 	"github.com/aws/smithy-go/document"
@@ -229,11 +229,11 @@ func (s *ShapeSerializer) Bytes() []byte {
 }
 
 func isHTTPHeader(schema *smithy.Schema) (string, bool) {
-	h, ok := smithy.SchemaTrait[*traits.HTTPHeader](schema)
-	if !ok {
+	if _, ok := smithy.SchemaTrait[*traits.HTTPHeader](schema); !ok {
 		return "", false
 	}
-	return http.CanonicalHeaderKey(h.Name), true
+	// canonicalizing allocates, so it is done once per member
+	return getExt(schema).headerName, true
 }
 
 func isHTTPLabel(schema *smithy.Schema) bool {
@@ -258,15 +258,6 @@ func isHTTPPrefixHeaders(schema *smithy.Schema) (*traits.HTTPPrefixHeaders, bool
 func isHTTPQueryParams(schema *smithy.Schema) bool {
 	_, ok := smithy.SchemaTrait[*traits.HTTPQueryParams](schema)
 	return ok
-}
-
-func hasBodyMembers(schema *smithy.Schema) bool {
-	for _, member := range schema.Members() {
-		if !isHTTPBound(member) {
-			return true
-		}
-	}
-	return false
 }
 
 func isHTTPBound(schema *smithy.Schema) bool {
@@ -295,7 +286,7 @@ func isHTTPBound(schema *smithy.Schema) bool {
 func (s *ShapeSerializer) WriteString(schema *smithy.Schema, v string) {
 	switch s.mapMode {
 	case mapModePrefixHeaders:
-		s.encoder.SetHeader(http.CanonicalHeaderKey(s.mapPrefix + s.currentKey)).String(v)
+		s.encoder.SetHeader(canonicalHeaderName(s.mapPrefix, s.currentKey)).String(v)
 		return
 	case mapModeQueryParams:
 		s.encoder.AddQuery(s.currentKey).String(v)
@@ -333,7 +324,12 @@ func (s *ShapeSerializer) WriteString(schema *smithy.Schema, v string) {
 		s.encoder.SetQuery(bn).String(v)
 	default:
 		if isHTTPPayload(schema) {
-			s.httpPayload = []byte(v)
+			// the payload is only ever read, through a bytes.Reader, so it can
+			// share the string's memory
+			s.httpPayload = []byte{}
+			if len(v) > 0 {
+				s.httpPayload = unsafe.Slice(unsafe.StringData(v), len(v))
+			}
 			s.httpPayloadContentType = "text/plain"
 			return
 		}
@@ -620,22 +616,15 @@ func (s *ShapeSerializer) WriteStruct(schema *smithy.Schema) {
 		return
 	}
 
-	for _, m := range schema.Members() {
-		if !isHTTPPayload(m) {
-			continue
-		}
-
-		if _, ok := smithy.SchemaTrait[*traits.Streaming](m); ok {
-			s.streamingContentType = "application/octet-stream"
-			if mt, ok := smithy.SchemaTrait[*traits.MediaType](m); ok {
-				s.streamingContentType = mt.Type
-			}
-		} else if m.Type() == smithy.ShapeTypeStructure {
-			s.hasStructPayload = true
-		}
+	ext := getExt(schema)
+	if ext.streamingContentType != "" {
+		s.streamingContentType = ext.streamingContentType
+	}
+	if ext.hasStructPayload {
+		s.hasStructPayload = true
 	}
 
-	if !hasBodyMembers(schema) {
+	if !ext.hasBodyMembers {
 		s.noBody = true
 		return
 	}
@@ -755,6 +744,7 @@ func (s *ShapeSerializer) WriteDocument(schema *smithy.Schema, v document.Value)
 	if isHTTPPayload(schema) {
 		// httpPayload document: serialize to raw bytes for the body.
 		doc := awsjson.NewShapeSerializer()
+		defer doc.Close()
 		doc.WriteDocument(schema, v)
 		s.httpPayload = doc.Bytes()
 		s.httpPayloadContentType = "application/json"

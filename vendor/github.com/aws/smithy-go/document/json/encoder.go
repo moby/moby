@@ -24,7 +24,7 @@ type Encoder struct {
 func (e *Encoder) Encode(v interface{}) ([]byte, error) {
 	encoder := smithyjson.NewEncoder()
 
-	if err := e.encode(jsonValueProvider(encoder.Value), reflect.ValueOf(v), serde.Tag{}); err != nil {
+	if err := e.encode(valueProvider{value: encoder.Value}, reflect.ValueOf(v), serde.Tag{}); err != nil {
 		return nil, err
 	}
 
@@ -37,36 +37,27 @@ func (e *Encoder) Encode(v interface{}) ([]byte, error) {
 	return encodedBytes, nil
 }
 
-// valueProvider is an interface for retrieving a JSON Value type used for encoding.
-type valueProvider interface {
-	GetValue() smithyjson.Value
+// valueProvider says where a value goes: the value encoder itself, or the next
+// member of an object or array. Writing the key or separator is deferred, so a
+// skipped value leaves nothing behind. It is a struct passed by value, so that
+// naming the destination does not allocate.
+type valueProvider struct {
+	value  smithyjson.Value
+	object *smithyjson.Object
+	key    string
+	array  *smithyjson.Array
 }
 
-// jsonValueProvider is a valueProvider that returns the JSON value encoder as is.
-type jsonValueProvider smithyjson.Value
-
-func (p jsonValueProvider) GetValue() smithyjson.Value {
-	return smithyjson.Value(p)
-}
-
-// jsonObjectKeyProvider is a valueProvider that returns a JSON value type for encoding a value for the given JSON object
-// key.
-type jsonObjectKeyProvider struct {
-	Object *smithyjson.Object
-	Key    string
-}
-
-func (p jsonObjectKeyProvider) GetValue() smithyjson.Value {
-	return p.Object.Key(p.Key)
-}
-
-// jsonArrayProvider is a valueProvider that returns a JSON value type for encoding a value in the given JSON array.
-type jsonArrayProvider struct {
-	Array *smithyjson.Array
-}
-
-func (p jsonArrayProvider) GetValue() smithyjson.Value {
-	return p.Array.Value()
+// GetValue returns the JSON value encoder for the destination.
+func (p valueProvider) GetValue() smithyjson.Value {
+	switch {
+	case p.object != nil:
+		return p.object.Key(p.key)
+	case p.array != nil:
+		return p.array.Value()
+	default:
+		return p.value
+	}
 }
 
 func (e *Encoder) encode(vp valueProvider, rv reflect.Value, tag serde.Tag) error {
@@ -167,10 +158,7 @@ func (e *Encoder) encodeStruct(vp valueProvider, rv reflect.Value) error {
 			continue
 		}
 
-		err := e.encode(jsonObjectKeyProvider{
-			Object: object,
-			Key:    f.Name,
-		}, fv, f.Tag)
+		err := e.encode(valueProvider{object: object, key: f.Name}, fv, f.Tag)
 		if err != nil {
 			return err
 		}
@@ -183,12 +171,23 @@ func (e *Encoder) encodeMap(vp valueProvider, rv reflect.Value) error {
 	object := vp.GetValue().Object()
 	defer object.Close()
 
+	if rv.Type().Key() == stringType && rv.CanInterface() {
+		return e.encodeStringMap(object, rv)
+	}
+
 	rawKeys := rv.MapKeys()
-	keys := make([]*mapKey, 0, len(rawKeys))
+	keys := make([]mapKey, 0, len(rawKeys))
 	for _, raw := range rawKeys {
-		keys = append(keys, &mapKey{
+		var name string
+		if raw.Type() == stringType {
+			// what fmt.Sprint would return, without allocating
+			name = raw.String()
+		} else {
+			name = fmt.Sprint(raw.Interface())
+		}
+		keys = append(keys, mapKey{
 			Value:      raw,
-			Underlying: fmt.Sprint(raw.Interface()),
+			Underlying: name,
 		})
 	}
 
@@ -199,10 +198,41 @@ func (e *Encoder) encodeMap(vp valueProvider, rv reflect.Value) error {
 		}
 
 		ev := rv.MapIndex(key.Value)
-		err := e.encode(jsonObjectKeyProvider{
-			Object: object,
-			Key:    key.Underlying,
-		}, ev, serde.Tag{})
+		err := e.encode(valueProvider{object: object, key: key.Underlying}, ev, serde.Tag{})
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// encodeStringMap is encodeMap for string keys. It copies the values into one
+// slice, rather than have reflect allocate a copy of every key and value.
+func (e *Encoder) encodeStringMap(object *smithyjson.Object, rv reflect.Value) error {
+	type entry struct {
+		key   string
+		index int
+	}
+
+	n := rv.Len()
+	values := reflect.MakeSlice(reflect.SliceOf(rv.Type().Elem()), n, n)
+	key := reflect.New(stringType).Elem()
+	entries := make([]entry, 0, n)
+	for it := rv.MapRange(); it.Next(); {
+		i := len(entries)
+		key.SetIterKey(it)
+		values.Index(i).SetIterValue(it)
+		entries = append(entries, entry{key.String(), i})
+	}
+
+	slices.SortFunc(entries, func(a, b entry) int { return strings.Compare(a.key, b.key) })
+	for _, ent := range entries {
+		if ent.key == "" {
+			return &document.InvalidMarshalError{Message: "map key cannot be empty"}
+		}
+
+		err := e.encode(valueProvider{object: object, key: ent.key}, values.Index(ent.index), serde.Tag{})
 		if err != nil {
 			return err
 		}
@@ -216,7 +246,7 @@ func (e *Encoder) encodeSlice(value valueProvider, rv reflect.Value) error {
 	defer array.Close()
 
 	for i := 0; i < rv.Len(); i++ {
-		err := e.encode(jsonArrayProvider{Array: array}, rv.Index(i), serde.Tag{})
+		err := e.encode(valueProvider{array: array}, rv.Index(i), serde.Tag{})
 		if err != nil {
 			return err
 		}
@@ -340,6 +370,8 @@ func isValidJSONNumber(s string) bool {
 	return s == ""
 }
 
+var stringType = reflect.TypeOf("")
+
 // cache struct to cache a map key's reflect.Value with its underlying value,
 // since repeated calls to reflect.Value.Interface() may be expensive
 type mapKey struct {
@@ -347,6 +379,6 @@ type mapKey struct {
 	Underlying string
 }
 
-func sortMapKeys(i, j *mapKey) int {
+func sortMapKeys(i, j mapKey) int {
 	return strings.Compare(i.Underlying, j.Underlying)
 }

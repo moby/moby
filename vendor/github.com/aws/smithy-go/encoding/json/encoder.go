@@ -13,10 +13,17 @@ type Encoder struct {
 
 // NewEncoder returns a new JSON encoder
 func NewEncoder() *Encoder {
-	writer := bytes.NewBuffer(nil)
-	scratch := make([]byte, 64)
-
-	return &Encoder{w: writer, Value: newValue(writer, &scratch)}
+	// the encoder and everything it starts out with, in one allocation
+	a := &struct {
+		Encoder
+		buf     bytes.Buffer
+		scratch []byte
+		arr     [64]byte
+	}{}
+	a.scratch = a.arr[:]
+	a.w = &a.buf
+	a.Value = newValue(&a.buf, &a.scratch)
+	return &a.Encoder
 }
 
 // String returns the String output of the JSON encoder

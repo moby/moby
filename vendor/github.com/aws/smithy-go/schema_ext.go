@@ -13,7 +13,7 @@ const numExtensionSlots = 5
 
 const (
 	ExtJSON        ExtensionID = iota // transport/http/protocol/internal/json
-	ExtCBOR                           // transport/http/protocol/internal/cbor
+	ExtCBOR                           // internal/cbor
 	ExtXML                            // transport/http/protocol/internal/xml
 	ExtQuery                          // transport/http/protocol/internal/query
 	ExtHTTPBinding                    // transport/http/protocol/internal/httpbinding

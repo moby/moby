@@ -16,6 +16,7 @@ import (
 	smithydocumentjson "github.com/aws/smithy-go/document/json"
 	"github.com/aws/smithy-go/encoding"
 	"github.com/aws/smithy-go/internal/bignum"
+	"github.com/aws/smithy-go/internal/serde"
 	smithytime "github.com/aws/smithy-go/time"
 	"github.com/aws/smithy-go/traits"
 )
@@ -62,6 +63,9 @@ type serCtx struct {
 // ShapeSerializer implements marshaling of Smithy shapes to JSON.
 // It writes directly to a []byte buffer without intermediate allocations.
 type ShapeSerializer struct {
+	// scratch holds number text while it is formatted
+	scratch []byte
+
 	buf       []byte
 	opts      Options
 	stack     []serCtx
@@ -79,8 +83,10 @@ type ShapeSerializer struct {
 }
 
 const (
-	defaultBufSize  = 1024
-	maxCacheableBuf = defaultBufSize * 4
+	defaultBufSize = 1024
+	// maxCacheableBuf bounds what a pooled serializer retains. It matches the
+	// bound on pooled response buffers.
+	maxCacheableBuf = 64 * 1024
 )
 
 var serPool = sync.Pool{
@@ -97,13 +103,13 @@ var _ smithy.ShapeSerializer = (*ShapeSerializer)(nil)
 
 // NewShapeSerializer creates a new ShapeSerializer.
 func NewShapeSerializer(opts ...func(*Options)) *ShapeSerializer {
-	o := Options{}
-	for _, fn := range opts {
-		fn(&o)
-	}
 	s := serPool.Get().(*ShapeSerializer)
 	s.buf = s.buf[:0]
-	s.opts = o
+	// options are applied in place: a local would escape to the heap
+	s.opts = Options{}
+	for _, fn := range opts {
+		fn(&s.opts)
+	}
 	s.depth = 0
 	s.noKey = false
 	s.rootSchema = nil
@@ -123,11 +129,14 @@ func (s *ShapeSerializer) IsUnitShape() bool {
 	return ok
 }
 
-// Close returns the serializer to the pool for reuse.
+// Close returns the serializer to the pool for reuse. The serializer must not be
+// used afterwards. Slices returned by Bytes remain valid.
 func (s *ShapeSerializer) Close() {
 	if cap(s.buf) > maxCacheableBuf {
-		s.buf = make([]byte, 0, defaultBufSize)
+		return
 	}
+	s.rootSchema = nil
+	s.err = nil
 	serPool.Put(s)
 }
 
@@ -319,11 +328,18 @@ func (s *ShapeSerializer) WriteTime(schema *smithy.Schema, v time.Time) {
 		format = t.Format
 	}
 
+	// formatted timestamps never need escaping, so they are appended directly
 	switch format {
 	case "date-time":
-		s.WriteString(schema, smithytime.FormatDateTime(v))
+		s.writePrefix(schema)
+		s.buf = append(s.buf, '"')
+		s.buf = serde.AppendDateTime(s.buf, v)
+		s.buf = append(s.buf, '"')
 	case "http-date":
-		s.WriteString(schema, smithytime.FormatHTTPDate(v))
+		s.writePrefix(schema)
+		s.buf = append(s.buf, '"')
+		s.buf = serde.AppendHTTPDate(s.buf, v)
+		s.buf = append(s.buf, '"')
 	default:
 		s.WriteFloat64(schema, smithytime.FormatEpochSeconds(v))
 	}
@@ -382,11 +398,12 @@ func (s *ShapeSerializer) WriteBigInt(schema *smithy.Schema, v *big.Int) {
 		s.WriteNil(schema)
 		return
 	}
-	text, err := bignum.FormatInteger(v)
+	text, err := bignum.AppendInteger(s.scratch[:0], v)
 	if err != nil {
 		s.setErr(fmt.Errorf("serialize bigInteger: %w", err))
 		return
 	}
+	s.scratch = text
 	s.writeBignumText(schema, text)
 }
 

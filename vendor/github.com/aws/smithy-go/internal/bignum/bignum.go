@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"strconv"
 	"sync"
 
 	"github.com/aws/smithy-go"
@@ -103,11 +104,25 @@ func parseIntegerDigits(text []byte) (*big.Int, error) {
 		return nil, errTooManyDigits(text)
 	}
 
-	v, ok := new(big.Int).SetString(string(text), 10)
-	if !ok {
+	v := new(big.Int)
+	if !setDecimal(v, text) {
 		return nil, fmt.Errorf("malformed decimal integer %.32q", text)
 	}
 	return v, nil
+}
+
+// setDecimal sets v to the value of the base 10 text. A value that fits an int64
+// skips [big.Int.SetString], which allocates a reader as it scans.
+func setDecimal(v *big.Int, text []byte) bool {
+	// every value of 18 digits fits
+	if len(text) > 0 && len(text) <= 18 {
+		if n, err := strconv.ParseInt(string(text), 10, 64); err == nil {
+			v.SetInt64(n)
+			return true
+		}
+	}
+	_, ok := v.SetString(string(text), 10)
+	return ok
 }
 
 // ParseIntegerStrict is like [ParseInteger] but accepts only the bigInteger
@@ -124,10 +139,21 @@ func ParseIntegerStrict(text []byte) (*big.Int, error) {
 // FormatInteger renders a big.Int as decimal integer text. A value with more
 // than [MaxConversionDigits] digits is an error.
 func FormatInteger(v *big.Int) ([]byte, error) {
+	return AppendInteger(nil, v)
+}
+
+// AppendInteger is [FormatInteger], appending to dst. On error dst is not
+// returned.
+func AppendInteger(dst []byte, v *big.Int) ([]byte, error) {
+	// a value that fits an int64 is far within the limit, and formats without
+	// the allocations of [big.Int.Append]
+	if v.IsInt64() {
+		return strconv.AppendInt(dst, v.Int64(), 10), nil
+	}
 	if err := checkMagnitude(v); err != nil {
 		return nil, err
 	}
-	return v.Append(nil, 10), nil
+	return v.Append(dst, 10), nil
 }
 
 var maxMagnitude = sync.OnceValue(func() *big.Int {
@@ -169,7 +195,7 @@ func ParseDecimal(text []byte) (smithy.BigDecimal, error) {
 
 	m := new(big.Int)
 	if len(sig) > 0 {
-		m.SetString(string(sig), 10)
+		setDecimal(m, sig)
 	}
 	if n.neg {
 		m.Neg(m)
@@ -207,6 +233,8 @@ func scanDecimal(text []byte) (decimalText, error) {
 		n.neg = s[i] == '-'
 		i++
 	}
+
+	n.digits = make([]byte, 0, len(s)-i)
 
 	var sawDigit, sawDot bool
 	for ; i < len(s); i++ {
@@ -383,7 +411,12 @@ func FormatDecimal(v smithy.BigDecimal) ([]byte, error) {
 		return nil, err
 	}
 
-	digits := v.Mantissa.Append(make([]byte, 0, 24), 10)
+	var digits []byte
+	if v.Mantissa.IsInt64() {
+		digits = strconv.AppendInt(make([]byte, 0, 24), v.Mantissa.Int64(), 10)
+	} else {
+		digits = v.Mantissa.Append(make([]byte, 0, 24), 10)
+	}
 	neg := v.Mantissa.Sign() < 0
 	if neg {
 		digits = digits[1:]
