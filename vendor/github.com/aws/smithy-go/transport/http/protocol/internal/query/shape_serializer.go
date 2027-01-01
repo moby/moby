@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"math"
 	"math/big"
-	"net/url"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aws/smithy-go"
@@ -41,26 +41,38 @@ type serCtx struct {
 	mapIndex     int
 	mapKeyName   string
 	mapValueName string
-	mapBuf       []mapBufEntry
+	entryBase    int // where this map's entries begin in s.entries
 }
 
 // ShapeSerializer serializes Smithy shapes to the AWS query string format.
 type ShapeSerializer struct {
 	opts ShapeSerializerOptions
 
-	values     url.Values
+	values     []kv // in write order, sorted by Bytes
 	stack      serde.Stack[serCtx]
 	currPrefix string // runs as values are written e.g. for list
+
+	// text backs the keys and numbers built while serializing, so that they do
+	// not each take an allocation. Strings in values and entries alias it, so
+	// it is only overwritten once those have been cleared.
+	text    []byte
+	scratch []byte
+
+	// entries of the maps that are open, innermost last
+	entries []mapEntry
 
 	// err is the first error hit while writing a value. It does not stop
 	// further writes.
 	err error
 }
 
-type mapBufEntry struct {
-	prefix string
-	key    string
-	values []kv
+// mapEntry records where the values of a map entry begin. An entry is written
+// with its index in write order, and renumbered in key order on CloseMap.
+type mapEntry struct {
+	prefix     string
+	key        string
+	index      int
+	start, end int // range of values
 }
 
 type kv struct {
@@ -86,32 +98,140 @@ func NewShapeSerializer(action, version string, opts ...func(*ShapeSerializerOpt
 	for _, fn := range opts {
 		fn(&o)
 	}
-	v := url.Values{}
-	v.Set("Action", action)
-	v.Set("Version", version)
-	return &ShapeSerializer{values: v, stack: serde.NewStack[serCtx](), opts: o}
+	s := serPool.Get().(*ShapeSerializer)
+	s.opts = o
+	s.values = append(s.values, kv{"Action", action}, kv{"Version", version})
+	return s
+}
+
+var serPool = sync.Pool{
+	New: func() any {
+		return &ShapeSerializer{
+			values: make([]kv, 0, 16),
+			stack:  serde.NewStack[serCtx](),
+		}
+	},
+}
+
+// limits on what a pooled serializer holds on to
+const (
+	maxPooledText   = 64 << 10
+	maxPooledValues = 2048
+)
+
+// Close returns the serializer to a pool. It must not be used afterwards. The
+// bytes returned by Bytes remain valid.
+func (s *ShapeSerializer) Close() {
+	if cap(s.text) > maxPooledText || cap(s.scratch) > maxPooledText ||
+		cap(s.values) > maxPooledValues || cap(s.entries) > maxPooledValues {
+		return
+	}
+
+	// drop references to the caller's strings
+	clear(s.values[:cap(s.values)])
+	clear(s.entries[:cap(s.entries)])
+	s.values, s.entries = s.values[:0], s.entries[:0]
+	s.text, s.scratch = s.text[:0], s.scratch[:0]
+	s.stack.Reset()
+	s.currPrefix, s.err = "", nil
+	serPool.Put(s)
 }
 
 // Bytes returns the encoded query string as bytes.
 func (s *ShapeSerializer) Bytes() []byte {
-	keys := make([]string, 0, len(s.values))
-	for k := range s.values {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	// pairs are ordered by key, and values of the same key stay in write order
+	slices.SortStableFunc(s.values, func(a, b kv) int {
+		return strings.Compare(a.k, b.k)
+	})
 
-	var buf strings.Builder
-	for _, k := range keys {
-		for _, v := range s.values[k] {
-			if buf.Len() > 0 {
-				buf.WriteByte('&')
-			}
-			buf.WriteString(url.QueryEscape(k))
-			buf.WriteByte('=')
-			buf.WriteString(url.QueryEscape(v))
+	var size int
+	for _, p := range s.values {
+		size += escapedLen(p.k) + escapedLen(p.v) + len("=&")
+	}
+
+	buf := make([]byte, 0, size)
+	for i, p := range s.values {
+		if i > 0 {
+			buf = append(buf, '&')
+		}
+		buf = appendQueryEscape(buf, p.k)
+		buf = append(buf, '=')
+		buf = appendQueryEscape(buf, p.v)
+	}
+	return buf
+}
+
+// unreserved marks the bytes that a query string carries as they are.
+var unreserved = func() (t [256]bool) {
+	for _, c := range []byte("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~") {
+		t[c] = true
+	}
+	return t
+}()
+
+func escapedLen(s string) int {
+	n := len(s)
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c != ' ' && !unreserved[c] {
+			n += 2
 		}
 	}
-	return []byte(buf.String())
+	return n
+}
+
+// appendQueryEscape appends s escaped as [net/url.QueryEscape] would.
+func appendQueryEscape(dst []byte, s string) []byte {
+	const hex = "0123456789ABCDEF"
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case unreserved[c]:
+			dst = append(dst, c)
+		case c == ' ':
+			dst = append(dst, '+')
+		default:
+			dst = append(dst, '%', hex[c>>4], hex[c&0x0f])
+		}
+	}
+	return dst
+}
+
+// built returns the text appended to s.text since it had the length start.
+// Appending more never changes strings already returned.
+func (s *ShapeSerializer) built(start int) string {
+	return serde.UnsafeString(s.text[start:])
+}
+
+// room returns where the next piece of text, of at most n bytes, starts. A full
+// buffer is replaced rather than grown: the strings already built keep the old
+// one alive, so copying its contents would gain nothing.
+func (s *ShapeSerializer) room(n int) int {
+	if cap(s.text)-len(s.text) < n {
+		s.text = make([]byte, 0, max(n, min(2*cap(s.text), maxPooledText), 512))
+	}
+	return len(s.text)
+}
+
+// writeScratch writes the value held in s.scratch.
+func (s *ShapeSerializer) writeScratch(schema *smithy.Schema) {
+	key := s.resolveKey(schema)
+	start := s.room(len(s.scratch))
+	s.text = append(s.text, s.scratch...)
+	s.writeValue(key, s.built(start))
+}
+
+// join returns prefix.name
+func (s *ShapeSerializer) join(prefix, name string) string {
+	start := s.room(len(prefix) + 1 + len(name))
+	s.text = append(append(append(s.text, prefix...), '.'), name...)
+	return s.built(start)
+}
+
+// joinIndex returns prefix.index
+func (s *ShapeSerializer) joinIndex(prefix string, index int) string {
+	start := s.room(len(prefix) + len(".") + 20) // 20 digits fit any int64
+	s.text = append(append(s.text, prefix...), '.')
+	s.text = strconv.AppendInt(s.text, int64(index), 10)
+	return s.built(start)
 }
 
 func (s *ShapeSerializer) top() ctxKind {
@@ -142,7 +262,7 @@ func (s *ShapeSerializer) appendMemberPrefix(schema *smithy.Schema) {
 		return
 	}
 	if s.currPrefix != "" {
-		s.currPrefix = s.currPrefix + "." + name
+		s.currPrefix = s.join(s.currPrefix, name)
 	} else {
 		s.currPrefix = name
 	}
@@ -158,7 +278,7 @@ func (s *ShapeSerializer) resolveKey(schema *smithy.Schema) string {
 	case ctxKindList:
 		ctx := s.stack.Top()
 		ctx.listIndex++
-		return s.currPrefix + "." + strconv.Itoa(ctx.listIndex)
+		return s.joinIndex(s.currPrefix, ctx.listIndex)
 	default:
 		name := s.memberName(schema)
 		if name == "" {
@@ -167,36 +287,12 @@ func (s *ShapeSerializer) resolveKey(schema *smithy.Schema) string {
 		if s.currPrefix == "" {
 			return name
 		}
-		return s.currPrefix + "." + name
+		return s.join(s.currPrefix, name)
 	}
 }
 
 func (s *ShapeSerializer) writeValue(key, value string) {
-	if s.bufferMapEntry(key, value) {
-		return
-	}
-
-	s.values.Add(key, value)
-}
-
-func (s *ShapeSerializer) bufferMapEntry(key, value string) bool {
-	vals := s.stack.Values()
-	for i := len(vals) - 1; i >= 0; i-- {
-		ctx := &vals[i]
-		if ctx.kind != ctxKindMap {
-			continue
-		}
-		if len(ctx.mapBuf) == 0 {
-			return false
-		}
-
-		entry := &ctx.mapBuf[len(ctx.mapBuf)-1]
-		suffix := strings.TrimPrefix(key, entry.prefix)
-		entry.values = append(entry.values, kv{k: suffix, v: value})
-		return true
-	}
-
-	return false
+	s.values = append(s.values, kv{k: key, v: value})
 }
 
 // WriteBool implements [smithy.ShapeSerializer].
@@ -227,23 +323,25 @@ func (s *ShapeSerializer) WriteFloat32(schema *smithy.Schema, v float32) { write
 func (s *ShapeSerializer) WriteFloat64(schema *smithy.Schema, v float64) { writeFloat(s, schema, v) }
 
 func writeInt[T int8 | int16 | int32 | int64](s *ShapeSerializer, schema *smithy.Schema, v T) {
-	s.writeValue(s.resolveKey(schema), strconv.FormatInt(int64(v), 10))
+	s.scratch = strconv.AppendInt(s.scratch[:0], int64(v), 10)
+	s.writeScratch(schema)
 }
 
 func writeFloat[T float32 | float64](s *ShapeSerializer, schema *smithy.Schema, v T) {
-	s.writeValue(s.resolveKey(schema), formatFloat(float64(v)))
+	s.scratch = appendFloat(s.scratch[:0], float64(v))
+	s.writeScratch(schema)
 }
 
-func formatFloat(v float64) string {
+func appendFloat(dst []byte, v float64) []byte {
 	switch {
 	case math.IsInf(v, 1):
-		return "Infinity"
+		return append(dst, "Infinity"...)
 	case math.IsInf(v, -1):
-		return "-Infinity"
+		return append(dst, "-Infinity"...)
 	case math.IsNaN(v):
-		return "NaN"
+		return append(dst, "NaN"...)
 	default:
-		return strconv.FormatFloat(v, 'f', -1, 64)
+		return strconv.AppendFloat(dst, v, 'f', -1, 64)
 	}
 }
 
@@ -255,10 +353,12 @@ func (s *ShapeSerializer) WriteString(schema *smithy.Schema, v string) {
 // WriteBlob implements [smithy.ShapeSerializer].
 func (s *ShapeSerializer) WriteBlob(schema *smithy.Schema, v []byte) {
 	if v == nil {
+		s.WriteNil(schema)
 		return
 	}
 
-	s.writeValue(s.resolveKey(schema), base64.StdEncoding.EncodeToString(v))
+	s.scratch = base64.StdEncoding.AppendEncode(s.scratch[:0], v)
+	s.writeScratch(schema)
 }
 
 // WriteTime implements [smithy.ShapeSerializer].
@@ -268,19 +368,16 @@ func (s *ShapeSerializer) WriteTime(schema *smithy.Schema, v time.Time) {
 		format = t.Format
 	}
 
-	var sv string
 	switch format {
-	case "date-time":
-		sv = smithytime.FormatDateTime(v)
 	case "http-date":
-		sv = smithytime.FormatHTTPDate(v)
+		s.scratch = serde.AppendHTTPDate(s.scratch[:0], v)
 	case "epoch-seconds":
-		sv = strconv.FormatFloat(smithytime.FormatEpochSeconds(v), 'f', -1, 64)
+		s.scratch = strconv.AppendFloat(s.scratch[:0], smithytime.FormatEpochSeconds(v), 'f', -1, 64)
 	default:
-		sv = smithytime.FormatDateTime(v)
+		s.scratch = serde.AppendDateTime(s.scratch[:0], v)
 	}
 
-	s.writeValue(s.resolveKey(schema), sv)
+	s.writeScratch(schema)
 }
 
 // WriteStruct implements [smithy.ShapeSerializer].
@@ -293,7 +390,7 @@ func (s *ShapeSerializer) WriteStruct(schema *smithy.Schema) {
 	case ctxKindList:
 		ctx := s.stack.Top()
 		ctx.listIndex++
-		s.currPrefix = s.currPrefix + "." + strconv.Itoa(ctx.listIndex)
+		s.currPrefix = s.joinIndex(s.currPrefix, ctx.listIndex)
 	default:
 		s.appendMemberPrefix(schema)
 	}
@@ -317,7 +414,7 @@ func (s *ShapeSerializer) WriteUnion(schema, variant *smithy.Schema) {
 	case ctxKindList:
 		ctx := s.stack.Top()
 		ctx.listIndex++
-		s.currPrefix = s.currPrefix + "." + strconv.Itoa(ctx.listIndex)
+		s.currPrefix = s.joinIndex(s.currPrefix, ctx.listIndex)
 	default:
 		s.appendMemberPrefix(schema)
 	}
@@ -354,7 +451,7 @@ func (s *ShapeSerializer) enterContainer(schema *smithy.Schema) string {
 	case ctxKindList:
 		ctx := s.stack.Top()
 		ctx.listIndex++
-		s.currPrefix = s.currPrefix + "." + strconv.Itoa(ctx.listIndex)
+		s.currPrefix = s.joinIndex(s.currPrefix, ctx.listIndex)
 		return saved
 	}
 
@@ -379,7 +476,7 @@ func (s *ShapeSerializer) WriteList(schema *smithy.Schema) {
 				}
 			}
 		}
-		s.currPrefix = s.currPrefix + "." + locName
+		s.currPrefix = s.join(s.currPrefix, locName)
 	}
 
 	s.stack.Push(serCtx{
@@ -410,7 +507,7 @@ func (s *ShapeSerializer) WriteMap(schema *smithy.Schema) {
 
 	_, flattened := smithy.SchemaTrait[*traits.XMLFlattened](schema)
 	if !flattened {
-		s.currPrefix = s.currPrefix + ".entry"
+		s.currPrefix = s.join(s.currPrefix, "entry")
 	}
 
 	keyLoc, valLoc := "key", "value"
@@ -433,6 +530,7 @@ func (s *ShapeSerializer) WriteMap(schema *smithy.Schema) {
 		prefix:       saved,
 		mapKeyName:   keyLoc,
 		mapValueName: valLoc,
+		entryBase:    len(s.entries),
 	})
 }
 
@@ -441,18 +539,20 @@ func (s *ShapeSerializer) WriteKey(_ *smithy.Schema, key string) {
 	ctx := s.stack.Top()
 	ctx.mapIndex++
 
-	prefix := s.currPrefix + "." + strconv.Itoa(ctx.mapIndex)
-	ctx.mapBuf = append(ctx.mapBuf, mapBufEntry{
+	prefix := s.joinIndex(s.currPrefix, ctx.mapIndex)
+	s.entries = append(s.entries, mapEntry{
 		prefix: prefix,
 		key:    key,
+		index:  ctx.mapIndex,
+		start:  len(s.values),
 	})
 
-	s.writeValue(prefix+"."+ctx.mapKeyName, key)
+	s.writeValue(s.join(prefix, ctx.mapKeyName), key)
 
 	// Push ctxMapValue with the current prefix so the next value write can
 	// restore it. Set s.prefix to the value path.
 	s.stack.Push(serCtx{kind: ctxKindMapValue, prefix: s.currPrefix})
-	s.currPrefix = prefix + "." + ctx.mapValueName
+	s.currPrefix = s.join(prefix, ctx.mapValueName)
 }
 
 // CloseMap implements [smithy.ShapeSerializer].
@@ -463,19 +563,35 @@ func (s *ShapeSerializer) CloseMap() {
 
 	ctx := s.stack.Pop()
 
-	// Sort entries by map key for deterministic output.
-	sort.Slice(ctx.mapBuf, func(i, j int) bool {
-		return ctx.mapBuf[i].key < ctx.mapBuf[j].key
-	})
-
-	// Flush with sequential indices.
-	for i, entry := range ctx.mapBuf {
-		newPrefix := s.currPrefix + "." + strconv.Itoa(i+1)
-		for _, kv := range entry.values {
-			s.writeValue(newPrefix+kv.k, kv.v)
+	entries := s.entries[ctx.entryBase:]
+	for i := range entries {
+		if i+1 < len(entries) {
+			entries[i].end = entries[i+1].start
+		} else {
+			entries[i].end = len(s.values)
 		}
 	}
 
+	// Sort entries by map key for deterministic output.
+	slices.SortFunc(entries, func(a, b mapEntry) int {
+		return strings.Compare(a.key, b.key)
+	})
+
+	// Renumber the entries whose position changed.
+	for i, entry := range entries {
+		if entry.index == i+1 {
+			continue
+		}
+		newPrefix := s.joinIndex(s.currPrefix, i+1)
+		for j := entry.start; j < entry.end; j++ {
+			suffix := strings.TrimPrefix(s.values[j].k, entry.prefix)
+			start := s.room(len(newPrefix) + len(suffix))
+			s.text = append(append(s.text, newPrefix...), suffix...)
+			s.values[j].k = s.built(start)
+		}
+	}
+
+	s.entries = s.entries[:ctx.entryBase]
 	s.currPrefix = ctx.prefix
 }
 
@@ -497,14 +613,16 @@ func (s *ShapeSerializer) setErr(err error) {
 // same as integer and long.
 func (s *ShapeSerializer) WriteBigInt(schema *smithy.Schema, v *big.Int) {
 	if v == nil {
+		s.WriteNil(schema)
 		return
 	}
-	text, err := bignum.FormatInteger(v)
+	text, err := bignum.AppendInteger(s.scratch[:0], v)
 	if err != nil {
 		s.setErr(fmt.Errorf("serialize bigInteger: %w", err))
 		return
 	}
-	s.writeValue(s.resolveKey(schema), string(text))
+	s.scratch = text
+	s.writeScratch(schema)
 }
 
 // WriteBigDecimal implements [smithy.ShapeSerializer].
@@ -514,6 +632,7 @@ func (s *ShapeSerializer) WriteBigInt(schema *smithy.Schema, v *big.Int) {
 // exponent notation where plain notation could not.
 func (s *ShapeSerializer) WriteBigDecimal(schema *smithy.Schema, v *smithy.BigDecimal) {
 	if v == nil {
+		s.WriteNil(schema)
 		return
 	}
 	text, err := bignum.FormatDecimal(*v)

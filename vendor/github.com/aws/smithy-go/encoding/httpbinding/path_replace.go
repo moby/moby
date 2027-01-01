@@ -3,6 +3,7 @@ package httpbinding
 import (
 	"bytes"
 	"fmt"
+	"unsafe"
 )
 
 const (
@@ -13,7 +14,8 @@ const (
 
 func bufCap(b []byte, n int) []byte {
 	if cap(b) < n {
-		return make([]byte, 0, n)
+		// room to spare, so the buffer serves the next element too
+		return make([]byte, 0, max(n, 64))
 	}
 
 	return b[0:0]
@@ -46,11 +48,15 @@ func replacePathElement(path, fieldBuf []byte, key, val string, escape bool) ([]
 	end := start + len(fieldBuf)
 
 	if escape {
-		val = EscapePath(val, encodeSep)
+		// escape straight into the scratch buffer, no intermediate string
+		if n := escapedPathLen(val, encodeSep); n != len(val) {
+			fieldBuf = appendEscapedPath(bufCap(fieldBuf, n), val, encodeSep)
+		} else {
+			fieldBuf = append(bufCap(fieldBuf, n), val...)
+		}
+	} else {
+		fieldBuf = append(bufCap(fieldBuf, len(val)), val...)
 	}
-
-	fieldBuf = bufCap(fieldBuf, len(val))
-	fieldBuf = append(fieldBuf, val...)
 
 	keyLen := end - start
 	valLen := len(fieldBuf)
@@ -80,19 +86,52 @@ func replacePathElement(path, fieldBuf []byte, key, val string, escape bool) ([]
 
 // EscapePath escapes part of a URL path in Amazon style.
 func EscapePath(path string, encodeSep bool) string {
-	var buf bytes.Buffer
-	for i := 0; i < len(path); i++ {
-		c := path[i]
-		if noEscape[c] || (c == '/' && !encodeSep) {
-			buf.WriteByte(c)
-		} else {
-			fmt.Fprintf(&buf, "%%%02X", c)
-		}
+	n := escapedPathLen(path, encodeSep)
+	if n == len(path) {
+		return path
 	}
-	return buf.String()
+	var buf [128]byte
+	if n <= len(buf) {
+		return string(appendEscapedPath(buf[:0], path, encodeSep))
+	}
+	long := appendEscapedPath(make([]byte, 0, n), path, encodeSep)
+	return unsafe.String(&long[0], len(long)) // long is not used again
 }
 
-var noEscape [256]bool
+// escapedPathLen returns the length of path once escaped.
+func escapedPathLen(path string, encodeSep bool) int {
+	keep := keptBytes(encodeSep)
+	n := len(path)
+	for i := 0; i < len(path); i++ {
+		if !keep[path[i]] {
+			n += 2
+		}
+	}
+	return n
+}
+
+func appendEscapedPath(dst []byte, path string, encodeSep bool) []byte {
+	const hex = "0123456789ABCDEF"
+	keep := keptBytes(encodeSep)
+	for i := 0; i < len(path); i++ {
+		if c := path[i]; keep[c] {
+			dst = append(dst, c)
+		} else {
+			dst = append(dst, '%', hex[c>>4], hex[c&0x0f])
+		}
+	}
+	return dst
+}
+
+// keptBytes returns the bytes that are not escaped.
+func keptBytes(encodeSep bool) *[256]bool {
+	if encodeSep {
+		return &noEscape
+	}
+	return &noEscapeButSep
+}
+
+var noEscape, noEscapeButSep [256]bool
 
 func init() {
 	for i := 0; i < len(noEscape); i++ {
@@ -105,4 +144,6 @@ func init() {
 			i == '_' ||
 			i == '~'
 	}
+	noEscapeButSep = noEscape
+	noEscapeButSep['/'] = true
 }

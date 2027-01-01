@@ -62,7 +62,7 @@ func (s *SigningWriter) Close() error {
 func (s *SigningWriter) signAndWrite(payload []byte) error {
 	now := time.Now().UTC()
 
-	var msg Message
+	msg := Message{Headers: make(Headers, 0, 2)}
 	msg.Headers.Set(DateHeader, TimestampValue(now))
 	msg.Payload = payload
 

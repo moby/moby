@@ -41,6 +41,13 @@ func Getu4(s []byte) rune {
 
 // UnquoteBytes is copied from Go stdlib.
 func UnquoteBytes(s []byte) (t []byte, ok bool) {
+	return UnquoteBytesScratch(s, nil)
+}
+
+// UnquoteBytesScratch is [UnquoteBytes], decoding into scratch when s has
+// escapes and scratch is large enough to hold them. The result may alias s or
+// scratch.
+func UnquoteBytesScratch(s, scratch []byte) (t []byte, ok bool) {
 	if len(s) < 2 || s[0] != '"' || s[len(s)-1] != '"' {
 		return
 	}
@@ -66,7 +73,12 @@ func UnquoteBytes(s []byte) (t []byte, ok bool) {
 		return s, true
 	}
 
-	b := make([]byte, len(s)+2*utf8.UTFMax)
+	b := scratch
+	if size := len(s) + 2*utf8.UTFMax; cap(b) >= size {
+		b = b[:size]
+	} else {
+		b = make([]byte, size)
+	}
 	w := copy(b, s[0:r])
 	for r < len(s) {
 		if w >= len(b)-2*utf8.UTFMax {

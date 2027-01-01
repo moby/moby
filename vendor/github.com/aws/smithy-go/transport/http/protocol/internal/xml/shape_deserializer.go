@@ -1,12 +1,11 @@
 package xml
 
 import (
-	"bytes"
 	"encoding/base64"
-	"encoding/xml"
 	"fmt"
 	"math"
 	"math/big"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,7 +32,7 @@ type deserCtx struct {
 	schema    *smithy.Schema
 	flattened bool
 
-	startElem xml.StartElement // cached to read @xmlAttributes
+	attrs     []scanAttr // of the start element, to read @xmlAttributes
 	attrIndex int
 
 	// for flattened list/map, ReadStructMember consumes the start element
@@ -78,24 +77,36 @@ type deserCtx struct {
 //
 // The outer Response wrapper must not be included.
 type ShapeDeserializer struct {
-	dec    *xml.Decoder
-	peeked xml.Token
-	stack  serde.Stack[deserCtx]
+	sc    scanner
+	stack serde.Stack[deserCtx]
+	arena serde.StringArena
 
-	// most recent start element we saw in the token stream, when we go into a
-	// struct context we grab it so we can read any @xmlAttributes
-	currStart *xml.StartElement
-	currAttr  *string
+	// the last token was put back and is to be returned again
+	peeked     bool
+	peekedKind tokenKind
+
+	// attributes of the most recent start element we saw in the token stream,
+	// when we go into a struct context we grab them so we can read any
+	// @xmlAttributes
+	currAttrs []scanAttr
+	hasStart  bool
+
+	currAttr  string
+	inAttr    bool
+	chardataB []byte
 }
 
 var _ smithy.ShapeDeserializer = (*ShapeDeserializer)(nil)
 
 // NewShapeDeserializer returns a new ShapeDeserializer.
+//
+// p must not change while the deserializer is in use. Values read from it are
+// copies.
 func NewShapeDeserializer(p []byte) *ShapeDeserializer {
-	return &ShapeDeserializer{
-		dec:   xml.NewDecoder(bytes.NewReader(p)),
-		stack: serde.NewStack[deserCtx](),
-	}
+	d := &ShapeDeserializer{stack: serde.NewStack[deserCtx]()}
+	d.sc.reset(p)
+	d.arena.Reset(len(p) / serde.ArenaPayloadFactor)
+	return d
 }
 
 // NewShapeDeserializerAtElement scans payload for the first element named
@@ -103,26 +114,20 @@ func NewShapeDeserializer(p []byte) *ShapeDeserializer {
 // its opening tag. Used for protocols that have an arbitrary nesting of their
 // modeled output shape in the wire response body.
 //
-// It forwards the underlying decoder's error, notably io.EOF, when the named
+// It forwards the underlying scanner's error, notably io.EOF, when the named
 // element is not found.
 func NewShapeDeserializerAtElement(payload []byte, name string) (*ShapeDeserializer, error) {
-	dec := xml.NewDecoder(bytes.NewReader(payload))
+	d := NewShapeDeserializer(payload)
 	for {
-		tok, err := dec.Token()
+		kind, err := d.sc.next()
 		if err != nil {
 			return nil, err
 		}
 
-		start, ok := tok.(xml.StartElement)
-		if !ok || !strings.EqualFold(start.Name.Local, name) {
-			continue
+		if kind == tokStart && strings.EqualFold(string(d.sc.local), name) {
+			d.currAttrs, d.hasStart = d.sc.attrs, true
+			return d, nil
 		}
-
-		return &ShapeDeserializer{
-			dec:       dec,
-			currStart: &start,
-			stack:     serde.NewStack[deserCtx](),
-		}, nil
 	}
 }
 
@@ -133,18 +138,16 @@ func xmlMemberName(schema *smithy.Schema) string {
 	return schema.MemberName()
 }
 
-func findMember(schema *smithy.Schema, elemName string) *smithy.Schema {
+func findMember(schema *smithy.Schema, elemName []byte) *smithy.Schema {
 	if schema == nil {
 		return nil
 	}
 
-	for _, m := range schema.Members() {
-		mName := xmlMemberName(m)
-		if strings.EqualFold(mName, elemName) {
-			return m
-		}
+	ext := getExt(schema)
+	if m, ok := ext.elems[string(elemName)]; ok {
+		return m
 	}
-	return nil
+	return foldLookup(ext.members, serde.UnsafeString(elemName))
 }
 
 // ReadStruct implements [smithy.ShapeDeserializer].
@@ -153,8 +156,7 @@ func (d *ShapeDeserializer) ReadStruct(s *smithy.Schema) error {
 		return err
 	}
 
-	start := *d.currStart
-	d.stack.Push(deserCtx{kind: ctxKindStruct, schema: s, startElem: start})
+	d.stack.Push(deserCtx{kind: ctxKindStruct, schema: s, attrs: d.currAttrs})
 	return nil
 }
 
@@ -170,7 +172,7 @@ func (d *ShapeDeserializer) ReadStructMember() (*smithy.Schema, error) {
 	}
 
 	for {
-		start, ok, err := d.nextStart()
+		ok, err := d.nextStart()
 		if err != nil {
 			return nil, err
 		}
@@ -179,7 +181,7 @@ func (d *ShapeDeserializer) ReadStructMember() (*smithy.Schema, error) {
 			return nil, nil
 		}
 
-		member := findMember(ctx.schema, start.Name.Local)
+		member := findMember(ctx.schema, d.sc.local)
 		if member == nil {
 			if err := d.skip(); err != nil {
 				return nil, err
@@ -199,18 +201,16 @@ func (d *ShapeDeserializer) ReadStructMember() (*smithy.Schema, error) {
 }
 
 func (d *ShapeDeserializer) nextAttrMember(ctx *deserCtx) *smithy.Schema {
-	attrs := ctx.startElem.Attr
-	for ctx.attrIndex < len(attrs) {
-		a := attrs[ctx.attrIndex]
+	for ctx.attrIndex < len(ctx.attrs) {
+		a := ctx.attrs[ctx.attrIndex]
 		ctx.attrIndex++
 
-		member := findAttrMember(ctx.schema, a.Name.Local)
+		member := findAttrMember(ctx.schema, a.local)
 		if member == nil {
 			continue
 		}
 
-		val := a.Value
-		d.currAttr = &val
+		d.currAttr, d.inAttr = a.value, true
 		return member
 	}
 	return nil
@@ -220,16 +220,7 @@ func findAttrMember(schema *smithy.Schema, elemName string) *smithy.Schema {
 	if schema == nil {
 		return nil
 	}
-
-	for _, m := range schema.Members() {
-		if _, ok := smithy.SchemaTrait[*traits.XMLAttribute](m); !ok {
-			continue
-		}
-		if strings.EqualFold(stripPrefix(xmlMemberName(m)), elemName) {
-			return m
-		}
-	}
-	return nil
+	return foldLookup(getExt(schema).attrs, elemName)
 }
 
 // ReadList implements [smithy.ShapeDeserializer].
@@ -256,7 +247,7 @@ func (d *ShapeDeserializer) ReadListItem(_ *smithy.Schema) (bool, error) {
 func (d *ShapeDeserializer) readWrappedListItem() (bool, error) {
 	// the old version used WrapNodeDecoder on each item and didn't check its
 	// name (or for xmlName) so we're ignoring it too
-	_, ok, err := d.nextStart()
+	ok, err := d.nextStart()
 	if err != nil {
 		return false, err
 	}
@@ -278,22 +269,22 @@ func (d *ShapeDeserializer) readFlatListItem() (bool, error) {
 	expectName := xmlMemberName(ctx.schema)
 
 	for {
-		tok, err := d.token()
+		kind, err := d.token()
 		if err != nil {
 			return false, err
 		}
 
-		switch t := tok.(type) {
-		case xml.StartElement:
-			if strings.EqualFold(t.Name.Local, expectName) {
+		switch kind {
+		case tokStart:
+			if strings.EqualFold(string(d.sc.local), expectName) {
 				return true, nil
 			}
 
-			d.peeked = t
+			d.unread(kind)
 			d.stack.Pop()
 			return false, nil
-		case xml.EndElement:
-			d.peeked = t
+		case tokEnd:
+			d.unread(kind)
 			d.stack.Pop()
 			return false, nil
 		}
@@ -317,7 +308,7 @@ func (d *ShapeDeserializer) ReadMapKey(ks *smithy.Schema) (string, bool, error) 
 	ctx := d.stack.Top()
 	if ctx.inMapEntry {
 		ctx.inMapEntry = false
-		if _, _, err := d.nextStart(); err != nil {
+		if err := d.skip(); err != nil {
 			return "", false, err
 		}
 	}
@@ -333,7 +324,7 @@ func (d *ShapeDeserializer) ReadMapKey(ks *smithy.Schema) (string, bool, error) 
 
 func (d *ShapeDeserializer) readWrappedMapKey(ks, vs *smithy.Schema) (string, bool, error) {
 	for {
-		start, a, err := d.nextStart()
+		a, err := d.nextStart()
 		if err != nil {
 			return "", false, err
 		}
@@ -344,7 +335,7 @@ func (d *ShapeDeserializer) readWrappedMapKey(ks, vs *smithy.Schema) (string, bo
 
 		// unlike lists the old codegen actually DID check that the element was
 		// named "entry", skipping if it wasn't
-		if strings.EqualFold(start.Name.Local, "entry") {
+		if strings.EqualFold(string(d.sc.local), "entry") {
 			return d.readEntry(ks, vs)
 		}
 
@@ -363,22 +354,22 @@ func (d *ShapeDeserializer) readFlatMapKey(ks, vs *smithy.Schema) (string, bool,
 
 	expectName := xmlMemberName(ctx.schema)
 	for {
-		tok, err := d.token()
+		kind, err := d.token()
 		if err != nil {
 			return "", false, err
 		}
 
-		switch t := tok.(type) {
-		case xml.StartElement:
-			if strings.EqualFold(t.Name.Local, expectName) {
+		switch kind {
+		case tokStart:
+			if strings.EqualFold(string(d.sc.local), expectName) {
 				return d.readEntry(ks, vs)
 			}
 
-			d.peeked = t
+			d.unread(kind)
 			d.stack.Pop()
 			return "", false, nil
-		case xml.EndElement:
-			d.peeked = t
+		case tokEnd:
+			d.unread(kind)
 			d.stack.Pop()
 			return "", false, nil
 		}
@@ -399,8 +390,11 @@ func (d *ShapeDeserializer) readEntry(ks, vs *smithy.Schema) (string, bool, erro
 	}
 
 	var key string
+	var haveKey bool
+	// set when the value comes before the key: where to return to
+	var value *position
 	for {
-		child, found, err := d.nextStart()
+		found, err := d.nextStart()
 		if err != nil {
 			return "", false, err
 		}
@@ -409,14 +403,26 @@ func (d *ShapeDeserializer) readEntry(ks, vs *smithy.Schema) (string, bool, erro
 		}
 
 		switch {
-		case strings.EqualFold(child.Name.Local, kname):
+		case strings.EqualFold(string(d.sc.local), kname):
 			key, err = d.chardata()
 			if err != nil {
 				return "", false, err
 			}
-		case strings.EqualFold(child.Name.Local, vname):
-			ctx.inMapEntry = true
-			return key, true, nil
+			haveKey = true
+			if value != nil {
+				d.rewind(value)
+				ctx.inMapEntry = true
+				return key, true, nil
+			}
+		case value == nil && strings.EqualFold(string(d.sc.local), vname):
+			if haveKey {
+				ctx.inMapEntry = true
+				return key, true, nil
+			}
+			value = d.mark()
+			if err := d.skip(); err != nil {
+				return "", false, err
+			}
 		default:
 			if err := d.skip(); err != nil {
 				return "", false, err
@@ -424,7 +430,32 @@ func (d *ShapeDeserializer) readEntry(ks, vs *smithy.Schema) (string, bool, erro
 		}
 	}
 
-	return key, true, nil
+	switch {
+	case haveKey:
+		return "", false, fmt.Errorf("map entry is missing its %q element", vname)
+	case value != nil:
+		return "", false, fmt.Errorf("map entry is missing its %q element", kname)
+	default:
+		return "", false, fmt.Errorf("map entry is missing its %q and %q elements", kname, vname)
+	}
+}
+
+// position is a point in the document that can be returned to.
+type position struct {
+	sc    scanner
+	attrs []scanAttr
+}
+
+// mark records the current position, which must not have a token put back.
+func (d *ShapeDeserializer) mark() *position {
+	p := &position{sc: d.sc, attrs: d.currAttrs}
+	// reading on overwrites the stack of open elements
+	p.sc.open = slices.Clone(d.sc.open)
+	return p
+}
+
+func (d *ShapeDeserializer) rewind(p *position) {
+	d.sc, d.currAttrs, d.hasStart = p.sc, p.attrs, true
 }
 
 // ReadNil implements [smithy.ShapeDeserializer].
@@ -434,7 +465,7 @@ func (d *ShapeDeserializer) ReadNil(_ *smithy.Schema) (bool, error) {
 
 // ReadBool implements [smithy.ShapeDeserializer].
 func (d *ShapeDeserializer) ReadBool(_ *smithy.Schema, v *bool) error {
-	text, err := d.chardata()
+	text, err := d.scratchText()
 	if err != nil {
 		return err
 	}
@@ -565,7 +596,7 @@ func (d *ShapeDeserializer) ReadTime(schema *smithy.Schema, v *time.Time) error 
 
 // ReadBlob implements [smithy.ShapeDeserializer].
 func (d *ShapeDeserializer) ReadBlob(s *smithy.Schema, v *[]byte) error {
-	text, err := d.chardata()
+	text, err := d.scratchText()
 	if err != nil {
 		return err
 	}
@@ -589,7 +620,7 @@ func (d *ShapeDeserializer) ReadUnion(s *smithy.Schema) (*smithy.Schema, error) 
 	}
 
 	for {
-		start, ok, err := d.nextStart()
+		ok, err := d.nextStart()
 		if err != nil {
 			return nil, err
 		}
@@ -597,7 +628,7 @@ func (d *ShapeDeserializer) ReadUnion(s *smithy.Schema) (*smithy.Schema, error) 
 			return nil, nil
 		}
 
-		member := findMember(s, start.Name.Local)
+		member := findMember(s, d.sc.local)
 		if member == nil {
 			if err := d.skip(); err != nil {
 				return nil, err
@@ -614,74 +645,102 @@ func (d *ShapeDeserializer) ReadDocument(_ *smithy.Schema, _ *document.Value) er
 	return fmt.Errorf("Document not supported")
 }
 
-func (d *ShapeDeserializer) token() (xml.Token, error) {
-	if d.peeked != nil {
-		tok := d.peeked
-		d.peeked = nil
-		return tok, nil
+func (d *ShapeDeserializer) token() (tokenKind, error) {
+	if d.peeked {
+		d.peeked = false
+		return d.peekedKind, nil
 	}
 
-	tok, err := d.dec.Token()
+	kind, err := d.sc.next()
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 
-	if start, ok := tok.(xml.StartElement); ok {
-		d.currStart = &start
+	if kind == tokStart {
+		d.currAttrs, d.hasStart = d.sc.attrs, true
 	}
 
-	return tok, nil
+	return kind, nil
 }
 
+// unread puts back the token just returned. Its name and attributes stay valid
+// because nothing has been scanned since.
+func (d *ShapeDeserializer) unread(kind tokenKind) {
+	d.peeked, d.peekedKind = true, kind
+}
+
+// chardata returns the text of the current element or attribute as a string that
+// may be retained.
 func (d *ShapeDeserializer) chardata() (string, error) {
-	if d.currAttr != nil {
-		v := *d.currAttr
-		d.currAttr = nil
-		return v, nil
+	if d.inAttr {
+		d.inAttr = false
+		return d.currAttr, nil
 	}
 
-	// a single "inner XML" node can be multiple xml.CharData so we need to
+	b, err := d.textBytes()
+	if err != nil {
+		return "", err
+	}
+	return d.arena.String(b), nil
+}
+
+// scratchText is chardata for callers that parse the text right away. The result
+// is overwritten by the next read and must not be retained.
+func (d *ShapeDeserializer) scratchText() (string, error) {
+	if d.inAttr {
+		d.inAttr = false
+		return d.currAttr, nil
+	}
+
+	b, err := d.textBytes()
+	if err != nil {
+		return "", err
+	}
+	return serde.UnsafeString(b), nil
+}
+
+func (d *ShapeDeserializer) textBytes() ([]byte, error) {
+	// a single "inner XML" node can be multiple text tokens so we need to
 	// accumulate them
-	var buf strings.Builder
+	d.chardataB = d.chardataB[:0]
 
 	for {
-		tok, err := d.token()
+		kind, err := d.token()
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 
-		switch t := tok.(type) {
-		case xml.CharData:
-			buf.Write(t)
+		switch kind {
+		case tokText:
+			d.chardataB = append(d.chardataB, d.sc.text...)
 
 		// IMPORTANT: also consumes the closing tag AFTER the chardata, so
 		// future ReadWhatevers don't have to think about that
-		case xml.EndElement:
-			return buf.String(), nil
+		case tokEnd:
+			return d.chardataB, nil
 
-		case xml.Comment, xml.ProcInst, xml.Directive:
+		case tokComment, tokProcInst, tokDirective:
 			continue
 
 		default:
-			return "", fmt.Errorf("unexpected token %T", tok)
+			return nil, fmt.Errorf("unexpected token %v", kind)
 		}
 	}
 }
 
-// there is xml.Decoder.Skip but this is a special case to assume we already
-// consumed the start element and to handle any peeked tokens
+// assumes we already consumed the start element, and handles any peeked tokens
 func (d *ShapeDeserializer) skip() error {
 	depth := 1
 	for depth > 0 {
-		tok, err := d.token()
+		kind, err := d.token()
 		if err != nil {
 			return err
 		}
 
-		switch tok.(type) {
-		case xml.StartElement:
+		switch kind {
+		case tokStart:
 			depth++
-		case xml.EndElement:
+		case tokEnd:
 			depth--
 		}
 	}
@@ -689,28 +748,28 @@ func (d *ShapeDeserializer) skip() error {
 	return nil
 }
 
-func (d *ShapeDeserializer) nextStart() (xml.StartElement, bool, error) {
+// nextStart advances to the next start element, returning false if the current
+// element ends first.
+func (d *ShapeDeserializer) nextStart() (bool, error) {
 	for {
-		tok, err := d.token()
+		kind, err := d.token()
 		if err != nil {
-			return xml.StartElement{}, false, err
+			return false, err
 		}
 
-		switch t := tok.(type) {
-		case xml.StartElement:
-			return t, true, nil
-		case xml.EndElement: // ie. the end of the struct/list/map
-			return xml.StartElement{}, false, nil
-		default:
-			continue
+		switch kind {
+		case tokStart:
+			return true, nil
+		case tokEnd: // ie. the end of the struct/list/map
+			return false, nil
 		}
 	}
 }
 
 // make sure we have the start element when we go into a struct/union context
 func (d *ShapeDeserializer) ensureStart() error {
-	if d.currStart == nil {
-		if _, ok, err := d.nextStart(); err != nil {
+	if !d.hasStart {
+		if ok, err := d.nextStart(); err != nil {
 			return err
 		} else if !ok {
 			return fmt.Errorf("expected start element")
@@ -720,7 +779,7 @@ func (d *ShapeDeserializer) ensureStart() error {
 }
 
 func (d *ShapeDeserializer) readInt(bits int) (int64, error) {
-	text, err := d.chardata()
+	text, err := d.scratchText()
 	if err != nil {
 		return 0, err
 	}
@@ -729,7 +788,7 @@ func (d *ShapeDeserializer) readInt(bits int) (int64, error) {
 }
 
 func (d *ShapeDeserializer) readFloat() (float64, error) {
-	text, err := d.chardata()
+	text, err := d.scratchText()
 	if err != nil {
 		return 0, err
 	}

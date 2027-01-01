@@ -29,6 +29,18 @@ func GetProtocolErrorInfo(decoder *json.Decoder) (ProtocolErrorInfo, error) {
 	return errInfo, nil
 }
 
+// UnmarshalProtocolErrorInfo decodes error type/message from a JSON error
+// response body that is a single JSON value, which is cheaper than setting up a
+// decoder. It reports false for any other body, which the caller must give to
+// [GetProtocolErrorInfo].
+func UnmarshalProtocolErrorInfo(body []byte) (ProtocolErrorInfo, bool) {
+	var errInfo ProtocolErrorInfo
+	if err := json.Unmarshal(body, &errInfo); err != nil {
+		return ProtocolErrorInfo{}, false
+	}
+	return errInfo, true
+}
+
 // ResolveProtocolErrorType resolves the error type from the header value and
 // body info, returning the type and whether one was found.
 func ResolveProtocolErrorType(headerType string, bodyInfo ProtocolErrorInfo) (string, bool) {

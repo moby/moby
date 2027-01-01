@@ -28,6 +28,9 @@ type EventStreamWriter struct {
 	err         *smithysync.OnceErr
 
 	closeOnce sync.Once
+
+	// spareErrCh holds the result channel of the last completed Send for reuse.
+	spareErrCh chan chan error
 }
 
 // we send one message at a time, the underlying write loop marshals these into
@@ -48,6 +51,7 @@ func NewEventStreamWriter(protocol ClientProtocol, schema *smithy.Schema, stream
 		stream:      make(chan singleflight),
 		done:        make(chan struct{}),
 		err:         smithysync.NewOnceErr(),
+		spareErrCh:  make(chan chan error, 1),
 	}
 
 	go w.writeStream()
@@ -81,7 +85,12 @@ func (w *EventStreamWriter) Send(ctx context.Context, variant *smithy.Schema, ev
 		return err
 	}
 
-	errCh := make(chan error, 1)
+	var errCh chan error
+	select {
+	case errCh = <-w.spareErrCh:
+	default:
+		errCh = make(chan error, 1)
+	}
 	select {
 	case w.stream <- singleflight{variant, event, errCh}:
 	case <-ctx.Done():
@@ -92,6 +101,12 @@ func (w *EventStreamWriter) Send(ctx context.Context, variant *smithy.Schema, ev
 
 	select {
 	case err := <-errCh:
+		// Only a drained channel is reused. If Send gives up early, the writer
+		// may still deliver to errCh, so it is dropped instead.
+		select {
+		case w.spareErrCh <- errCh:
+		default:
+		}
 		return err
 	case <-ctx.Done():
 		return ctx.Err()

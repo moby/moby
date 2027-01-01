@@ -5,24 +5,30 @@ import (
 	"compress/gzip"
 	"fmt"
 	"io"
+	"sync"
 )
+
+// writers are pooled because each holds several hundred kilobytes of
+// compression state.
+var writers = sync.Pool{
+	New: func() any { return gzip.NewWriter(io.Discard) },
+}
 
 func gzipCompress(input io.Reader) ([]byte, error) {
 	var b bytes.Buffer
-	w, err := gzip.NewWriterLevel(&b, gzip.DefaultCompression)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create gzip writer, %v", err)
-	}
+	w := writers.Get().(*gzip.Writer)
+	w.Reset(&b)
+	defer func() {
+		// drop the reference to the output before pooling
+		w.Reset(io.Discard)
+		writers.Put(w)
+	}()
 
-	inBytes, err := io.ReadAll(input)
-	if err != nil {
-		return nil, fmt.Errorf("failed read payload to compress, %v", err)
+	// an in-memory stream writes itself to w without being copied first
+	if _, err := io.Copy(w, input); err != nil {
+		return nil, fmt.Errorf("failed to compress payload, %v", err)
 	}
-
-	if _, err = w.Write(inBytes); err != nil {
-		return nil, fmt.Errorf("failed to write payload to be compressed, %v", err)
-	}
-	if err = w.Close(); err != nil {
+	if err := w.Close(); err != nil {
 		return nil, fmt.Errorf("failed to flush payload being compressed, %v", err)
 	}
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/aws/smithy-go/transport/http/protocol/internal/json/internal/stdlib"
 	"io"
 	"unsafe"
 
@@ -38,6 +39,9 @@ func errUnexpectedToken(c byte) error {
 // It integrates tokenization and grammar validation into a single loop to
 // minimize function call overhead on the hot path.
 type parser struct {
+	// arena, when set, holds the strings of values
+	arena *serde.StringArena
+
 	p     []byte
 	i     int
 	stack serde.Stack[int8]
@@ -234,7 +238,7 @@ func (p *parser) value(tok []byte) (any, error) {
 	case 'f':
 		return false, nil
 	case '"':
-		return unquote(tok)
+		return p.intern(tok)
 	case '{':
 		m := map[string]any{}
 		for {
@@ -245,7 +249,7 @@ func (p *parser) value(tok []byte) (any, error) {
 			if ktok[0] == '}' {
 				return m, nil
 			}
-			key, err := unquote(ktok)
+			key, err := p.intern(ktok)
 			if err != nil {
 				return nil, err
 			}
@@ -275,8 +279,23 @@ func (p *parser) value(tok []byte) (any, error) {
 			list = append(list, val)
 		}
 	default:
+		if p.arena != nil {
+			return json.Number(p.arena.String(tok)), nil
+		}
 		return json.Number(tok), nil
 	}
+}
+
+// intern unquotes tok, batching the allocation of the result in the arena.
+func (p *parser) intern(tok []byte) (string, error) {
+	if p.arena == nil {
+		return unquote(tok)
+	}
+	s, ok := stdlib.UnquoteBytes(tok)
+	if !ok {
+		return "", fmt.Errorf("cannot unquote %s", tok)
+	}
+	return p.arena.String(s), nil
 }
 
 func (p *parser) close() {

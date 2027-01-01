@@ -11,7 +11,6 @@ import (
 	internales "github.com/aws/smithy-go/internal/eventstream"
 	internalserde "github.com/aws/smithy-go/internal/serde"
 	internalsync "github.com/aws/smithy-go/internal/sync"
-	smithyio "github.com/aws/smithy-go/io"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 	internalhttpbinding "github.com/aws/smithy-go/transport/http/protocol/internal/httpbinding"
 	internaljson "github.com/aws/smithy-go/transport/http/protocol/internal/json"
@@ -57,7 +56,10 @@ func (p *Protocol) SerializeRequest(
 	in smithy.Serializable,
 	req *smithyhttp.Request,
 ) error {
-	serializer, err := internalhttpbinding.NewShapeSerializer(op.Schema, req, internaljson.NewShapeSerializer(useJSONName))
+	body := internaljson.NewShapeSerializer(useJSONName)
+	defer body.Close()
+
+	serializer, err := internalhttpbinding.NewShapeSerializer(op.Schema, req, body)
 	if err != nil {
 		return err
 	}
@@ -100,8 +102,10 @@ func (p *Protocol) DeserializeResponse(
 	// caller's problem
 	if so, ok := out.(smithy.StreamingOutput); ok {
 		so.SetPayloadStream(resp.Body)
-		deser := internalhttpbinding.NewShapeDeserializer(resp.Response, bd(nil), nil)
-		if err := out.Deserialize(deser); err != nil {
+		body := bd(nil)
+		err := out.Deserialize(internalhttpbinding.NewShapeDeserializer(resp.Response, body, nil))
+		body.Close()
+		if err != nil {
 			return &smithy.DeserializationError{Err: err}
 		}
 		return nil
@@ -113,8 +117,10 @@ func (p *Protocol) DeserializeResponse(
 				return err
 			}
 		}
-		deser := internalhttpbinding.NewShapeDeserializer(resp.Response, bd(nil), nil)
-		if err := out.Deserialize(deser); err != nil {
+		body := bd(nil)
+		err := out.Deserialize(internalhttpbinding.NewShapeDeserializer(resp.Response, body, nil))
+		body.Close()
+		if err != nil {
 			return &smithy.DeserializationError{Err: err}
 		}
 		return nil
@@ -129,15 +135,17 @@ func (p *Protocol) DeserializeResponse(
 			return &smithy.DeserializationError{Err: err}
 		}
 	} else {
-		if buf, err = p.bufs.Get(resp.Body); err != nil {
+		if buf, err = p.bufs.Get(resp.Body, resp.ContentLength); err != nil {
 			return &smithy.DeserializationError{Err: err}
 		}
 		defer p.bufs.Put(buf)
 	}
 
 	payload := buf.Bytes()
-	deser := internalhttpbinding.NewShapeDeserializer(resp.Response, bd(payload), payload)
-	if err := out.Deserialize(deser); err != nil {
+	body := bd(payload)
+	err = out.Deserialize(internalhttpbinding.NewShapeDeserializer(resp.Response, body, payload))
+	body.Close()
+	if err != nil {
 		return &smithy.DeserializationError{Err: err}
 	}
 
@@ -181,20 +189,20 @@ func (p *Protocol) deserializeError(types *smithy.TypeRegistry, response *smithy
 
 	headerCode := response.Header.Get("X-Amzn-ErrorType")
 
-	var buff [1024]byte
-	ringBuffer := smithyio.NewRingBuffer(buff[:])
-
-	body := io.TeeReader(errorBody, ringBuffer)
-	decoder := json.NewDecoder(body)
-	decoder.UseNumber()
-	bodyInfo, err := internaljson.GetProtocolErrorInfo(decoder)
-	if err != nil {
-		var snapshot bytes.Buffer
-		io.Copy(&snapshot, ringBuffer)
-		return &smithy.DeserializationError{
-			Err:      fmt.Errorf("failed to decode response body, %w", err),
-			Snapshot: snapshot.Bytes(),
+	bodyInfo, ok := internaljson.UnmarshalProtocolErrorInfo(errorBuffer.Bytes())
+	if !ok {
+		decoder := json.NewDecoder(errorBody)
+		decoder.UseNumber()
+		info, err := internaljson.GetProtocolErrorInfo(decoder)
+		if err != nil {
+			read := errorBody.Size() - int64(errorBody.Len())
+			snapshot := internalserde.Snapshot(errorBuffer.Bytes()[:read])
+			return &smithy.DeserializationError{
+				Err:      fmt.Errorf("failed to decode response body, %w", err),
+				Snapshot: snapshot,
+			}
 		}
+		bodyInfo = info
 	}
 
 	errorBody.Seek(0, io.SeekStart)
@@ -226,9 +234,12 @@ func (p *Protocol) deserializeError(types *smithy.TypeRegistry, response *smithy
 	return perr
 }
 
-func bd(payload []byte) smithy.ShapeDeserializer {
+// emptyObject stands in for an empty body. Deserializers only read it.
+var emptyObject = []byte("{}")
+
+func bd(payload []byte) *internaljson.ShapeDeserializer {
 	if len(payload) == 0 {
-		payload = []byte("{}")
+		payload = emptyObject
 	}
 	return internaljson.NewShapeDeserializer(payload, useJSONName)
 }
