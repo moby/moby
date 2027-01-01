@@ -26,6 +26,7 @@ import (
 
 	containerd "github.com/containerd/containerd/v2/client"
 	"github.com/containerd/containerd/v2/defaults"
+	"github.com/containerd/containerd/v2/plugins"
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/containerd/log"
 	"github.com/distribution/reference"
@@ -1329,12 +1330,16 @@ func NewDaemon(ctx context.Context, config *config.Config, pluginStore *plugin.S
 			return nil, fmt.Errorf("failed to get containerd plugins response: %w", cerrdefs.ErrUnavailable)
 		}
 		availableDrivers := map[string]struct{}{}
+		snapshotterRoots := map[string]string{}
 		for _, p := range resp.Plugins {
 			if p == nil || p.Type != "io.containerd.snapshotter.v1" {
 				continue
 			}
 			if p.InitErr == nil {
 				availableDrivers[p.ID] = struct{}{}
+				if root := p.Exports[plugins.SnapshotterRootDir]; root != "" {
+					snapshotterRoots[p.ID] = root
+				}
 			} else if (p.ID == driverName) || (driverName == "" && p.ID == defaults.DefaultSnapshotter) {
 				log.G(ctx).WithField("message", p.InitErr.Message).Warn("Preferred snapshotter not available in containerd")
 			}
@@ -1351,6 +1356,10 @@ func NewDaemon(ctx context.Context, config *config.Config, pluginStore *plugin.S
 			}
 		} else if _, ok := availableDrivers[driverName]; !ok {
 			return nil, fmt.Errorf("configured driver %q not available: %w", driverName, cerrdefs.ErrUnavailable)
+		}
+
+		if err := snapshotter.CheckOverlaySupport(driverName, snapshotterRoots[driverName]); err != nil {
+			return nil, err
 		}
 
 		// Configure and validate the kernels security support. Note this is a Linux/FreeBSD
