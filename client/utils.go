@@ -71,15 +71,15 @@ func parseMajorMinor(v string) (major, minor int, _ error) {
 	if !ok {
 		return 0, 0, cerrdefs.ErrInvalidArgument.WithMessage("must be formatted <major>.<minor>")
 	}
-	major, err := strconv.Atoi(majVer)
+	parsedMajor, err := strconv.ParseUint(majVer, 10, strconv.IntSize-1)
 	if err != nil {
 		return 0, 0, cerrdefs.ErrInvalidArgument.WithMessage("invalid major version: must be formatted <major>.<minor>")
 	}
-	minor, err = strconv.Atoi(minVer)
+	parsedMinor, err := strconv.ParseUint(minVer, 10, strconv.IntSize-1)
 	if err != nil {
 		return 0, 0, cerrdefs.ErrInvalidArgument.WithMessage("invalid minor version: must be formatted <major>.<minor>")
 	}
-	return major, minor, nil
+	return int(parsedMajor), int(parsedMinor), nil
 }
 
 // encodePlatforms marshals the given platform(s) to JSON format, to

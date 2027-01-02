@@ -135,6 +135,31 @@ func TestOptionWithAPIVersion(t *testing.T) {
 			version:  "v 1.0",
 			expError: "invalid API version (v 1.0): invalid major version: must be formatted <major>.<minor>",
 		},
+		{
+			doc:      "negative major version",
+			version:  "-1.40",
+			expError: "invalid API version (-1.40): invalid major version: must be formatted <major>.<minor>",
+		},
+		{
+			doc:      "negative minor version",
+			version:  "1.-5",
+			expError: "invalid API version (1.-5): invalid minor version: must be formatted <major>.<minor>",
+		},
+		{
+			doc:      "plus-signed major version",
+			version:  "+1.42",
+			expError: "invalid API version (+1.42): invalid major version: must be formatted <major>.<minor>",
+		},
+		{
+			doc:      "plus-signed minor version",
+			version:  "1.+42",
+			expError: "invalid API version (1.+42): invalid minor version: must be formatted <major>.<minor>",
+		},
+		{
+			doc:      "plus-signed major and minor version",
+			version:  "+1.+42",
+			expError: "invalid API version (+1.+42): invalid major version: must be formatted <major>.<minor>",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.doc, func(t *testing.T) {
@@ -236,6 +261,31 @@ func TestOptionWithAPIVersionFromEnv(t *testing.T) {
 			doc:      "embedded whitespace",
 			version:  "v 1.0",
 			expError: "invalid API version (v 1.0): invalid major version: must be formatted <major>.<minor>",
+		},
+		{
+			doc:      "negative major version",
+			version:  "-1.40",
+			expError: "invalid API version (-1.40): invalid major version: must be formatted <major>.<minor>",
+		},
+		{
+			doc:      "negative minor version",
+			version:  "1.-5",
+			expError: "invalid API version (1.-5): invalid minor version: must be formatted <major>.<minor>",
+		},
+		{
+			doc:      "plus-signed major version",
+			version:  "+1.42",
+			expError: "invalid API version (+1.42): invalid major version: must be formatted <major>.<minor>",
+		},
+		{
+			doc:      "plus-signed minor version",
+			version:  "1.+42",
+			expError: "invalid API version (1.+42): invalid minor version: must be formatted <major>.<minor>",
+		},
+		{
+			doc:      "plus-signed major and minor version",
+			version:  "+1.+42",
+			expError: "invalid API version (+1.+42): invalid major version: must be formatted <major>.<minor>",
 		},
 	}
 	for _, tc := range tests {
